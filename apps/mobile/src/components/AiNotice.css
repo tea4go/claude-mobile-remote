@@ -1,0 +1,15 @@
+.ai-notice { margin-top: 10px; }
+.ai-notice__tag {
+  display: inline-block;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #e9f1ff;
+  color: #245bc3;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.ai-notice--execution { flex: 0 0 auto; margin: 0; padding: 10px 14px; }

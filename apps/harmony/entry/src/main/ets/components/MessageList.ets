@@ -212,7 +212,16 @@ export struct MessageList {
             Column({ space: 8 }) {
               Row({ space: 6 }) { Image($r('app.media.claude_mark')).width(18).height(18); Text(message.model ? 'Claude · ' + message.model : 'Claude').fontSize(12).fontColor($r('app.color.text_secondary')) }.width('100%')
 
-              if (message.text.trim().length > 0) { Column() { MarkdownText({ text: message.text, scrollController: this.scroller }) }.padding(14).width('100%').backgroundColor($r('app.color.surface')).borderRadius(16) }
+              if (message.text.trim().length > 0) {
+                Column({ space: 10 }) {
+                  MarkdownText({ text: message.text, scrollController: this.scroller })
+                  Text('内容均由AI生成，仅供参考')
+                    .fontSize(13).fontWeight(FontWeight.Medium).fontColor($r('app.color.primary'))
+                    .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+                    .backgroundColor($r('app.color.surface_blue')).borderRadius(8)
+                }.padding(14).width('100%').alignItems(HorizontalAlign.Start)
+                  .backgroundColor($r('app.color.surface')).borderRadius(16)
+              }
 
               if (message.status === 'streaming') { LoadingProgress().width(20).height(20) }
               if (message.status === 'cancelled') {
@@ -468,6 +477,16 @@ export struct ActivityOverlay {
   }
 
   @Builder
+  private aiNotice(): void {
+    Row() {
+      Text('含AI生成内容，工具结果来自电脑执行')
+        .fontSize(13).fontWeight(FontWeight.Medium).fontColor($r('app.color.primary'))
+        .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+        .backgroundColor($r('app.color.surface_blue')).borderRadius(8)
+    }.width('100%').padding({ left: 14, right: 14, bottom: 10 })
+  }
+
+  @Builder
   private detailPage(item: BlockFeedMessage): void {
     Column() {
       Row({ space: 8 }) {
@@ -478,6 +497,7 @@ export struct ActivityOverlay {
           .textOverflow({ overflow: TextOverflow.Ellipsis })
         this.mark(item)
       }.width('100%').padding({ right: 14 })
+      this.aiNotice()
       Scroll() {
         Column({ space: 10 }) {
           ToolDetailContent({ item, result: this.result(item), answers: this.answers(item), hideEmpty: this.isAgent(item), load: this.load })
@@ -534,6 +554,7 @@ export struct ActivityOverlay {
                 .backgroundColor('#f8fafc').accessibilityText('关闭步骤')
                 .onClick(() => { this.selectedActivity = null; this.selectedStep = -1 })
             }.width('100%').padding({ left: 20, right: 20, bottom: 14 })
+            this.aiNotice()
             Divider().strokeWidth(1).color('#edf0f5')
             Scroll() {
               Column() {

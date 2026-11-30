@@ -7,6 +7,7 @@ import MessageMarkdown from './MessageMarkdown'
 import CopyTextButton from './CopyTextButton'
 import useEdgeBack from './useEdgeBack'
 import './ToolDetailPage.css'
+import AiNotice from './AiNotice'
 
 export type LoadToolDetail = (requestId: string, toolUseId: string, signal: AbortSignal) => Promise<ToolDetail>
 
@@ -116,6 +117,7 @@ export default function ToolDetailPage({ title, status, onBack, subtools, ...con
         <h1 title={title}>{title}</h1>
         {status && <span className="tool-detail-page__status">{status}</span>}
       </header>
+      <AiNotice execution />
       <div className={subtools === undefined ? 'tool-detail-page__body tool-detail-page__body--standalone' : 'tool-detail-page__body'}>
         <ToolDetailContent {...content} hideEmpty={subtools !== undefined} />
         {subtools}

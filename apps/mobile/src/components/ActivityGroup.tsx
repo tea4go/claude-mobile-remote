@@ -1,4 +1,5 @@
 import './ActivityGroup.css'
+import AiNotice from './AiNotice'
 import SessionIcon from './SessionIcon'
 import { useCallback, useId, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { debugLog } from '../debug/log'
@@ -429,6 +430,7 @@ export default function ActivityGroup({ activities, variant = 'inline', requestI
         {drawer !== null && (revised || detail === undefined ? (
           <>
             <DrawerHeader title={summary} onClose={close} showDebug={debugEnabled} />
+            <AiNotice execution />
             <div
               data-testid="activity-list"
               className={revised ? 'activity-list--compact' : undefined}
@@ -458,6 +460,7 @@ export default function ActivityGroup({ activities, variant = 'inline', requestI
               onBack={openList}
               onClose={close}
             />
+            <AiNotice execution />
             <ActivityDetail activity={detail} />
           </>
         ))}
