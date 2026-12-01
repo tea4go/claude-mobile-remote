@@ -5,7 +5,10 @@ class NativeLifecycle {
   onBack: (() => boolean) | null = null
   detailBack: (() => boolean) | null = null
   messageBack: (() => boolean) | null = null
-  foreground: boolean = true
+  deviceActive: boolean = false
+  onDeviceActive: ((active: boolean) => void) | null = null
+  private accountAuthorized: boolean = false
+  get foreground(): boolean { return this.deviceActive && this.accountAuthorized }
   pendingSessionId: string = ''
   pendingTopic: string = ''
   pendingPushWant: Want | null = null
@@ -18,7 +21,18 @@ class NativeLifecycle {
     if (typeof id === 'string' && id.length > 0 && id.length <= 256) this.pendingSessionId = id
     this.emit()
   }
-  active(value: boolean): void { this.foreground = value; this.emit() }
+  active(value: boolean): void {
+    if (this.deviceActive === value) return
+    this.deviceActive = value
+    this.accountAuthorized = false
+    this.emit()
+    this.onDeviceActive?.(value)
+  }
+  setAccountAuthorized(value: boolean): void {
+    if (!this.deviceActive || this.accountAuthorized === value) return
+    this.accountAuthorized = value
+    this.emit()
+  }
   subscribe(listener: () => void): () => void {
     this.listeners.push(listener)
     return () => { this.listeners = this.listeners.filter((item) => item !== listener) }

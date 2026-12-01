@@ -48,6 +48,8 @@ struct LoadingDialog {
 
 @Component
 export struct QuickPairForm {
+  @Prop accountAuthorized: boolean = false
+  onRequireAccount: (action: () => void) => void = () => {}
   @Prop addressHistory: Array<string> = []
   onHistoryChange: (values: Array<string>) => void = () => {}
   @State private historyOpen: boolean = false
@@ -266,6 +268,7 @@ export struct QuickPairForm {
     this.error = message
   }
   private send(kind: string): void {
+    if (!nativeLifecycle.foreground) return
     const frame = new QuickFrame()
     frame.type = kind
     frame.requestId = this.requestId
@@ -276,6 +279,7 @@ export struct QuickPairForm {
     })
   }
   private start(): void {
+    if (!nativeLifecycle.foreground) return
     this.rememberAddress(); this.dismissAddressInput(); this.clearTestResult()
     this.stop(); this.error = ''; this.code = ''
     if (this.legacy.length > 0) { this.onPair(this.legacy); return }
@@ -434,7 +438,7 @@ export struct QuickPairForm {
           }
         }.width('100%').height(48).border({ width: 1, color: PRIMARY, radius: ACTION_BUTTON_RADIUS })
           .backgroundColor($r('app.color.surface')).enabled(!this.refreshing && !this.editTesting && validComputerIP(this.editIP.trim()))
-          .onClick(() => this.testEditedAddress())
+          .onClick(() => this.onRequireAccount(() => this.testEditedAddress()))
           .onAreaChange((_previous: Area, current: Area) => this.onDebugActionsTop(Number(current.globalPosition.y)))
         Button('确认', { type: ButtonType.Normal }).width('100%').height(48).borderRadius(ACTION_BUTTON_RADIUS).fontSize(14)
           .backgroundColor($r('app.color.primary_fill')).fontColor(Color.White)
@@ -561,6 +565,15 @@ export struct QuickPairForm {
         this.addressTop = Number(current.globalPosition.y)
         this.addressBottom = this.addressTop + Number(current.height)
       })
+      if (!this.accountAuthorized) {
+        Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+          Row({ space: 8 }) {
+            Text('使用 AI 会话前需授权华为账号').fontSize(12).fontColor(SECONDARY).layoutWeight(1)
+            Text('去登录').fontSize(13).fontColor(PRIMARY)
+          }.width('100%')
+        }.width('100%').constraintSize({ minHeight: 44 }).padding({ left: 0, right: 0 })
+          .onClick(() => this.onRequireAccount(() => {}))
+      }
       Text('请与 PC 配对窗口核对；手机所在网络需要能访问此地址。不同路由器共用宽带不代表设备能够互通。').fontSize(11).fontColor(SECONDARY).width('100%')
     }.width('100%')
   }
@@ -568,7 +581,7 @@ export struct QuickPairForm {
   @Builder
   private pairingActions(): void {
     Column({ space: 8 }) {
-      Button('连接', { type: ButtonType.Normal }).fontColor(Color.White).width('100%').height(46).borderRadius(ACTION_BUTTON_RADIUS).backgroundColor($r('app.color.primary_fill')).enabled(!this.disabled && this.phase === 'idle').onClick(() => this.start())
+      Button('连接', { type: ButtonType.Normal }).fontColor(Color.White).width('100%').height(46).borderRadius(ACTION_BUTTON_RADIUS).backgroundColor($r('app.color.primary_fill')).enabled(!this.disabled && this.phase === 'idle').onClick(() => this.onRequireAccount(() => this.start()))
         .onAreaChange((_previous: Area, current: Area) => this.onDebugActionsTop(Number(current.globalPosition.y)))
       Button({ type: ButtonType.Normal }) {
         Row({ space: 7 }) {
@@ -604,7 +617,7 @@ export struct QuickPairForm {
               .fontSize(14).fontWeight(FontWeight.Bold).fontColor(PRIMARY).borderRadius(12).stateEffect(false)
               .stateStyles({ normal: { .backgroundColor(Color.Transparent) }, pressed: { .backgroundColor('#e3efff') } })
               .accessibilityText('刷新电脑状态').enabled(this.testingPC.length === 0)
-              .onClick(() => this.refreshComputers())
+              .onClick(() => this.onRequireAccount(() => this.refreshComputers()))
           }
         }.width(48).height(44)
       }
@@ -681,7 +694,7 @@ export struct QuickPairForm {
                       .stateStyles({ normal: { .backgroundColor('#eaf3ff') }, pressed: { .backgroundColor('#d8e9ff') } })
                       .accessibilityText('测试连接')
                       .onClick(() => {
-                        if (!this.refreshing && this.testingPC.length === 0) this.testComputer(computer)
+                        if (!this.refreshing && this.testingPC.length === 0) this.onRequireAccount(() => this.testComputer(computer))
                       })
                   }.width('100%').padding({ left: 10, right: 10, top: 6, bottom: 8 })
                     .backgroundColor(this.pressedPC === computer.key ? '#e3efff' : Color.Transparent)

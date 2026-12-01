@@ -1,5 +1,5 @@
 import { AnimatorResult } from '@ohos.animator'
-import { privacyManager } from '@kit.AppGalleryKit'
+import { openAppPrivacyPolicy } from '../native/privacy'
 import { formatActivityTime } from '../ui/activityTime'
 import { HomeButton } from '../components/HomeButton'
 import { PAGE_BACKGROUND, PRIMARY, SECONDARY } from '../ui/styles'
@@ -63,6 +63,8 @@ export struct SessionListPage {
   onCreateDirectory: (pc: PCGroup, project: ProjectGroup) => void = () => {}
   @Prop projectCreating: boolean = false
   private beganAtEdge: boolean = false
+  @Prop accountAuthorized: boolean = false
+  onAccountLogin: () => void = () => {}
   @Prop initialSettings: boolean = false
   onExitSettings: () => void = () => {}
   @Prop scrollOffset: number = 0
@@ -217,18 +219,7 @@ export struct SessionListPage {
       .backgroundColor(this.recentlyViewedId === session.sessionId ? $r('app.color.surface_selected') : $r('app.color.surface'))
   }
   private async openPrivacyPolicy(): Promise<void> {
-    try {
-      const context = nativeLifecycle.context
-      const privacyLinks = privacyManager.getAppPrivacyMgmtInfo().privacyInfo
-      const policy = privacyLinks.find((link: privacyManager.AppPrivacyLink) =>
-        link.type === privacyManager.AppPrivacyLinkType.PRIVACY_STATEMENT_LINK && link.url.startsWith('https://'))
-      if (context && policy) {
-        await context.startAbility({ action: 'ohos.want.action.viewData', uri: policy.url })
-        return
-      }
-    } catch {
-      // The hosting service can be unavailable for builds installed outside AppGallery.
-    }
+    if (await openAppPrivacyPolicy()) return
     this.getUIContext().getPromptAction().showToast({ message: '暂时无法打开隐私政策，请稍后重试' })
   }
   build() {
@@ -251,6 +242,20 @@ export struct SessionListPage {
       if (this.settings) {
         Scroll() {
           Column({ space: 12 }) {
+            Row({ space: 12 }) {
+              Column({ space: 4 }) {
+                Text('华为账号').fontSize(16).width('100%')
+                Text('使用 AI 会话功能需要账号授权').fontSize(12).fontColor(SECONDARY).width('100%')
+              }.layoutWeight(1)
+              if (this.accountAuthorized) {
+                Text('已授权').fontSize(13).fontColor(SECONDARY)
+              } else {
+                Button('未授权 · 去登录', { type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL })
+                  .constraintSize({ minHeight: 44 }).fontSize(13).fontColor(PRIMARY)
+                  .onClick(() => this.onAccountLogin())
+              }
+            }.width('100%').constraintSize({ minHeight: 60 }).padding(12)
+              .backgroundColor($r('app.color.surface')).borderRadius(16)
             Row({ space: 12 }) {
               Image($r('app.media.demo_introduce')).width(24).height(24)
               Text('体验演示（无需连接电脑）').fontSize(16).layoutWeight(1)

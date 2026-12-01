@@ -117,6 +117,15 @@ function upsertAnswer(
 
 @Component
 export struct AppShell {
+  @Prop @Watch('accountChanged') accountAuthorized: boolean = false
+  onRequireAccount: (action: () => void) => void = () => {}
+
+  private accountChanged(): void {
+    if (!this.accountAuthorized && (this.view === 'list' || this.view === 'detail')) {
+      this.openPairingPage(false)
+    }
+  }
+
   private entryStore: HarmonySessionStore = createSessionStore()
   private store: HarmonySessionStore = this.entryStore
   private readonly stores: Map<string, HarmonySessionStore> = new Map()
@@ -207,6 +216,7 @@ export struct AppShell {
   private listOrder: Array<string> = []
   @State private pairingInput: string = ''
   private pairingPreviewTimer: number = -1
+  private pendingScanResult: string = ''
   @State private questionAnswers: Array<QuestionAnswer> = []
   @State private trackedPendingActionId: string = ''
   @State private selfChecks: string[] = ['self-check-pending']
@@ -324,6 +334,7 @@ export struct AppShell {
     this.demoGeneration += 1
     this.demoOpening = false
     this.scanning = false
+    this.pendingScanResult = ''
     if (this.pairingPreviewTimer >= 0) clearTimeout(this.pairingPreviewTimer)
     this.pairingPreviewTimer = -1
     this.network.stop()
@@ -473,6 +484,11 @@ export struct AppShell {
       }
       else this.nativeError = '通知对应的会话已移除，请重新扫码'
     }
+    if (foreground && this.pendingScanResult.length > 0) {
+      const raw = this.pendingScanResult
+      this.pendingScanResult = ''
+      this.acceptScanResult(raw)
+    }
   }
 
   private refreshSessions(): void {
@@ -588,16 +604,16 @@ export struct AppShell {
   }
   private async scan(): Promise<void> {
     const context = nativeLifecycle.context
-    if (context === null || !this.nativeReady || this.scanning) return
+    if (context === null || !nativeLifecycle.foreground || !this.nativeReady || this.scanning) return
     this.scanning = true
     const generation = this.nativeGeneration
     try {
       await new Promise<void>((resolve: () => void) => this.getUIContext().postFrameCallback(new FeedbackFrame(resolve)))
       if (!this.alive || generation !== this.nativeGeneration || !this.foreground || this.view !== 'pairing') return
       const raw = await scanPairing(context)
-      if (this.alive && generation === this.nativeGeneration && this.view === 'pairing' && !this.demoOpen && !this.demoOpening) {
-        this.pairingInput = raw; this.handleConnect()
-      }
+      if (!this.alive || generation !== this.nativeGeneration || this.view !== 'pairing') return
+      if (nativeLifecycle.foreground) this.acceptScanResult(raw)
+      else this.pendingScanResult = raw
     } catch (_) {
       if (this.alive && generation === this.nativeGeneration) promptAction.showToast({ message: '扫码已取消或不可用，可粘贴配对信息' })
     } finally { if (generation === this.nativeGeneration) this.scanning = false }
@@ -795,6 +811,12 @@ export struct AppShell {
     return sorted
   }
 
+  private acceptScanResult(raw: string): void {
+    if (this.view !== 'pairing' || this.demoOpen || this.demoOpening) return
+    this.pairingInput = raw
+    this.handleConnect()
+  }
+
   private activeRecord(): SessionRecord | null {
     if (this.currentSessionId.length === 0) {
       return null
@@ -822,7 +844,7 @@ export struct AppShell {
   }
 
   private openListPage(back: boolean = this.pairingFromList): void {
-    if (this.pairingSaving) return
+    if (this.pairingSaving || !nativeLifecycle.foreground) return
     this.projectTarget = null; this.createdSource = ''
     this.pendingPairing = null; this.entryStore.disconnect()
     if (this.view === 'detail') this.recentlyViewedId = this.currentSessionId
@@ -835,7 +857,7 @@ export struct AppShell {
   }
 
   private handleConnect(): void {
-    if (!this.nativeReady || this.pairingSaving) return
+    if (!nativeLifecycle.foreground || !this.nativeReady || this.pairingSaving) return
     this.pendingPairing = null
     this.entryStore.reset()
     const result = decodePairingPayload(this.pairingInput)
@@ -853,6 +875,7 @@ export struct AppShell {
   }
 
   private handleOpenSession(sessionId: string): void {
+    if (!nativeLifecycle.foreground) return
     for (let index = 0; index < this.sessions.length; index += 1) {
       const record = this.sessions[index]
       if (record.sessionId === sessionId) {
@@ -1129,6 +1152,8 @@ export struct AppShell {
   @Builder
   private buildPairingView(): void {
     PairingPage({
+      accountAuthorized: this.accountAuthorized,
+      onRequireAccount: this.onRequireAccount,
       computers: groupSessions(this.sortedSessions()),
       pcProbes: $pcProbes,
       pendingPCs: $pendingPCs,
@@ -1157,12 +1182,12 @@ export struct AppShell {
         this.saveDisplayPreferences()
       },
       selectedPC: this.selectedPC,
-      onSelectPC: (key: string) => {
+      onSelectPC: (key: string) => this.onRequireAccount(() => {
         this.selectedPC = key
         this.selectedPCConfigured = true
         this.saveDisplayPreferences()
         this.openListPage()
-      },
+      }),
       onHome: () => this.openPairingPage(false),
       onSettings: () => { this.pairingBehindSettings = true; this.view = 'pairingSettings' },
       projectCwd: this.projectTarget?.cwd ?? '',
@@ -1172,7 +1197,7 @@ export struct AppShell {
       pairingInput: this.pairingInput,
       nativeReady: this.nativeReady && !this.pairingSaving,
       scanning: this.scanning,
-      onScan: () => { void this.scan() },
+      onScan: () => this.onRequireAccount(() => { void this.scan() }),
       onDebugActionsTop: (top: number) => { this.debugPairingActionsTop = top },
       connection: this.sessionState.connection,
       lastError: this.sessionState.lastError,
@@ -1201,6 +1226,8 @@ export struct AppShell {
   @Builder
   private buildListView(): void {
     SessionListPage({
+      accountAuthorized: this.accountAuthorized,
+      onAccountLogin: () => this.onRequireAccount(() => {}),
       onRefresh: () => this.refreshSessions(),
       pcProbes: this.pcProbes,
       pendingPCs: this.pendingPCs,

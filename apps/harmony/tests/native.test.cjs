@@ -181,12 +181,27 @@ test('failed private-directory initialization cannot be bypassed by later queued
   await assert.rejects(store.readNotificationsEnabled(), /storage initialization failed/)
   await assert.rejects(store.setNotificationsEnabled(true), /storage initialization failed/)
 })
-test('cold notification route is retained until consumed and lifecycle delivered', () => {
-  const { nativeLifecycle } = loader()('native/lifecycle'); const calls = []
-  nativeLifecycle.attach({}, { parameters: { cmrSessionId: 's1' } }); assert.equal(nativeLifecycle.pendingSessionId, 's1')
+test('cold notification survives the Account Kit gate and resume requires fresh authorization', () => {
+  const { nativeLifecycle } = loader()('native/lifecycle')
+  const calls = []
+  nativeLifecycle.attach({}, { parameters: { cmrSessionId: 's1' } })
   const remove = nativeLifecycle.subscribe(() => calls.push(nativeLifecycle.foreground))
-  nativeLifecycle.active(false); nativeLifecycle.active(true); remove(); nativeLifecycle.active(false)
-  assert.deepEqual(calls, [false, true]); assert.equal(nativeLifecycle.pendingSessionId, 's1')
+
+  nativeLifecycle.active(true)
+  assert.equal(nativeLifecycle.foreground, false)
+  nativeLifecycle.setAccountAuthorized(true)
+  assert.equal(nativeLifecycle.foreground, true)
+  nativeLifecycle.active(false)
+  nativeLifecycle.setAccountAuthorized(true)
+  assert.equal(nativeLifecycle.foreground, false)
+  nativeLifecycle.active(true)
+  assert.equal(nativeLifecycle.foreground, false)
+  nativeLifecycle.setAccountAuthorized(true)
+  remove()
+  nativeLifecycle.active(false)
+
+  assert.deepEqual(calls, [false, true, false, false, true])
+  assert.equal(nativeLifecycle.pendingSessionId, 's1')
 })
 function speechEnvironment(permission = 0) {
   let callbacks; const calls = []

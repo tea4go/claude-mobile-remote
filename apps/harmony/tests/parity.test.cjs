@@ -132,6 +132,8 @@ test('one active message owns selection and background teardown removes its call
   const { messageSelection } = load('ui/messageSelection')
   const { nativeLifecycle } = load('native/lifecycle')
   const closed = []
+  nativeLifecycle.active(true)
+  nativeLifecycle.setAccountAuthorized(true)
   const first = { close: () => closed.push('first'), refresh() {}, contains: () => false }
   const second = { close: () => closed.push('second'), refresh() {}, contains: () => true }
   try {
