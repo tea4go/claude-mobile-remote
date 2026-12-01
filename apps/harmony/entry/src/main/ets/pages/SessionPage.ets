@@ -77,7 +77,7 @@ export struct SessionPage {
   @State private previewImage: string = ''
   @State private now: number = Date.now()
   private clock: number = -1
-  @Prop title: string = 'ccBuddy'
+  @Prop title: string | Resource = $r('app.string.app_name')
   @Prop @Watch('stateChanged') state: HarmonySessionState
   @Prop draft: ComposerDraft = emptyDraft()
   @Prop speechActive: boolean = false

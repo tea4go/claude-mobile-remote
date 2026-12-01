@@ -983,3 +983,7 @@ v15 的可选 `event.messageAt`、`turn.inputAt`、`turn.replyAt` 和有序正�
 用户确认 HarmonyOS 上架版本以 Account Kit 登录作为功能入口，成功后才能扫码、输入配对码或连接已授权会话。有效授权可复用，恢复时由 Account Kit 核对当前系统账号与上次授权账号的状态。PC 继续负责签发会话配对授权。该要求作用于 HarmonyOS 的本地入口，不新增三端共用协议字段。
 
 D139 修订：配对首页和设置可在未授权时浏览。用户发起扫码、连接或打开会话列表与详情时，检查 Account Kit 授权并按需展示登录。自动重连与通知跳转继续等待有效授权。此修订替代先展示用途介绍的入口设计。
+
+## D140 · HarmonyOS 应用更名（2026-12-01）
+
+用户确认 HarmonyOS 显示名称改为 ccPocket，应用内共用名称来源，edo 的 HarmonyOS 推送标题同步；iOS 和 Android 待 HarmonyOS 上架通过后再改。保持现有包名、凭证和协议。

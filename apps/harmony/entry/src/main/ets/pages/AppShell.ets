@@ -626,7 +626,7 @@ export struct AppShell {
     this.getUIContext().postFrameCallback(new FeedbackFrame(() => {
       if (!this.alive || generation !== this.demoGeneration) return
       this.demoOpening = false
-      if (this.foreground) this.demoOpen = true
+      if (nativeLifecycle.deviceActive) this.demoOpen = true
     }))
   }
 
@@ -1075,9 +1075,9 @@ export struct AppShell {
     return this.activeRecord() !== null
   }
 
-  private activeRecordTitle(): string {
+  private activeRecordTitle(): string | Resource {
     const record = this.activeRecord()
-    return record !== null ? record.name : 'ccBuddy'
+    return record !== null ? record.name : $r('app.string.app_name')
   }
 
   @Builder

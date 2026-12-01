@@ -20,6 +20,18 @@
 
 ## 当前执行
 
+- **HarmonyOS 关于与离线演示真机验收（用户验收通过）**：用户确认 1.0.0（1000032）装机验证通过；关于页面和未授权离线演示的实现、构建及既有自动化验证见下方记录。
+
+- **HarmonyOS 关于及离线演示装机（已安装，待验收）**：当前源码隔离构建 1.0.0（1000032），既有调试签名，API 24 构建及 HAP ZIP 完整性检查通过；USB 保留数据覆盖安装成功，手机确认构建号并启动。待真机检查关于页面及隐私入口、未授权离线演示和真实连接拦截。产物位于 `.local-tools/harmony-about-demo-20261201/project/entry/build/default/outputs/default/entry-default-signed.hap`。
+
+- **HarmonyOS 未授权时离线演示无法打开（已修复，待真机验收）**：演示打开回调改为检查设备前台状态，真实连接仍使用原有授权门控。118 项测试、22 文件逻辑检查、API 24 未签名 HAP 构建及 `git diff --check` 通过；尚未安装手机，需复验未授权演示与真实连接拦截。
+
+- **HarmonyOS 关于页面优化（已实施，待真机验收）**：设置中的关于入口进入独立文字页面，介绍电脑连接、会话接力、待办和体验演示，展示构建生成的版本号、构建号及构建时间，并提供隐私政策入口；页面支持按钮、系统返回及边缘返回。118 项测试、22 文件逻辑检查、API 24 未签名 HAP 构建及 `git diff --check` 通过。尚未安装手机，文字排版、返回操作及隐私政策入口待真机验收。
+
+- **HarmonyOS ccPocket 真机装机（已安装，待验收）**：当前源码隔离构建 1.0.0（1000031），使用既有调试签名；API 24 构建及 HAP ZIP 完整性检查通过。USB 保留数据覆盖安装成功，设备确认构建号并启动应用。构建使用此前 ZIP 兼容选项；应用名称、授权与隐私政策入口待用户真机验收。产物位于 `.local-tools/harmony-ccpocket-device-20261201/project/entry/build/default/outputs/default/entry-default-signed.hap`。
+
+- **HarmonyOS 更名 ccPocket（已实施，待真机）**：系统标签、页面和本地通知统一使用 AppScope 的 app_name 资源；edo Harmony 推送标题单独同步，iOS / Android 保留原名，包名与协议不变。Harmony 118 项测试、22 文件逻辑检查、API 24 未签名 HAP 编译与完整性检查，以及 Go push / notify-server 定向测试通过。edo 已部署 Linux amd64，服务 active、health 204；旧程序与设备登记已备份，首次替换失败后回滚，第二次停止服务再替换成功。真机名称及 Harmony 离线推送实际显示待验收，开发者后台名称由用户修改。
+
 - **HarmonyOS 授权页布局装机（用户验收通过）**：隔离构建 1.0.0（1000030），API 24 编译、HAP 完整性、验签和既有调试 Profile 比对通过；保留数据覆盖安装成功，设备确认版本并启动应用。用户反馈验证通过。产物位于 `.local-tools/harmony-auth-layout-20261201/project/entry/build/default/outputs/default/entry-default-signed.hap`。
 
 - **HarmonyOS 授权页布局优化（用户验收通过）**：移除居中卡片，使用全屏背景，上方呈现授权说明，底部集中状态提示和操作；保留现有授权行为。118 项测试、22 文件逻辑检查、API 24 未签名 Debug 构建及 HAP 完整性检查通过；1000030 装机后用户反馈验证通过。

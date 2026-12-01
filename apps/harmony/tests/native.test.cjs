@@ -54,12 +54,12 @@ function loader(overrides = {}) {
     const output = ts.transpileModule(fs.readFileSync(file, 'utf8'), { fileName: file.replace('.ets', '.ts'), compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } })
     const module = { exports: {} }; modules.set(file, module)
     const kits = { '@kit.CoreFileKit': { fileIo }, '@kit.ArkTS': { util }, '@kit.ArkUI': { FrameCallback: class {} }, '@kit.CryptoArchitectureKit': { cryptoFramework }, '@kit.UniversalKeystoreKit': { huks }, ...overrides }
-    vm.runInThisContext(`(function(require,module,exports){${output.outputText}\n})`, { filename: file })(id => {
+    vm.runInThisContext(`(function(require,module,exports,$r){${output.outputText}\n})`, { filename: file })(id => {
       if (id === '@ohos.fileio') return overrides[id] ?? { chmod: fs.promises.chmod }
       if (id === '@jg/push') return overrides[id]
       if (id.startsWith('@kit.')) return kits[id] ?? {}
       return load(path.relative(root, path.resolve(path.dirname(file), id)))
-    }, module, module.exports)
+    }, module, module.exports, name => name)
     return module.exports
   }
   return load
@@ -258,7 +258,7 @@ test('notification publication is ordered and opening a Session preserves the se
     '@kit.AbilityKit': { wantAgent: { OperationType: {}, WantAgentFlags: {}, getWantAgent: () => ++calls === 1 ? new Promise(resolve => { resolveAgent = resolve }) : Promise.resolve({}) } },
     '@kit.NotificationKit': { notificationManager: { SlotType: {}, ContentType: {}, publish: async value => published.push(value.content.normal.text), cancel: async () => {} } },
   })
-  const notifier = new (load('native/notifications').LocalNotifications)({ abilityInfo: {} }); notifier.enabled = true
+  const notifier = new (load('native/notifications').LocalNotifications)({ abilityInfo: {}, resourceManager: { getStringSync: name => { assert.equal(name, 'app.string.app_name'); return 'ccPocket' } } }); notifier.enabled = true
   const first = notifier.event({ kind: 'turn_completed', sessionId: 's', seq: 1 }); await Promise.resolve()
   const second = notifier.event({ kind: 'turn_failed', sessionId: 's', seq: 2 })
   assert.equal(calls, 1); resolveAgent({}); await Promise.all([first, second])

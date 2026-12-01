@@ -97,6 +97,7 @@ export struct SessionListPage {
   aboutToAppear(): void { this.settings = this.initialSettings; this.updateGroups(); nativeLifecycle.detailBack = this.backHandler }
   private readonly backHandler: () => boolean = () => {
     if (this.filterOpen) { this.filterOpen = false; return true }
+    if (this.about) { this.about = false; return true }
     if (this.settings) { this.changePage(); return true }
     return false
   }
@@ -117,6 +118,7 @@ export struct SessionListPage {
   onDebugOpen: () => void = () => {}
   onClearCache: () => void = () => {}
   @State private settings: boolean = false
+  @State private about: boolean = false
   private openFilter(): void {
     const index = this.groups.findIndex((pc: PCGroup) => pc.key === this.selectedPC)
     this.filterIndex = index < 0 ? 0 : index + 1
@@ -222,24 +224,55 @@ export struct SessionListPage {
     if (await openAppPrivacyPolicy()) return
     this.getUIContext().getPromptAction().showToast({ message: '暂时无法打开隐私政策，请稍后重试' })
   }
+  @Builder
+  private aboutSection(title: string, description: string): void {
+    Column({ space: 6 }) {
+      Text(title).fontSize(16).fontWeight(FontWeight.Medium).width('100%')
+      Text(description).fontSize(14).fontColor(SECONDARY).lineHeight(22).width('100%')
+    }.width('100%').alignItems(HorizontalAlign.Start)
+  }
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
     Column() {
       Row() {
         if (this.settings) {
           Button({ type: ButtonType.Normal }) { Image($r('app.media.nav_back')).width(24).height(24) }.width(44).height(44).padding(0).fontSize(30).fontColor(SECONDARY)
-            .backgroundColor($r('app.color.surface')).borderRadius(22).accessibilityText('返回').onClick(() => this.changePage())
-          Text('设置').fontSize(18).fontWeight(FontWeight.Medium).layoutWeight(1).textAlign(TextAlign.Center)
+            .backgroundColor($r('app.color.surface')).borderRadius(22).accessibilityText('返回').onClick(() => { if (this.about) this.about = false; else this.changePage() })
+          Text(this.about ? '关于' : '设置').fontSize(18).fontWeight(FontWeight.Medium).layoutWeight(1).textAlign(TextAlign.Center)
           HomeButton({ onOpen: this.onHome })
         } else {
           Button({ type: ButtonType.Normal }) { Image($r('app.media.nav_back')).width(24).height(24) }
             .width(44).height(44).padding(0).backgroundColor($r('app.color.surface')).borderRadius(22)
             .accessibilityText('返回').onClick(() => this.onHome())
-          Text('ccBuddy').fontSize(24).fontWeight(FontWeight.Bolder).layoutWeight(1).textAlign(TextAlign.Center)
+          Text($r('app.string.app_name')).fontSize(24).fontWeight(FontWeight.Bolder).layoutWeight(1).textAlign(TextAlign.Center)
           HomeButton({ onOpen: this.onHome })
         }
       }.padding({ left: 16, right: 16 }).height(56).width('100%')
-      if (this.settings) {
+      if (this.about) {
+        Scroll() {
+          Column({ space: 20 }) {
+            Column({ space: 8 }) {
+              Text($r('app.string.app_name')).fontSize(26).fontWeight(FontWeight.Bold).width('100%')
+              Text(APP_BUILD_LABEL).fontSize(12).fontColor(SECONDARY).lineHeight(20).width('100%')
+              Text('这是一款配合电脑端 WhaleTerm 或兼容的会话服务使用的会话接力工具。离开电脑时，你可以用手机继续查看 Claude 会话进度、发送消息，或处理正在等待确认的操作。会话运行和任务执行均在电脑端完成。')
+                .fontSize(14).lineHeight(23).width('100%')
+            }.width('100%').alignItems(HorizontalAlign.Start)
+            Column({ space: 20 }) {
+              this.aboutSection('连接电脑', '在 WhaleTerm 中打开 Claude 会话并开启远程连接。手机与电脑网络互通后，可扫描配对二维码，或输入电脑 IP 地址和配对验证码连接。')
+              this.aboutSection('接续会话', '在手机上查看已配对的会话、跟进回复和任务进度，也可以发送文字或附件。')
+              this.aboutSection('处理待办', '在手机上处理工具权限请求，或回答会话中需要你确认的问题。开启后台推送后，可通过系统通知返回对应会话。')
+              this.aboutSection('体验演示', '在应用设置中打开「体验演示（无需连接电脑）」，通过示例了解基本操作。')
+            }.padding(16).width('100%').backgroundColor($r('app.color.surface')).borderRadius(16).alignItems(HorizontalAlign.Start)
+            Button({ type: ButtonType.Normal }) {
+              Row() {
+                Text('隐私政策').fontSize(16).layoutWeight(1)
+                Text('›').fontSize(24).fontColor(SECONDARY)
+              }.width('100%')
+            }.width('100%').height(52).padding({ left: 16, right: 16 }).backgroundColor($r('app.color.surface')).borderRadius(16)
+              .accessibilityText('隐私政策').onClick(() => { void this.openPrivacyPolicy() })
+          }.padding({ left: 16, right: 16, top: 16, bottom: 32 }).width('100%').alignItems(HorizontalAlign.Start)
+        }.layoutWeight(1).width('100%').align(Alignment.TopStart).transition(pageSlide())
+      } else if (this.settings) {
         Scroll() {
           Column({ space: 12 }) {
             Row({ space: 12 }) {
@@ -302,19 +335,14 @@ export struct SessionListPage {
               Text(this.pushStatus).fontSize(12).fontColor(SECONDARY).width('100%')
             }.padding({ left: 12, right: 12, top: 8, bottom: 8 }).width('100%').backgroundColor($r('app.color.surface')).borderRadius(16).alignItems(HorizontalAlign.Start)
 
-            Column({ space: 4 }) {
-              Text('关于').fontSize(15).fontWeight(FontWeight.Medium).width('100%')
-              Text(APP_BUILD_LABEL).fontSize(12).fontColor(SECONDARY).width('100%')
-              Divider().color($r('app.color.border'))
-              Button({ type: ButtonType.Normal }) {
-                Row() {
-                  Text('隐私政策').fontSize(16).layoutWeight(1)
-                  Text('›').fontSize(24).fontColor(SECONDARY)
-                }.width('100%')
-              }.width('100%').height(44).padding(0).backgroundColor(Color.Transparent)
-                .accessibilityText('隐私政策').onClick(() => { void this.openPrivacyPolicy() })
-            }.padding({ left: 12, right: 12, top: 8, bottom: 8 }).width('100%')
+            Button({ type: ButtonType.Normal }) {
+              Row() {
+                Text('关于').fontSize(16).layoutWeight(1)
+                Text('›').fontSize(24).fontColor(SECONDARY)
+              }.width('100%')
+            }.width('100%').height(52).padding({ left: 12, right: 12 })
               .backgroundColor($r('app.color.surface')).borderRadius(16)
+              .accessibilityText('关于').onClick(() => { this.about = true })
           }.padding({ left: 16, right: 16, top: 12, bottom: 24 }).width('100%').alignItems(HorizontalAlign.Start)
         }.layoutWeight(1).width('100%').align(Alignment.TopStart).transition(pageSlide())
       } else {

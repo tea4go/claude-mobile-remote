@@ -2,15 +2,11 @@
   "string": [
     {
       "name": "module_desc",
-      "value": "ccBuddy Harmony entry module"
+      "value": "Harmony entry module"
     },
     {
       "name": "EntryAbility_desc",
-      "value": "Entry ability for ccBuddy Harmony"
-    },
-    {
-      "name": "EntryAbility_label",
-      "value": "ccBuddy"
+      "value": "Harmony entry ability"
     },
     {
       "name": "microphone_reason",

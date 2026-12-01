@@ -78,7 +78,7 @@ export struct PairingPage {
       Row() {
         if (this.canBack) { Button({ type: ButtonType.Normal }) { Image($r('app.media.nav_back')).width(24).height(24) }.width(44).height(44).margin({ right: 24 }).fontSize(30).fontColor(SECONDARY).backgroundColor($r('app.color.surface')).borderRadius(22).accessibilityText('返回').onClick(() => this.onBack()) }
         if (!this.canBack) { Row() { Image($r('app.media.home_logo')).width(30).height(30).borderRadius(7) }.width(68) }
-        Text('ccBuddy').fontSize(24).fontWeight(FontWeight.Bolder).layoutWeight(1).textAlign(TextAlign.Center)
+        Text($r('app.string.app_name')).fontSize(24).fontWeight(FontWeight.Bolder).layoutWeight(1).textAlign(TextAlign.Center)
         SettingsButton({ onOpen: () => this.onSettings() })
       }.width('100%').height(56).padding({ left: 16, right: 16 })
       }
