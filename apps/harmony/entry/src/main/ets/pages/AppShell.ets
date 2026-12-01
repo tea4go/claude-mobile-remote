@@ -151,14 +151,13 @@ export struct AppShell {
   private debugAreaWidth: number = 0
   @State private debugAreaHeight: number = 0
   @State private debugAreaTop: number = 0
-  @State private debugListActionsTop: number = 0
   @State private debugPairingActionsTop: number = 0
   @State private debugDetailActionsTop: number = 0
   @State private debugMoved: boolean = false
   private savedDebugPosition?: DebugPosition
 
   private defaultDebugBottom(): number {
-    const actionsTop = this.view === 'list' ? this.debugListActionsTop :
+    const actionsTop =
       this.view === 'pairing' ? this.debugPairingActionsTop :
       this.view === 'detail' ? this.debugDetailActionsTop : 0
     if (actionsTop < this.debugAreaTop + 60) return 12
@@ -622,11 +621,12 @@ export struct AppShell {
     if (sessionId === this.currentSessionId && this.view === 'detail' && queueCommand && nextState.pendingCommand === null && nextState.lastError !== null) {
       promptAction.showToast({ message: previousState.pendingCommand?.kind === 'resolve_action' ? '操作未成功，请在电脑端取消提问或更新电脑端' : nextState.lastError.message })
     }
-    if (nextState.messages !== previousState.messages || nextState.subagentTasks !== previousState.subagentTasks ||
+    const runtimeStatus = sessionTurnStatusLabel(nextState)
+    if (runtimeStatus !== sessionTurnStatusLabel(previousState) || nextState.messages !== previousState.messages || nextState.subagentTasks !== previousState.subagentTasks ||
       nextState.projectCwd !== previousState.projectCwd || nextState.sessionTitle !== previousState.sessionTitle) this.scheduleCache(sessionId)
     if (nextState.connection === ConnectionStage.READY && previousState.connection !== ConnectionStage.READY) this.notifications?.seed(sessionId, nextState.seqBase)
     const previousRecord = this.sessions.find((record: SessionRecord) => record.sessionId === sessionId)
-    const runtimeStatus = sessionTurnStatusLabel(nextState) || previousRecord?.runtimeStatus || ''
+    if (previousState.connection === ConnectionStage.READY && nextState.connection !== ConnectionStage.READY) this.flushCache()
     const currentLast = nextState.messages[nextState.messages.length - 1]
     const previousLast = previousState.messages[previousState.messages.length - 1]
     let changedText = false
@@ -1014,8 +1014,10 @@ export struct AppShell {
     }
   }
 
-  private handleSteerQueued(requestId: string): void {
-    if (!this.store.steerQueued(requestId)) promptAction.showToast({ message: '无法引导队列，请检查连接后重试' })
+  private handleSteerQueued(requestId: string): boolean {
+    const sent = this.store.steerQueued(requestId)
+    if (!sent) promptAction.showToast({ message: '无法引导队列，请检查连接后重试' })
+    return sent
   }
 
   private handleResolveToolApproval(decision: ActionDecision): void {
@@ -1205,7 +1207,6 @@ export struct AppShell {
       onHome: () => this.openPairingPage(false),
       onCreateDirectory: (pc: PCGroup, project: ProjectGroup) => this.createInDirectory(pc, project),
       projectCreating: this.projectCreating,
-      onDebugActionsTop: (top: number) => { this.debugListActionsTop = top },
       initialSettings: this.view === 'pairingSettings',
       onExitSettings: () => { this.view = 'pairing' },
       onDemo: () => this.openDemo(),
@@ -1230,9 +1231,6 @@ export struct AppShell {
       recentlyViewedId: this.recentlyViewedId,
       selfChecks: this.selfChecks,
       selfCheckError: this.selfCheckError,
-      onAdd: () => {
-        this.openPairingPage()
-      },
       onOpen: (sessionId: string) => {
         this.handleOpenSession(sessionId)
       },

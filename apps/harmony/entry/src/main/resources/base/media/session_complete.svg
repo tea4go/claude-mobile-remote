@@ -1,10 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 16 16" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<svg viewBox="0 0 10 10" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
     <title>已完成</title>
-    <g id="新增需求10月" stroke="none" stroke-width="1" fill="none" fill-rule="evenodd">
-        <g id="已完成" stroke-width="1.2">
-            <circle id="椭圆形" stroke="#22AD47" fill="#22AD47" cx="8" cy="8" r="7.4"></circle>
-            <path d="M3.81417411,7.42717634 L6.40079736,10.0349562 C6.59528502,10.2309898 6.91186503,10.232243 7.1078986,10.0377553 C7.10799808,10.0376566 7.10809752,10.0375578 7.10819692,10.0374591 L11.6010045,5.57198661 L11.6010045,5.57198661" id="路径-2" stroke="#FFFFFF" stroke-linecap="round"></path>
+    <g id="确定" stroke="none" stroke-width="1" fill="none" fill-rule="evenodd">
+        <g id="01-会话列表-当前主机" transform="translate(-57, -343)" stroke="#208C3D" stroke-width="1.2">
+            <g id="编组-5" transform="translate(24, 258)">
+                <g id="会话卡片-1" transform="translate(0, 6.1964)">
+                    <g id="编组" transform="translate(33, 78.8036)">
+                        <circle id="椭圆形" cx="5" cy="5" r="4.4"></circle>
+                        <path d="M2.38385882,4.64198521 L3.86832982,6.1388523 C4.06281749,6.33488586 4.3793975,6.33613906 4.57543106,6.14165139 C4.57553055,6.14155269 4.57562999,6.14145395 4.57572939,6.14135517 L7.25062779,3.48249163 L7.25062779,3.48249163" id="路径-2" stroke-linecap="round"></path>
+                    </g>
+                </g>
+            </g>
         </g>
     </g>
 </svg>

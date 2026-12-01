@@ -1250,3 +1250,24 @@ test('tracks the PC turn even when the snapshot has no renderable reply', () => 
   state = reducer(state, snapshotReceived(initial))
   expect(state.turnStatus).toBe('idle')
 })
+
+test('引导等待按快照恢复，开始处理后只保留一条输入，活动回复继续运行', () => {
+  const [item] = queuedFixture(1)
+  const initial = snapshot()
+  const turn = { ...initial.turn, status: 'running' as const, requestId: 'running', source: 'terminal' as const, inputText: '当前轮次' }
+  let state = stateWithSnapshot({ turn, queueDepth: 1, queuedRequests: [item!] })
+  const pending = event('input_steer_pending', state.seqBase + 1, { requestId: item!.requestId, text: item!.preview, source: item!.source })
+  state = reducer(state, eventReceived(pending))
+  expect(state.steeringRequests).toEqual([item])
+  expect(state.queuedRequests).toEqual([])
+  expect(state.messages.some(message => message.requestId === item!.requestId)).toBe(false)
+
+  state = stateWithSnapshot({ turn, seq: pending.seq, steeringRequests: [item!] })
+  expect(state.steeringRequests).toEqual([item])
+  const processing = { ...pending, kind: 'input_steered' as const, seq: pending.seq + 1 }
+  state = reducer(state, eventReceived(processing))
+  state = reducer(state, eventReceived({ ...processing, seq: processing.seq + 1 }))
+  expect(state.steeringRequests).toEqual([])
+  expect(state.messages.filter(message => message.requestId === item!.requestId)).toHaveLength(1)
+  expect(state.messages.find(message => message.requestId === 'running' && message.kind === 'claude')).toMatchObject({ status: 'streaming' })
+})

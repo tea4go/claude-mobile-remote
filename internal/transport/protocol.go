@@ -15,7 +15,8 @@ import (
 
 // Version remains the v2 default for callers constructing legacy envelopes.
 const Version = 2
-const LatestVersion = 15
+const LatestVersion = 16
+const steerPendingVersion = 16
 const messageTimeVersion = 15
 const subagentVersion = 14
 const toolDetailVersion = 13
@@ -401,6 +402,18 @@ func validateDisplayTitle(value string) bool {
 }
 
 func validateSnapshotDisplay(version int, snapshot protocol.Snapshot) error {
+	if len(snapshot.SteeringRequests) > 0 {
+		if version < steerPendingVersion || len(snapshot.SteeringRequests) > 32 {
+			return protocolError(CodeInvalidMessage, "invalid steering snapshot")
+		}
+		seen := make(map[string]bool, len(snapshot.SteeringRequests))
+		for _, item := range snapshot.SteeringRequests {
+			if seen[item.RequestID] || !validSteeringRequest(item.RequestID, item.Source, item.Preview) {
+				return protocolError(CodeInvalidMessage, "invalid steering request")
+			}
+			seen[item.RequestID] = true
+		}
+	}
 	if snapshot.Turn.InputAt != "" || snapshot.Turn.ReplyAt != "" {
 		if version < messageTimeVersion || snapshot.Turn.RequestID == "" ||
 			!validateDisplayTime(snapshot.Turn.InputAt) || !validateDisplayTime(snapshot.Turn.ReplyAt) {
@@ -479,7 +492,15 @@ func validateSnapshotDisplay(version int, snapshot protocol.Snapshot) error {
 	return nil
 }
 
+func validSteeringRequest(id string, source protocol.InputSource, preview string) bool {
+	return id != "" && len(id) <= 256 && (source == protocol.InputTerminal || source == protocol.InputMobile) &&
+		utf8.ValidString(preview) && utf8.RuneCountInString(preview) <= protocol.DefaultToolPreviewMaxRunes
+}
+
 func validateEventDisplay(version int, event protocol.Event) error {
+	if version < steerPendingVersion && event.Kind == protocol.EventInputSteerPending {
+		return protocolError(CodeInvalidMessage, "pending steering requires v16")
+	}
 	if event.MessageAt != "" && (version < messageTimeVersion || !event.CarriesMessageTime() || !validateDisplayTime(event.MessageAt)) {
 		return protocolError(CodeInvalidMessage, "invalid event message time")
 	}
@@ -742,6 +763,11 @@ func validateEvent(event protocol.Event) error {
 			event.Text == "" || len([]byte(event.Text)) > protocol.MaxPromptBytes ||
 			event.TurnStatus != protocol.TurnRunning {
 			return protocolError(CodeInvalidMessage, "invalid turn_started event")
+		}
+	case protocol.EventInputSteerPending:
+		if !validSteeringRequest(event.RequestID, event.Source, event.Text) ||
+			event.SessionStatus != "" || event.TurnStatus != "" || event.Error != nil || event.PermissionMode != "" || event.LastActivityAt != "" {
+			return protocolError(CodeInvalidMessage, "invalid pending steering event")
 		}
 	case protocol.EventInputSteered:
 		if event.RequestID == "" || (event.Source != protocol.InputTerminal && event.Source != protocol.InputMobile) ||

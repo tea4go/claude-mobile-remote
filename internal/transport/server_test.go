@@ -1897,3 +1897,15 @@ func TestSteeredInputIsVersionGatedWithoutLosingSequence(t *testing.T) {
 		}
 	}
 }
+
+func TestSteerPendingVersionGateKeepsSequence(t *testing.T) {
+	event := protocol.Event{Kind: protocol.EventInputSteerPending, SessionID: "s", Seq: 3,
+		RequestID: "queued", Source: protocol.InputTerminal, Text: "follow-up"}
+	for version, want := range map[int]MessageType{15: TypeUnsupported, 16: TypeEvent} {
+		conn := connection{version: version, sessionID: event.SessionID}
+		envelope, err := conn.outboundEvent(event)
+		if err != nil || envelope.Seq != event.Seq || envelope.Type != want {
+			t.Fatalf("v%d envelope=%+v err=%v", version, envelope, err)
+		}
+	}
+}

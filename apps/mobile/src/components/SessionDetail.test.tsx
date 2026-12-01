@@ -52,6 +52,7 @@ describe('WhaleTerm 双向队列入口', () => {
     fireEvent.click(screen.getAllByTestId('queued-request-item')[0]!)
     fireEvent.click(screen.getByRole('option', { name: '引导' }))
     expect(onSteerQueued).toHaveBeenCalledWith('pc-queued')
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
   })
 
   test('断线保留上次队列且禁用操作；权威队列清空后收起', async () => {

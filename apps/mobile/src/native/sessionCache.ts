@@ -1,6 +1,6 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import type { AppStore } from '../session/appStore'
-import { createInitialState, repairInputOrder, type BlockMessage, type Message, type MobileState } from '../session/reducer'
+import { createInitialState, isSessionListStatus, repairInputOrder, sessionListStatus, type BlockMessage, type Message, type MobileState } from '../session/reducer'
 import { decodeServerMessage, isMessageTimestamp } from '../protocol/decode'
 import { MESSAGE_TIME_PROTOCOL_VERSION } from '../protocol/types'
 import { projectSubagentBlocks, toolKey } from '../session/stepIndex'
@@ -36,7 +36,7 @@ function displayMessage(value: unknown): Message | null {
       const items = Array.isArray(value.attachments) ? value.attachments.filter(object) : []
       const attachments = items.filter(item => text(item.name, 255) && text(item.mediaType, 128) && text(item.ref, 128) && !!item.ref && /^image\/(jpeg|png|gif|webp)$/.test(item.mediaType as string)).map(item => ({ name: item.name as string, mediaType: item.mediaType as string, ref: item.ref as string, data: '' }))
       const names = items.filter(item => !attachments.some(a => a.name === item.name && a.ref === item.ref)).map(item => text(item.name, 255) ? item.name : '').filter(Boolean)
-      return { kind: 'input', requestId: requestId || null, source: value.source, text: value.text + (names.length ? `\n[附件：${names.join('、')}；预览未缓存]` : ''), ...(attachments.length ? { attachments } : {}), status: value.status === 'unknown' ? 'unknown' : 'accepted', processingStarted: true, ...timing }
+      return { kind: 'input', requestId: requestId || null, source: value.source, text: value.text + (names.length ? `\n[附件：${names.join('、')}；预览未缓存]` : ''), ...(attachments.length ? { attachments } : {}), status: value.status === 'unknown' ? 'unknown' : 'accepted', processingStarted: value.processingStarted !== false, ...timing }
     }
     const model = text(value.model, 128) && new TextEncoder().encode(value.model).length <= 128 && !/\p{Cc}/u.test(value.model) ? value.model : ''
     return { kind: 'claude', requestId, source: value.source, text: value.text, ...(model ? { model } : {}), ...timing,
@@ -142,7 +142,7 @@ function cacheTimeline(state: MobileState) {
 
 export function encodeSessionCache(sessionId: string, state: MobileState, savedAt: number): string {
   const metadata = Object.fromEntries(fields.map(key => [key, text(state[key], 4096) ? state[key] : null]))
-  const value = { version: 2, sessionId, savedAt, ...metadata, timeline: [] as TimelineEntry[], steps: [] as StepDetails[] }
+  const value = { version: 2, sessionId, savedAt, ...metadata, listStatus: sessionListStatus(state), timeline: [] as TimelineEntry[], steps: [] as StepDetails[] }
   const { timeline, extras } = cacheTimeline(state)
   const inputs = new Map<string, number>()
   timeline.forEach((entry, index) => { if (entry.kind === 'input' && entry.requestId) inputs.set(entry.requestId, index) })
@@ -240,6 +240,7 @@ export function decodeSessionCache(data: string | null, sessionId: string, now: 
       state[field] = value[field] as string | null
     }
     state.messages = messages
+    state.cachedListStatus = isSessionListStatus(value.listStatus) ? value.listStatus : undefined
     return state
   } catch { return null }
 }
@@ -275,16 +276,17 @@ export class SessionCacheWriter {
       }
     }
     this.ids = ids
-    let turnFinished = false
+    let flushNow = false
     for (const id of ids) {
       const current = state.sessions[id]
       const previous = this.observed.get(id)
       if (current) this.observed.set(id, current)
-      if (previous && current && current.messages !== previous.messages && previous.messages.some((message) => message.kind === 'claude' && message.status === 'streaming') && !current.messages.some((message) => message.kind === 'claude' && message.status === 'streaming')) turnFinished = true
-      if (current && (!previous || current.messages !== previous.messages || current.subagentTasks !== previous.subagentTasks ||
+      if (previous && current && current.messages !== previous.messages && previous.messages.some((message) => message.kind === 'claude' && message.status === 'streaming') && !current.messages.some((message) => message.kind === 'claude' && message.status === 'streaming')) flushNow = true
+      if (current && previous?.connection === 'connected' && current.connection !== 'connected') flushNow = true
+      if (current && (!previous || sessionListStatus(current) !== sessionListStatus(previous) || current.messages !== previous.messages || current.subagentTasks !== previous.subagentTasks ||
         fields.some(field => current[field] !== previous[field]))) this.dirty.add(id)
     }
-    if (turnFinished) { void this.flush(); return }
+    if (flushNow) { void this.flush(); return }
     if (this.dirty.size && this.timer === null) this.timer = setTimeout(() => { this.timer = null; void this.flush() }, 1000)
   }
   flush(): Promise<void> {

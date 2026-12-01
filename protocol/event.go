@@ -10,6 +10,7 @@ const (
 	EventQueueChanged      EventKind = "queue_changed"
 	EventSessionStarted    EventKind = "session_started"
 	EventInputSteered      EventKind = "input_steered"
+	EventInputSteerPending EventKind = "input_steer_pending"
 	EventTurnStarted       EventKind = "turn_started"
 	EventTextDelta         EventKind = "text_delta"
 	EventTurnCompleted     EventKind = "turn_completed"

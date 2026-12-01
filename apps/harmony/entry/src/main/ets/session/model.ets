@@ -98,12 +98,14 @@ export interface HarmonySessionState {
   lastActivityAt?: string
   sessionStatus: SessionStatus | ''
   turnStatus: TurnStatus | null
+  cachedListStatus?: SessionListStatus
   sessionError: ErrorInfo | null
   seqBase: number
   snapshotStartPending?: string
   canSteerQueue?: boolean
   queueDepthHint: number
   queuedRequests: Array<QueuedRequest>
+  steeringRequests?: Array<QueuedRequest>
   pendingAction: PendingAction | null
   pendingCommand: PendingCommand | null
   deferredInputs?: Array<InputFeedMessage>
@@ -136,12 +138,31 @@ export function createInitialHarmonySessionState(): HarmonySessionState {
   }
 }
 
+export type SessionListStatus = 'complete' | 'needCheck' | 'processing' | 'interrupted'
+
+export function validSessionListStatus(value: SessionListStatus | undefined): boolean {
+  return value === 'complete' || value === 'needCheck' || value === 'processing' || value === 'interrupted'
+}
+
+export function sessionListStatus(state: HarmonySessionState): SessionListStatus | undefined {
+  const turn = state.turnStatus
+  const hasConversation = state.cachedListStatus !== undefined || state.messages.some((message: FeedMessage) =>
+    message.kind !== 'input' || (message.processingStarted === true && message.status !== 'unknown'))
+  if (turn === null) return state.cachedListStatus ?? (hasConversation ? 'complete' : undefined)
+  if (turn === 'idle' && !hasConversation) return undefined
+  if (state.sessionStatus === 'failed' || turn === 'failed' || turn === 'cancelled') return 'interrupted'
+  if (state.pendingAction !== null || turn === 'waiting') return 'needCheck'
+  return turn === 'running' ? 'processing' : 'complete'
+}
+
 export function sessionTurnStatusLabel(state: HarmonySessionState): string {
-  if (state.turnStatus === null) return ''
-  if (state.sessionStatus === 'failed') return '已中断'
-  if (state.pendingAction !== null || state.turnStatus === 'waiting') return '等待处理'
-  if (state.turnStatus === 'failed' || state.turnStatus === 'cancelled') return '已中断'
-  return state.turnStatus === 'running' ? '进行中' : '已完成'
+  switch (sessionListStatus(state)) {
+    case 'complete': return '已完成'
+    case 'needCheck': return '等待处理'
+    case 'processing': return '进行中'
+    case 'interrupted': return '已中断'
+    default: return ''
+  }
 }
 
 export function hasRunningSubagents(state: HarmonySessionState): boolean {

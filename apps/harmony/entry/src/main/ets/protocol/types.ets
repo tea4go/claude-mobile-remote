@@ -1,7 +1,8 @@
 export const PROTOCOL_VERSION = 2
 export const TOOL_DETAIL_PROTOCOL_VERSION = 13
 export const MESSAGE_TIME_PROTOCOL_VERSION = 15
-export const PREFERRED_PROTOCOL_VERSION = MESSAGE_TIME_PROTOCOL_VERSION
+export const STEER_PENDING_PROTOCOL_VERSION = 16
+export const PREFERRED_PROTOCOL_VERSION = STEER_PENDING_PROTOCOL_VERSION
 export const PAIRING_PAYLOAD_VERSION = 1
 export const ASK_USER_QUESTION_TOOL_NAME = 'AskUserQuestion'
 export const MAX_TEXT_BYTES = 1024 * 1024
@@ -24,6 +25,7 @@ export const EVENT_KIND_VALUES: string[] = [
   'session_started',
   'turn_started',
   'input_steered',
+  'input_steer_pending',
   'text_delta',
   'turn_completed',
   'turn_failed',
@@ -87,6 +89,7 @@ export type EventKind =
   | 'session_started'
   | 'turn_started'
   | 'input_steered'
+  | 'input_steer_pending'
   | 'text_delta'
   | 'turn_completed'
   | 'turn_failed'
@@ -281,6 +284,7 @@ export interface SessionSnapshot {
   turn: TurnSnapshot
   queueDepth: number
   queuedRequests: QueuedRequest[]
+  steeringRequests?: QueuedRequest[]
   projectCwd?: string
   sessionTitle?: string
   createdAt?: string

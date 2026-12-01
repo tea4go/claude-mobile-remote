@@ -192,7 +192,7 @@ test('新版会话卡片区分连接与轮次状态，目录仍可创建和折�
   expect(screen.getByText('Token：place***lder', { exact: false })).toBeInTheDocument()
   expect(screen.queryByText(record.pairToken, { exact: false })).not.toBeInTheDocument()
   expect(screen.getByRole('img', { name: '已连接' })).toBeInTheDocument()
-  expect(screen.getByRole('img', { name: '已完成' })).toBeInTheDocument()
+  expect(screen.queryByRole('img', { name: '已完成' })).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '在 alpha 新建会话' }))
   expect(onCreate).toHaveBeenCalledExactlyOnceWith('a')
   const toggle = screen.getByRole('button', { name: /alpha.*Users/ })
@@ -212,6 +212,10 @@ test('新版会话卡片区分连接与轮次状态，目录仍可创建和折�
     view.rerender(<ProjectSessionList sessions={[{ ...record, runtimeState: { ...connected, turnStatus: status, messages: [] } }]} {...props} />)
     expect(screen.getByRole('img', { name: label })).toBeInTheDocument()
   }
+  view.rerender(<ProjectSessionList sessions={[{ ...record, runtimeState: {
+    ...connected, turnStatus: null, connection: 'disconnected', cachedListStatus: 'processing', cachedAt: Date.now(),
+  } }]} {...props} />)
+  expect(screen.getByRole('img', { name: '上次同步：进行中' })).not.toHaveClass('project-session-list__processing')
   const pendingAction = { kind: 'tool_approval' as const, actionId: 'approval', requestId: reply.requestId, toolName: 'Read', preview: '', allowSessionAvailable: false }
   const waiting = { ...connected, pendingAction, turnStatus: 'running' as const }
   view.rerender(<ProjectSessionList sessions={[{ ...record, runtimeState: waiting }]} {...props} />)

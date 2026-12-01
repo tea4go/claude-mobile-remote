@@ -253,7 +253,7 @@ test('v11 restores a completed input and reply once, including after reconnect',
 test('client negotiates v15 through v14 and v13 and older hosts without command replay', () => {
   const client = new (load('protocol/client').ProtocolClient)(pairing)
   client.connect(); sockets.at(-1).emit('open', {})
-  assert.equal(sockets.at(-1).frames[0].version, 15)
+  assert.equal(sockets.at(-1).frames[0].version, 16)
   sockets.at(-1).wire(envelope('error', { code: 'unsupported_version', message: 'version', expectedVersion: 14 }, 14))
   sockets.at(-1).emit('open', {}); assert.equal(sockets.at(-1).frames[0].version, 14)
   sockets.at(-1).wire(envelope('error', { code: 'unsupported_version', message: 'version', expectedVersion: 13 }, 13))
@@ -1086,11 +1086,23 @@ test('list turn status follows a snapshot and terminal event even without a repl
   const { sessionTurnStatusLabel } = load('session/model')
   const idle = decodeServerMessage(JSON.stringify(snapshot())).payload.snapshot
   let state = reducer.reduceHarmonySessionState(createInitialHarmonySessionState(), reducer.snapshotReceived(idle))
-  assert.equal(sessionTurnStatusLabel(state), '已完成')
+  assert.equal(sessionTurnStatusLabel(state), '')
   const running = { ...idle, turn: { ...idle.turn, status: 'running', requestId: 'req-1', source: '' } }
   state = reducer.reduceHarmonySessionState(state, reducer.snapshotReceived(running))
   assert.equal(state.messages.length, 0)
   assert.equal(sessionTurnStatusLabel(state), '进行中')
+  const { encodeCache, decodeCache } = load('session/cache')
+  const now = Date.now()
+  const saved = encodeCache(state.sessionId, state, now)
+  const restored = decodeCache(saved, state.sessionId, now)
+  assert.equal(sessionTurnStatusLabel(restored), '进行中')
+  assert.equal(restored.turnStatus, null)
+  assert.equal(restored.canSend, false)
+  assert.equal(sessionTurnStatusLabel(reducer.reduceHarmonySessionState(restored, reducer.snapshotReceived(idle))), '已完成')
+  const legacy = JSON.parse(saved)
+  delete legacy.listStatus
+  legacy.timeline.push({ kind: 'claude', text: '已回复', requestId: 'req-1', source: 'terminal', status: 'done' })
+  assert.equal(sessionTurnStatusLabel(decodeCache(JSON.stringify(legacy), state.sessionId, now)), '已完成')
   state = reducer.reduceHarmonySessionState(state, reducer.eventReceived(event('turn_completed', state.seqBase + 1, {
     requestId: 'req-1', turnStatus: 'cancelled',
   })))
@@ -1204,4 +1216,32 @@ test('v14 tool detail request matches the session and stays independent of queue
   const pending = store.getToolDetail('r1', 'read')
   store.disconnect()
   await assert.rejects(pending, /连接已断开/)
+})
+
+test('v16 steering wait survives snapshots and leaves only one input after processing', () => {
+  const reduce = reducer.reduceHarmonySessionState
+  const item = { requestId: 'queued', source: 'terminal', preview: 'follow-up' }
+  const active = { ...snapshot().payload.snapshot.turn, requestId: 'active', status: 'running',
+    source: 'terminal', message: 'first', inputText: 'question' }
+  const view = { ...snapshot().payload.snapshot, seq: 1, turn: active, queuedRequests: [item], queueDepth: 1 }
+  let state = reduce(createInitialHarmonySessionState(), reducer.snapshotReceived(view))
+  const pending = event('input_steer_pending', 2, { requestId: item.requestId, source: item.source, text: item.preview })
+  assert.throws(() => decodeServerMessage(JSON.stringify(eventWire(pending, 15))), /requires v16/)
+  state = reduce(state, reducer.eventReceived(decodeServerMessage(JSON.stringify(eventWire(pending, 16))).payload.event))
+  assert.deepEqual(state.steeringRequests, [item])
+  assert.equal(state.queuedRequests.length, 0)
+  assert.equal(state.messages.some(message => message.requestId === item.requestId), false)
+
+  const frame = envelope('snapshot', { connectionStatus: 'subscribed',
+    snapshot: { ...view, seq: 2, queuedRequests: [], queueDepth: 0, steeringRequests: [item] } }, 16, 2)
+  frame.requestId = 'active'
+  assert.throws(() => decodeServerMessage(JSON.stringify({ ...frame, version: 15 })), /invalid steering snapshot/)
+  state = reduce(createInitialHarmonySessionState(), reducer.snapshotReceived(decodeServerMessage(JSON.stringify(frame)).payload.snapshot))
+  assert.deepEqual(state.steeringRequests, [item])
+  const processing = { ...pending, kind: 'input_steered', seq: 3 }
+  state = reduce(state, reducer.eventReceived(processing))
+  state = reduce(state, reducer.eventReceived({ ...processing, seq: 4 }))
+  assert.equal(state.steeringRequests.length, 0)
+  assert.equal(state.messages.filter(message => message.requestId === item.requestId).length, 1)
+  assert.equal(state.messages.find(message => message.kind === 'claude').requestId, 'active')
 })

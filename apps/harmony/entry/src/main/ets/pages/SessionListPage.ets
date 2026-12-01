@@ -1,3 +1,4 @@
+import { AnimatorResult } from '@ohos.animator'
 import { privacyManager } from '@kit.AppGalleryKit'
 import { formatActivityTime } from '../ui/activityTime'
 import { HomeButton } from '../components/HomeButton'
@@ -27,6 +28,35 @@ function rowKey(record: SessionRecord): string {
   return JSON.stringify([record.sessionId, titleOf(record), record.preview, pcName(record), record.projectCwd,
     statusLabel(record), record.runtimeStatus, record.unread, record.lastActivityAt, record.createdAt])
 }
+@Component
+struct SessionTurnIcon {
+  @Prop icon: Resource
+  @Prop spinning: boolean = false
+  @Prop label: string = ''
+  @State private angle: number = 0
+  private spinAnimator: AnimatorResult | undefined = undefined
+
+  aboutToAppear(): void {
+    if (!this.spinning) return
+    const animation = this.getUIContext().createAnimator({
+      duration: 1000, easing: 'linear', delay: 0, fill: 'none', direction: 'normal',
+      iterations: -1, begin: 0, end: 360,
+    })
+    animation.onFrame = (angle: number) => { this.angle = angle }
+    animation.play()
+    this.spinAnimator = animation
+  }
+
+  aboutToDisappear(): void {
+    this.spinAnimator?.cancel()
+    this.spinAnimator = undefined
+  }
+
+  build() {
+    Image(this.icon).width(12).height(12).rotate({ angle: this.angle }).accessibilityText(this.label)
+  }
+}
+
 @Component
 export struct SessionListPage {
   onHome: () => void = () => {}
@@ -75,7 +105,6 @@ export struct SessionListPage {
   @Prop pushConsent: boolean = false
   @Prop pushStatus: string = ''
   onEnablePush: () => void = () => {}
-  onAdd: () => void = () => {}
   onOpen: (sessionId: string) => void = () => {}
   onRemove: (sessionId: string) => void = () => {}
   onRename: (sessionId: string, name: string) => void = () => {}
@@ -84,7 +113,6 @@ export struct SessionListPage {
   @Prop debugEnabled: boolean = false
   onDebug: (value: boolean) => void = () => {}
   onDebugOpen: () => void = () => {}
-  onDebugActionsTop: (top: number) => void = () => {}
   onClearCache: () => void = () => {}
   @State private settings: boolean = false
   private openFilter(): void {
@@ -171,18 +199,15 @@ export struct SessionListPage {
           Text(formatActivityTime(session.lastActivityAt ?? session.createdAt ?? '')).fontSize(12)
             .fontColor('#748198').maxLines(1).flexShrink(0)
         }.width('100%')
-        Row({ space: 6 }) {
+        Row({ space: 5 }) {
+          if (session.runtimeStatus && session.runtimeStatus !== '空闲') {
+            SessionTurnIcon({ icon: this.turnIcon(session.runtimeStatus),
+              spinning: session.runtimeStatus === '进行中' && session.status === 'connected',
+              label: session.status === 'connected' ? session.runtimeStatus : `上次同步：${session.runtimeStatus}` })
+          }
           Text(session.preview ?? '暂无会话内容').fontSize(13).fontColor(SECONDARY).maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-          if (session.runtimeStatus && session.runtimeStatus !== '空闲' && session.status !== 'needsPairing') {
-            if (session.runtimeStatus === '进行中' && session.status === 'connected') {
-              LoadingProgress().width(20).height(20).color(PRIMARY).accessibilityText('进行中')
-            } else {
-              Image(this.turnIcon(session.runtimeStatus)).width(16).height(16)
-                .accessibilityText(session.status === 'connected' ? session.runtimeStatus : `上次同步：${session.runtimeStatus}`)
-            }
-          }
-        }.width('100%').padding({ top: 5 })
+        }.width('100%').padding({ top: 5, left: 13 })
       }.width('100%').padding({ left: 16, right: 12, top: 12, bottom: 14 }).alignItems(HorizontalAlign.Start)
       if (this.recentlyViewedId === session.sessionId) {
         Column().width(3).height(26).backgroundColor(PRIMARY).borderRadius(3).hitTestBehavior(HitTestMode.None)
@@ -358,12 +383,6 @@ export struct SessionListPage {
           this.onRefresh()
           setTimeout(() => { this.refreshing = false }, 500)
         })
-      }
-      if (!this.settings) {
-        Row() { Button('＋ 新会话', { type: ButtonType.Normal }).height(52).width('100%').fontSize(16).fontColor(Color.White)
-          .backgroundColor($r('app.color.primary_fill')).borderRadius(16).onClick(() => this.onAdd()) }.width('100%').padding({ left: 16, right: 16, top: 8, bottom: 5 })
-          .onAreaChange((_previous: Area, current: Area) => this.onDebugActionsTop(Number(current.globalPosition.y)))
-          .onDisAppear(() => this.onDebugActionsTop(0))
       }
     }.width('100%').height('100%').backgroundColor(PAGE_BACKGROUND)
     if (this.filterOpen) {

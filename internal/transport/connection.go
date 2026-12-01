@@ -532,6 +532,9 @@ func (c *connection) handleSubscribe(envelope Envelope) bool {
 	if c.version < 11 && snapshot.Turn.Historical {
 		snapshot.Turn = protocol.TurnSnapshot{Status: protocol.TurnIdle}
 	}
+	if c.version < steerPendingVersion {
+		snapshot.SteeringRequests = nil
+	}
 	if c.version < messageTimeVersion {
 		snapshot.Turn.InputAt = ""
 		snapshot.Turn.ReplyAt = ""
@@ -678,7 +681,8 @@ func (c *connection) outboundEvent(event protocol.Event) (Envelope, error) {
 		event.Images = nil
 		event.ImagesOmitted = 0
 	}
-	if (c.version < 8 && event.Kind == protocol.EventQueueChanged) || (c.version < 12 && event.Kind == protocol.EventInputSteered) {
+	if (c.version < 8 && event.Kind == protocol.EventQueueChanged) || (c.version < 12 && event.Kind == protocol.EventInputSteered) ||
+		(c.version < steerPendingVersion && event.Kind == protocol.EventInputSteerPending) {
 		if err := validateEvent(event); err != nil {
 			return Envelope{}, err
 		}

@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import App from './App'
 import { parsePairingFragment } from './protocol/pairing'
-import { PROTOCOL_VERSION } from './protocol/types'
+import { PROTOCOL_VERSION, STEER_PENDING_PROTOCOL_VERSION } from './protocol/types'
 import { Capacitor } from '@capacitor/core'
 import type { ExperiencePort } from './native/experience'
 import { NativePairingLogic } from './native/pairingLogic'
@@ -120,6 +120,34 @@ function completeHandshake(socket: FakeWebSocket, snapshotMessage: unknown = SNA
   })
   socket.serverMessage(snapshotMessage)
 }
+
+test('iOS v16 订阅恢复引导等待，处理后仍在原活动轮次', () => {
+  vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('ios')
+  window.location.hash = fragmentOf(PAIRING)
+  render(<App cache={null} experience={null} socketFactory={url => new FakeWebSocket(url)} />)
+  const socket = FakeWebSocket.instances[0]!
+  const version = STEER_PENDING_PROTOCOL_VERSION
+  const request = { requestId: 'steered', source: 'terminal', preview: '跟进事项' }
+  const activeTurn = { ...SNAPSHOT.payload.snapshot.turn, requestId: 'active', status: 'running', source: 'terminal', message: '原有回复' }
+  const snapshot = { ...SNAPSHOT, version, payload: { ...SNAPSHOT.payload,
+    snapshot: { ...SNAPSHOT.payload.snapshot, turn: activeTurn, steeringRequests: [request] },
+  } }
+  act(() => completeHandshake(socket, snapshot, version))
+  expect(screen.getByText('已发送，等待 Claude 处理')).toBeInTheDocument()
+  expect(screen.getByText('跟进事项')).toBeInTheDocument()
+
+  const deliver = (seq: number, kind: string, requestId: string, text: string) => {
+    const event = { seq, kind, requestId, text, sessionId: PAIRING.sessionId, source: 'terminal', sessionStatus: '', turnStatus: '', error: null }
+    act(() => socket.serverMessage({ version, seq, type: 'event', sessionId: PAIRING.sessionId, commandId: '', requestId, payload: { event } }))
+  }
+  deliver(8, 'input_steer_pending', 'steered', '跟进事项')
+  expect(screen.getAllByText('已发送，等待 Claude 处理')).toHaveLength(1)
+  deliver(9, 'input_steered', 'steered', '跟进事项')
+  expect(screen.queryByText('已发送，等待 Claude 处理')).not.toBeInTheDocument()
+  expect(screen.getAllByText('跟进事项')).toHaveLength(1)
+  deliver(10, 'text_delta', 'active', '继续输出')
+  expect(screen.getByText(/继续输出/)).toBeInTheDocument()
+})
 
 test.each(['ios', 'android'])('%s 显示等待和实际模型，子代理工具详情按需请求并可重试', async (platform) => {
   vi.spyOn(Capacitor, 'getPlatform').mockReturnValue(platform)
@@ -1294,7 +1322,7 @@ test.each(['ios', 'android'] as const)('%s 首次配对展示最近正文及平�
       },
     }
     act(() => completeHandshake(socket, snapshot, 12))
-    expect(JSON.parse(socket.sent[0]!).version).toBe(15)
+    expect(JSON.parse(socket.sent[0]!).version).toBe(STEER_PENDING_PROTOCOL_VERSION)
     expect(await screen.findByText('来自电脑的最近提问')).toBeInTheDocument()
     expect(screen.getByText('来自电脑的最近回复')).toBeInTheDocument()
     fireEvent.click(screen.getByLabelText('返回'))
@@ -1377,14 +1405,12 @@ test.each([
     await act(async () => fireEvent.click(screen.getByRole('button', { name: '刷新电脑状态' })))
     expect(probeCount()).toBe(2)
     fireEvent.click(selectPC())
-    fireEvent.click(screen.getByRole('button', { name: '新增配对' }))
+    expect(screen.queryByRole('button', { name: '新增配对' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '返回首页' }))
     expect(activePage()).toHaveAttribute('data-mobile-page', 'pairing')
-    expect(activePage()).toHaveClass('mobile-page--enter-forward')
-    expect(activePage()?.querySelector('.mobile-home-logo')).toBeNull()
-    expect(activePage()?.querySelector('[aria-label="返回"]')).toBeInTheDocument()
-    swipeBack()
+    expect(activePage()?.querySelector('.mobile-home-logo')).toBeInTheDocument()
+    fireEvent.click(selectPC())
     expect(activePage()).toHaveAttribute('data-mobile-page', 'list')
-    expect(activePage()).toHaveClass('mobile-page--enter-back')
     const session = activePage()?.querySelector('[data-testid="session-list-item"]')
     expect(session).toHaveTextContent(name)
     fireEvent.click(session!)

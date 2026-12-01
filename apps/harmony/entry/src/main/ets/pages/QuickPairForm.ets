@@ -528,7 +528,7 @@ export struct QuickPairForm {
             })
             .onPaste((value: string, event: PasteEvent) => { event.preventDefault?.(); this.acceptInput(value) })
           PasteButton({ icon: PasteIconStyle.LINES, buttonType: ButtonType.Normal })
-            .width(34).height(34).backgroundColor($r('app.color.surface_blue')).fontColor(PRIMARY).enabled(this.phase === 'idle' && !this.disabled)
+            .width(34).height(34).backgroundColor($r('app.color.surface')).iconColor(PRIMARY).enabled(this.phase === 'idle' && !this.disabled)
             .onClick((_event: ClickEvent, result: PasteButtonOnClickResult) => { if (result === PasteButtonOnClickResult.SUCCESS) void this.paste() })
         }.width('100%').padding({ left: 8, right: 8 }).backgroundColor($r('app.color.surface')).border({ width: 1, color: $r('app.color.border') }).borderRadius(15)
         if (this.historyOpen && this.matchingAddresses().length > 0) {

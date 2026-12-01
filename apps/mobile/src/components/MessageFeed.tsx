@@ -156,6 +156,13 @@ function ClaudeTitle({ model }: { model?: string }) {
   </div>
 }
 
+function ClaudeReply({ text }: { text: string }) {
+  return <div style={{ marginTop: 4, background: '#fff', border: '1px solid #e0e7f1', color: '#34435b', borderRadius: 20, padding: '14px 16px', wordBreak: 'break-word' }}>
+    <SelectableMessage><MessageMarkdown text={text} /></SelectableMessage>
+    <AiNotice />
+  </div>
+}
+
 export default function MessageFeed({ messages, subagentTasks = [], scrollContainerRef, loadToolDetail, connected = true }: MessageFeedProps) {
   const feedRef = useRef<HTMLDivElement>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
@@ -230,7 +237,7 @@ export default function MessageFeed({ messages, subagentTasks = [], scrollContai
         }
         if (group && index === group.first && expandedTurns.has(id!)) {
           // The toggle precedes the first item without changing its position.
-          return <div key={`expanded-${id}`}><button type="button" onClick={() => setExpandedTurns(current => { const next = new Set(current); next.delete(id!); return next })}>收起执行过程</button>{item.kind === 'activities' ? steps(item, 'card') : item.message.kind === 'claude' && <><ClaudeTitle model={item.message.model} />{item.message.text !== '' && <><SelectableMessage><MessageMarkdown text={item.message.text} /></SelectableMessage><AiNotice /></>}</>}</div>
+          return <div key={`expanded-${id}`}><button type="button" onClick={() => setExpandedTurns(current => { const next = new Set(current); next.delete(id!); return next })}>收起执行过程</button>{item.kind === 'activities' ? steps(item, 'card') : item.message.kind === 'claude' && <><ClaudeTitle model={item.message.model} />{item.message.text !== '' && <ClaudeReply text={item.message.text} />}</>}</div>
         }
         if (item.kind === 'activities') {
           // 结构化活动是行式摘要（参考图），占满行宽而不是气泡宽度。
@@ -289,11 +296,7 @@ export default function MessageFeed({ messages, subagentTasks = [], scrollContai
         return (
           <div key={`message-${index}`} style={{ alignSelf: 'stretch' }}>
             <ClaudeTitle model={message.model} />
-            {message.text !== '' && (
-              <><SelectableMessage style={{ marginTop: 4, background: '#fff', border: '1px solid #e0e7f1', color: '#34435b', borderRadius: 20, padding: '14px 16px', wordBreak: 'break-word' }}>
-                <MessageMarkdown text={message.text} />
-              </SelectableMessage><AiNotice /></>
-            )}
+            {message.text !== '' && <ClaudeReply text={message.text} />}
             {/* 取消生效与“已请求取消”必须可区分（B2 §7）：此标记只在终态出现。 */}
             {message.status === 'cancelled' && <Tag color="warning">已取消</Tag>}
             {message.status === 'failed' && message.error !== null && (

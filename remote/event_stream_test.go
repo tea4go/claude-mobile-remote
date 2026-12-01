@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -371,5 +372,48 @@ func TestBackgroundSubagentSnapshotKeepsForegroundAndQueue(t *testing.T) {
 	if len(snapshot.SubagentTasks) != 1 || snapshot.SubagentTasks[0].Status != protocol.SubagentCompleted || len(snapshot.SubagentTasks[0].Blocks) != 2 ||
 		snapshot.SubagentTasks[0].Blocks[1].Output != "" {
 		t.Fatalf("bad background snapshot: %+v", snapshot.SubagentTasks)
+	}
+}
+
+func TestSteerPendingSnapshotSurvivesRefreshAndClearsByRequest(t *testing.T) {
+	ctx := context.Background()
+	host := protocol.Snapshot{SessionID: "s", Turn: protocol.TurnSnapshot{
+		RequestID: "active", Status: protocol.TurnRunning,
+	}}
+	stream, err := NewEventStream(host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	queued := protocol.QueuedRequest{RequestID: "pending", Source: protocol.InputMobile, Preview: strings.Repeat("字", protocol.DefaultToolPreviewMaxRunes-1) + "…"}
+	if err := stream.PublishQueue([]protocol.QueuedRequest{queued}); err != nil {
+		t.Fatal(err)
+	}
+	_, events, err := stream.Subscribe(ctx, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := stream.PublishSteerPending(queued.RequestID, queued.Source, strings.Repeat("字", protocol.DefaultToolPreviewMaxRunes+1)); err != nil {
+		t.Fatal(err)
+	}
+	pending := <-events
+	if err := stream.UpdateSnapshot(host); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, _, err := stream.Subscribe(ctx, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pending.Kind != protocol.EventInputSteerPending || snapshot.Seq != pending.Seq || snapshot.QueueDepth != 0 ||
+		len(snapshot.SteeringRequests) != 1 || snapshot.SteeringRequests[0] != queued || snapshot.Turn.RequestID != "active" {
+		t.Fatalf("pending event=%+v snapshot=%+v", pending, snapshot)
+	}
+	if err := stream.Publish(protocol.Event{Kind: protocol.EventInputSteered, RequestID: queued.RequestID,
+		Source: queued.Source, Text: queued.Preview}); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err = stream.Snapshot(ctx)
+	if err != nil || len(snapshot.SteeringRequests) != 0 || snapshot.Turn.RequestID != "active" {
+		t.Fatalf("processing snapshot=%+v err=%v", snapshot, err)
 	}
 }

@@ -7,6 +7,7 @@ export const LATEST_INPUT_PROTOCOL_VERSION = 12
 export const TOOL_DETAIL_PROTOCOL_VERSION = 13
 export const SUBAGENT_PROTOCOL_VERSION = 14
 export const MESSAGE_TIME_PROTOCOL_VERSION = 15
+export const STEER_PENDING_PROTOCOL_VERSION = 16
 
 export const MAX_TEXT_BYTES = 1024 * 1024
 
@@ -38,6 +39,7 @@ export type EventKind =
   | 'session_started'
   | 'turn_started'
   | 'input_steered'
+  | 'input_steer_pending'
   | 'text_delta'
   | 'turn_completed'
   | 'turn_failed'
@@ -259,6 +261,7 @@ export interface SessionSnapshot {
   // 与 queuedRequests.length 恒等；服务端空队列在线上是 null。
   queueDepth: number
   queuedRequests: QueuedRequest[]
+  steeringRequests?: QueuedRequest[]
   permissionMode?: PermissionMode
   projectCwd?: string
   sessionTitle?: string

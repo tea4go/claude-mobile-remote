@@ -5,7 +5,7 @@ import SessionIcon from './SessionIcon'
 import { PairingInputDialog } from './PairingFeedback'
 import { DeleteOutline, EditSOutline, MoreOutline } from 'antd-mobile-icons'
 import { defaultSessionName, type SessionRecord } from '../session/store'
-import type { MobileState } from '../session/reducer'
+import { sessionListStatus, type MobileState } from '../session/reducer'
 import { projectGroups } from './projectGroups'
 import { groupPCs, pcConnectionStatus, pcIP, type PCProbeResults } from './pcGroups'
 import { formatActivityTime } from './activityTime'
@@ -83,12 +83,7 @@ const turnLabels = { complete: '已完成', needCheck: '等待处理', processin
 
 function sessionTurnIcon(session: SessionListItem): keyof typeof turnLabels | null {
   const state = session.runtimeState
-  if (!state || state.cachedAt != null || session.status === 'needsPairing' || state.turnStatus == null) return null
-  if (state.sessionStatus === 'failed') return 'interrupted'
-  if (state.pendingAction || state.turnStatus === 'waiting') return 'needCheck'
-  if (state.turnStatus === 'failed' || state.turnStatus === 'cancelled') return 'interrupted'
-  if (state.turnStatus === 'running') return 'processing'
-  return 'complete'
+  return state ? sessionListStatus(state) ?? null : null
 }
 
 function connectionLabel(session: SessionListItem): { tone: string; label: string } {
@@ -237,9 +232,9 @@ export default function ProjectSessionList({ sessions, pcProbeResults = {}, comp
                       </div>
                       <span className="project-session-list__time">{time}</span>
                     </div>
-                    <div className="project-session-list__row">
+                    <div className="project-session-list__row project-session-list__row--preview">
+                      {turnIcon && <span role="img" aria-label={turnLabel ?? undefined} title={turnLabel ?? undefined} className={turnIcon === 'processing' && connection.tone === 'connected' ? 'project-session-list__processing' : undefined}><SessionIcon name={turnIcon} size={12} /></span>}
                       <span className="project-session-list__preview">{preview(session)}</span>
-                      {turnIcon && <span role="img" aria-label={turnLabel ?? undefined} title={turnLabel ?? undefined} className={turnIcon === 'processing' && connection.tone === 'connected' ? 'project-session-list__processing' : undefined}><SessionIcon name={turnIcon} size={16} /></span>}
                     </div>
                   </> : <>
                     <div className="project-session-list__heading"><strong className="project-session-list__session-title">{displayTitle(session)}</strong>{session.unread && <span className="project-session-list__unread" aria-label="未读" title="未读" />}{isRecent && <span className="project-session-list__recent">刚刚查看</span>}</div>

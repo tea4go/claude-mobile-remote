@@ -100,6 +100,7 @@ export interface MobileState {
  progress: TurnProgress | null
  progressRequestId: string
   cachedAt: number | null
+  cachedListStatus?: SessionListStatus
   phase: Phase
   connection: ConnectionState
   sessionId: string
@@ -115,6 +116,7 @@ export interface MobileState {
   snapshotStartPending?: string
   queueDepthHint: number
   queuedRequests: QueuedRequest[]
+  steeringRequests: QueuedRequest[]
   deferredInputs?: InputMessage[]
   messages: Message[]
   pendingAction: PendingAction | null
@@ -123,6 +125,23 @@ export interface MobileState {
   lastNotice: Notice | null
   canSend: boolean
   canResolveAction: boolean
+}
+
+export type SessionListStatus = 'complete' | 'needCheck' | 'processing' | 'interrupted'
+
+export function isSessionListStatus(value: unknown): value is SessionListStatus {
+  return value === 'complete' || value === 'needCheck' || value === 'processing' || value === 'interrupted'
+}
+
+export function sessionListStatus(state: MobileState): SessionListStatus | undefined {
+  const turn = state.turnStatus
+  const hasConversation = state.cachedListStatus !== undefined || state.messages.some(message =>
+    message.kind !== 'input' || (message.processingStarted === true && message.status !== 'unknown'))
+  if (turn === null) return state.cachedListStatus ?? (hasConversation ? 'complete' : undefined)
+  if (turn === 'idle' && !hasConversation) return undefined
+  if (state.sessionStatus === 'failed' || turn === 'failed' || turn === 'cancelled') return 'interrupted'
+  if (state.pendingAction || turn === 'waiting') return 'needCheck'
+  return turn === 'running' ? 'processing' : 'complete'
 }
 
 export function createInitialState(): MobileState {
@@ -145,6 +164,7 @@ export function createInitialState(): MobileState {
     seqBase: 0,
     queueDepthHint: 0,
     queuedRequests: [],
+    steeringRequests: [],
     messages: [],
     pendingAction: null,
     pendingCommand: null,
@@ -466,6 +486,7 @@ function applySnapshot(state: MobileState, snapshot: SessionSnapshot): MobileSta
     lastActivityAt: snapshot.lastActivityAt ?? null,
     sessionStatus: snapshot.sessionStatus,
     turnStatus: snapshot.turn.status,
+    cachedListStatus: sessionListStatus(state),
     sessionError: snapshot.sessionError,
     permissionMode: snapshot.permissionMode ?? 'default',
     seqBase: snapshot.seq,
@@ -475,6 +496,7 @@ function applySnapshot(state: MobileState, snapshot: SessionSnapshot): MobileSta
     subagentTasks: snapshot.subagentTasks,
     queueDepthHint: snapshot.queueDepth,
     queuedRequests: snapshot.queuedRequests,
+    steeringRequests: snapshot.steeringRequests ?? [],
     // 同一 App 生命周期内重新进入 Session 时保留已经看到的消息；Snapshot
     // 只校正它能表达的当前 Turn，不提供离开期间的事件 replay（D64）。
     messages,
@@ -637,7 +659,15 @@ function applyEvent(state: MobileState, event: DomainEvent): MobileState {
   if (event.lastActivityAt !== undefined) next.lastActivityAt = event.lastActivityAt
 
   switch (event.kind) {
+    case 'input_steer_pending':
+      next = withoutQueued(next, event.requestId)
+      next.steeringRequests = [
+        ...next.steeringRequests.filter(item => item.requestId !== event.requestId),
+        { requestId: event.requestId, source: event.source as QueuedRequest['source'], preview: event.text },
+      ].slice(-32)
+      break
     case 'input_steered': {
+      next.steeringRequests = next.steeringRequests.filter(item => item.requestId !== event.requestId)
       if (!next.messages.some(message => message.kind === 'input' && message.requestId === event.requestId)) {
         const input = next.deferredInputs?.find(item => item.requestId === event.requestId)
         const steered: InputMessage = input ? { ...input, processingStarted: true } : { kind: 'input', source: event.source as InputMessage['source'], requestId: event.requestId, text: event.text, status: null }
@@ -650,6 +680,7 @@ function applyEvent(state: MobileState, event: DomainEvent): MobileState {
     case 'queue_changed':
       next.queuedRequests = event.queue ?? []
       next.queueDepthHint = next.queuedRequests.length
+      next.steeringRequests = next.steeringRequests.filter(item => !next.queuedRequests.some(queued => queued.requestId === item.requestId))
       break
     case 'turn_progress':
       if (next.progressRequestId === event.requestId && next.messages.some(m => m.kind === 'claude' && m.requestId === event.requestId && m.status === 'streaming')) next.progress = event.progress ?? null
@@ -677,6 +708,7 @@ function applyEvent(state: MobileState, event: DomainEvent): MobileState {
       next.sessionId = event.sessionId
       break
     case 'session_failed':
+      next.steeringRequests = []
       next.messages = markInputProcessing(next.messages, state.progressRequestId || event.requestId)
       next.progress = null
       next.progressRequestId = ''
@@ -688,6 +720,7 @@ function applyEvent(state: MobileState, event: DomainEvent): MobileState {
       next.queueDepthHint = 0
       break
     case 'session_stopped':
+      next.steeringRequests = []
       next.messages = markInputProcessing(next.messages, state.progressRequestId || event.requestId)
       if (next.turnStatus === 'running' || next.turnStatus === 'waiting') next.turnStatus = 'cancelled'
       next.progress = null
@@ -698,6 +731,7 @@ function applyEvent(state: MobileState, event: DomainEvent): MobileState {
       next.queueDepthHint = 0
       break
     case 'turn_started': {
+      next.steeringRequests = []
       next.turnStatus = 'running'
       next.progress = null
       next.progressRequestId = event.requestId
@@ -753,6 +787,7 @@ function applyEvent(state: MobileState, event: DomainEvent): MobileState {
     }
     case 'turn_completed':
     case 'turn_failed': {
+      next.steeringRequests = []
       next.messages = markInputProcessing(next.messages, event.requestId)
       next.turnStatus = event.kind === 'turn_failed' ? 'failed' : event.turnStatus === 'cancelled' ? 'cancelled' : 'completed'
       next.progress = null
@@ -832,6 +867,7 @@ export function reducer(state: MobileState, action: Action): MobileState {
         messages: [],
         pendingAction: null,
         queuedRequests: [],
+        steeringRequests: [],
         queueDepthHint: 0,
         pendingCommand: null,
         lastError: null,

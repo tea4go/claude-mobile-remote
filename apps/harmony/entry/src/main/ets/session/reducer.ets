@@ -23,6 +23,7 @@ import {
   type BlockFeedMessage,
   type ClaudeFeedMessage,
   ConnectionStage,
+  sessionListStatus,
   type FeedMessage,
   type HarmonySessionState,
   type InputFeedMessage,
@@ -383,12 +384,14 @@ export function cloneState(state: HarmonySessionState, cloneFeed: boolean = true
     lastActivityAt: state.lastActivityAt,
     sessionStatus: state.sessionStatus,
     turnStatus: state.turnStatus,
+    cachedListStatus: state.cachedListStatus,
     sessionError: cloneErrorInfo(state.sessionError),
     seqBase: state.seqBase,
     snapshotStartPending: state.snapshotStartPending,
     canSteerQueue: state.canSteerQueue,
     queueDepthHint: state.queueDepthHint,
     queuedRequests: cloneQueuedRequests(state.queuedRequests),
+    steeringRequests: cloneQueuedRequests(state.steeringRequests ?? []),
     pendingAction: clonePendingAction(state.pendingAction),
     pendingCommand: clonePendingCommand(state.pendingCommand),
     deferredInputs: state.deferredInputs?.slice(),
@@ -728,6 +731,7 @@ function applySnapshot(state: HarmonySessionState, snapshot: SessionSnapshot): H
   next.createdAt = snapshot.createdAt
   next.lastActivityAt = snapshot.lastActivityAt
   next.sessionStatus = snapshot.sessionStatus
+  next.cachedListStatus = sessionListStatus(state)
   next.turnStatus = snapshot.turn.status
   next.sessionError = cloneErrorInfo(snapshot.sessionError)
   next.seqBase = snapshot.seq
@@ -735,6 +739,7 @@ function applySnapshot(state: HarmonySessionState, snapshot: SessionSnapshot): H
   next.canSteerQueue = snapshot.canSteerQueue === true
   next.queueDepthHint = snapshot.queueDepth
   next.queuedRequests = cloneQueuedRequests(snapshot.queuedRequests)
+  next.steeringRequests = cloneQueuedRequests(snapshot.steeringRequests ?? [])
   next.pendingAction = clonePendingAction(snapshot.turn.pendingAction)
   next.pendingCommand = null
   next.messages = repairInputOrder(next.messages).map((message: FeedMessage): FeedMessage => {
@@ -874,7 +879,16 @@ function applyEvent(state: HarmonySessionState, event: DomainEvent): HarmonySess
     next.progressRequestId = undefined
   }
   switch (event.kind) {
+    case 'input_steer_pending': {
+      if (event.source === '') break
+      next = withoutQueued(next, event.requestId)
+      const requests = (next.steeringRequests ?? []).filter((item: QueuedRequest) => item.requestId !== event.requestId)
+      requests.push({ requestId: event.requestId, source: event.source, preview: event.text })
+      next.steeringRequests = requests.slice(-32)
+      break
+    }
     case 'input_steered': {
+      next.steeringRequests = next.steeringRequests?.filter((item: QueuedRequest) => item.requestId !== event.requestId)
       if (event.source === '') break
       if (!next.messages.some((message: FeedMessage) => message.kind === 'input' && message.requestId === event.requestId)) {
         const input: InputFeedMessage = next.deferredInputs?.find((item: InputFeedMessage) => item.requestId === event.requestId) ??
@@ -909,6 +923,8 @@ function applyEvent(state: HarmonySessionState, event: DomainEvent): HarmonySess
     case 'queue_changed':
       next.queuedRequests = cloneQueuedRequests(event.queue ?? [])
       next.queueDepthHint = next.queuedRequests.length
+      next.steeringRequests = next.steeringRequests?.filter((item: QueuedRequest) =>
+        !next.queuedRequests.some((queued: QueuedRequest) => queued.requestId === item.requestId))
       break
     case 'turn_progress':
       if (next.messages.some((message: FeedMessage) => message.kind === 'claude' && message.requestId === event.requestId && message.status === 'streaming')) { next.progress = event.progress; next.progressRequestId = event.requestId }
@@ -924,6 +940,7 @@ function applyEvent(state: HarmonySessionState, event: DomainEvent): HarmonySess
       next.sessionError = null
       break
     case 'session_failed':
+      next.steeringRequests = []
       next.messages.forEach((message: FeedMessage) => { if (message.kind === 'claude' && message.status === 'streaming') { message.status = 'failed'; message.error = cloneErrorInfo(event.error) } })
       next.sessionStatus = event.sessionStatus
       next.sessionError = cloneErrorInfo(event.error)
@@ -932,6 +949,7 @@ function applyEvent(state: HarmonySessionState, event: DomainEvent): HarmonySess
       next.queueDepthHint = 0
       break
     case 'session_stopped':
+      next.steeringRequests = []
       if (next.turnStatus === 'running' || next.turnStatus === 'waiting') next.turnStatus = 'cancelled'
       next.messages.forEach((message: FeedMessage) => { if (message.kind === 'claude' && message.status === 'streaming') message.status = 'cancelled' })
       next.sessionStatus = event.sessionStatus
@@ -940,6 +958,7 @@ function applyEvent(state: HarmonySessionState, event: DomainEvent): HarmonySess
       next.queueDepthHint = 0
       break
     case 'turn_started': {
+      next.steeringRequests = []
       next.turnStatus = 'running'
       next.progress = undefined
       next.progressRequestId = event.requestId
@@ -983,6 +1002,7 @@ function applyEvent(state: HarmonySessionState, event: DomainEvent): HarmonySess
     }
     case 'turn_completed':
     case 'turn_failed': {
+      next.steeringRequests = []
       next.turnStatus = event.kind === 'turn_failed' ? 'failed' : event.turnStatus === 'cancelled' ? 'cancelled' : 'completed'
       const updated: Array<FeedMessage> = []
       for (let index = 0; index < next.messages.length; index += 1) {
@@ -1110,6 +1130,7 @@ export function reduceHarmonySessionState(
       if (state.sessionId === action.pairing.sessionId || state.pairing?.sessionId === action.pairing.sessionId) {
         next.sessionId = action.pairing.sessionId
         next.messages = cloneMessages(state.messages)
+        next.cachedListStatus = sessionListStatus(state)
         next.projectCwd = state.projectCwd
         next.sessionTitle = state.sessionTitle
         next.createdAt = state.createdAt

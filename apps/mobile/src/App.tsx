@@ -32,7 +32,7 @@ import {
   PAIRING_PAYLOAD_VERSION,
   type PairingPayload,
 } from './protocol/pairing'
-import { MESSAGE_TIME_PROTOCOL_VERSION, type PermissionMode } from './protocol/types'
+import { STEER_PENDING_PROTOCOL_VERSION, type PermissionMode } from './protocol/types'
 import { createAppStore } from './session/appStore'
 import { createInitialState, type MobileState } from './session/reducer'
 import { SessionRuntimeManager } from './session/runtime'
@@ -85,9 +85,9 @@ function preventPairingPageZoom(node: HTMLDivElement | null) {
 }
 
 function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = defaultSocketFactory, native = null, experience = nativeExperience }: AppProps = {}) {
-  const pairingHome = ['ios', 'android'].includes(Capacitor.getPlatform())
   const isNativeMobile = ['ios', 'android'].includes(Capacitor.getPlatform())
-  const preferredVersion = isNativeMobile ? MESSAGE_TIME_PROTOCOL_VERSION : undefined
+  const pairingHome = isNativeMobile
+  const preferredVersion = isNativeMobile ? STEER_PENDING_PROTOCOL_VERSION : undefined
   const [buildInfo, setBuildInfo] = useState<{ version: string; build: string; time: string } | null>(null)
   useEffect(() => {
     if (!isNativeMobile) return
@@ -783,7 +783,7 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
     </div>
   } else {
     pageContent = (
-    <div className={`session-list-page${isNativeMobile ? " session-list-page--fixed-footer" : ""}`}>
+    <div className={`session-list-page${isNativeMobile ? " session-list-page--native" : ""}`}>
       <div className="mobile-safe-area-header">
         <NavBar className={pairingHome ? "mobile-home-nav" : undefined} back={pairingHome ? "" : null} backIcon={pairingHome ? <LeftOutline aria-label="返回" fontSize={24} /> : undefined} onBack={pairingHome ? goHome : undefined} right={homeButton ?? <button className="mobile-settings-button" onClick={() => { setSettingsDirection('forward'); setSettingsPage('settings') }}><SessionIcon name="settings" size={16} style={{ marginRight: 5 }} />设置</button>}>{appDisplayName}</NavBar>
       </div>
@@ -837,7 +837,6 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
       />
       </PullToRefresh>
       </div>
-      {isNativeMobile && <footer className="project-session-list__add" data-debug-bottom-actions><Button color="primary" block aria-label="新增配对" onClick={() => showPairingPage()}>＋ 新会话</Button>{!pairingHome && buildFooter}</footer>}
     </div>
     )
   }

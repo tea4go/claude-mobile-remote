@@ -204,16 +204,17 @@ type TurnSnapshot struct {
 }
 
 type Snapshot struct {
-	SubagentTasks  []SubagentTask  `json:"subagentTasks,omitempty"`
-	CanSteerQueue  bool            `json:"canSteerQueue,omitempty"`
-	SessionID      string          `json:"sessionId"`
-	SessionStatus  SessionStatus   `json:"sessionStatus"`
-	SessionError   *ErrorInfo      `json:"sessionError"`
-	Seq            uint64          `json:"seq"`
-	Turn           TurnSnapshot    `json:"turn"`
-	QueueDepth     int             `json:"queueDepth"`
-	QueuedRequests []QueuedRequest `json:"queuedRequests"`
-	PermissionMode PermissionMode  `json:"permissionMode"`
+	SteeringRequests []QueuedRequest `json:"steeringRequests,omitempty"`
+	SubagentTasks    []SubagentTask  `json:"subagentTasks,omitempty"`
+	CanSteerQueue    bool            `json:"canSteerQueue,omitempty"`
+	SessionID        string          `json:"sessionId"`
+	SessionStatus    SessionStatus   `json:"sessionStatus"`
+	SessionError     *ErrorInfo      `json:"sessionError"`
+	Seq              uint64          `json:"seq"`
+	Turn             TurnSnapshot    `json:"turn"`
+	QueueDepth       int             `json:"queueDepth"`
+	QueuedRequests   []QueuedRequest `json:"queuedRequests"`
+	PermissionMode   PermissionMode  `json:"permissionMode"`
 	// v3-only display metadata. Transport clears these on v2 connections.
 	ProjectCwd     string `json:"projectCwd,omitempty"`
 	SessionTitle   string `json:"sessionTitle,omitempty"`

@@ -14,6 +14,7 @@ import {
   PROTOCOL_VERSION,
   PREFERRED_PROTOCOL_VERSION,
   MESSAGE_TIME_PROTOCOL_VERSION,
+  STEER_PENDING_PROTOCOL_VERSION,
   QUESTION_INPUT_TYPE_VALUES,
   SERVER_MESSAGE_TYPE_VALUES,
   SESSION_STATUS_VALUES,
@@ -83,6 +84,7 @@ interface SessionSnapshotCandidate {
   turn?: Object | null
   queueDepth?: number
   queuedRequests?: Array<Object> | null
+  steeringRequests?: Array<Object>
   projectCwd?: string
   sessionTitle?: string
   createdAt?: string
@@ -255,6 +257,7 @@ const SESSION_SNAPSHOT_KEYS: Array<string> = [
   'turn',
   'queueDepth',
   'queuedRequests',
+  'steeringRequests',
   'projectCwd', 'sessionTitle', 'createdAt', 'lastActivityAt',
 ]
 const TURN_SNAPSHOT_KEYS: Array<string> = ['inputText', 'inputAt', 'replyAt', 'progress', 'status', 'requestId', 'source', 'message', 'error', 'pendingAction', 'display']
@@ -948,6 +951,16 @@ function decodeSessionSnapshot(value: Object | null, version: number): SessionSn
     queueDepth,
     queuedRequests,
   }
+  if (candidate.steeringRequests !== undefined) {
+    if (version < STEER_PENDING_PROTOCOL_VERSION || !Array.isArray(candidate.steeringRequests) || candidate.steeringRequests.length > 32) fail('invalid steering snapshot')
+    const seen = new Set<string>()
+    const requests = decodeQueuedRequests(candidate.steeringRequests)
+    for (const item of requests) {
+      if (seen.has(item.requestId) || !validSteeringRequest(item.requestId, item.preview)) fail('invalid steering request')
+      seen.add(item.requestId)
+    }
+    snapshot.steeringRequests = requests
+  }
   if (candidate.subagentTasks !== undefined) {
     if (version < 14 || !Array.isArray(candidate.subagentTasks) || candidate.subagentTasks.length > 16) fail('invalid subagent snapshot')
     const seen = new Set<string>()
@@ -977,6 +990,10 @@ function decodeSnapshotPayload(value: Object | null, version: number): SnapshotP
   return payload
 }
 
+function validSteeringRequest(requestId: string, preview: string): boolean {
+  return requestId.length > 0 && utf8ByteLength(requestId) <= 256 && Array.from(preview).length <= 200
+}
+
 function validateEventSemantics(event: DomainEvent): void {
   if (event.kind === 'turn_started') {
     if (
@@ -988,6 +1005,10 @@ function validateEventSemantics(event: DomainEvent): void {
     ) {
       fail('invalid turn_started event')
     }
+  } else if (event.kind === 'input_steer_pending') {
+    if (!validSteeringRequest(event.requestId, event.text) || event.source === '' || event.turnStatus !== '' ||
+      event.sessionStatus !== '' || event.error !== null || event.permissionMode !== undefined ||
+      event.lastActivityAt !== undefined) fail('invalid pending steering event')
   } else if (event.kind === 'input_steered') {
     if (event.requestId.length === 0 || event.source === '' || event.text.length === 0 || event.turnStatus !== '' ||
       event.sessionStatus !== '' || event.error !== null || utf8ByteLength(event.text) > MAX_TEXT_BYTES) fail('invalid steered input')
@@ -1112,6 +1133,7 @@ function decodeEventPayload(value: Object | null, version: number): EventPayload
     event.diagnostic = decodeDiagnostic(eventCandidate.diagnostic ?? null)
   }
   if ((event.kind === 'turn_progress' || event.kind === 'session_diagnostic') && (requestId.length === 0 || event.turnStatus !== '' || event.sessionStatus !== '' || event.error !== null)) fail('invalid observation event')
+  if (version < STEER_PENDING_PROTOCOL_VERSION && event.kind === 'input_steer_pending') fail('pending steering requires v16')
   if (version < 12 && event.kind === 'input_steered') fail('steered input requires v12')
   validateEventSemantics(event)
   const payload: EventPayload = { event }

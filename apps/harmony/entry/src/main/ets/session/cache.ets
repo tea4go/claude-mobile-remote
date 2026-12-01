@@ -1,4 +1,4 @@
-import { createInitialHarmonySessionState, type HarmonySessionState, type FeedMessage, type InputFeedMessage, type ClaudeFeedMessage, type AnswerFeedMessage, type BlockFeedMessage } from './model'
+import { createInitialHarmonySessionState, sessionListStatus, validSessionListStatus, type SessionListStatus, type HarmonySessionState, type FeedMessage, type InputFeedMessage, type ClaudeFeedMessage, type AnswerFeedMessage, type BlockFeedMessage } from './model'
 import { repairInputOrder } from './reducer'
 import { decodeServerMessage, isMessageTimestamp } from '../protocol/decode'
 import type { Attachment, ContentBlock, SubagentStatus } from '../protocol/types'
@@ -24,6 +24,7 @@ export interface CachedSession {
   sessionTitle?: string
   createdAt?: string
   lastActivityAt?: string
+  listStatus?: SessionListStatus
   messages?: Array<FeedMessage>
   timeline?: TimelineEntry[]
   steps?: StepDetails[]
@@ -60,7 +61,7 @@ function displayMessage(message: FeedMessage): FeedMessage | null {
           attachments.push(saved)
         }
       })
-      return { kind: 'input', requestId: message.requestId, source: message.source, text: message.text, messageAt, attachments, processingStarted: true, status: message.status === 'unknown' ? 'unknown' : 'accepted' }
+      return { kind: 'input', requestId: message.requestId, source: message.source, text: message.text, messageAt, attachments, processingStarted: message.processingStarted !== false, status: message.status === 'unknown' ? 'unknown' : 'accepted' }
     }
     return { kind: 'claude', requestId: message.requestId, source: message.source, text: message.text, messageAt, model: validText(message.model, 128) ? message.model : undefined,
       status: message.status === 'failed' || message.status === 'cancelled' ? message.status : 'done', error: null }
@@ -169,7 +170,7 @@ function cacheTimeline(state: HarmonySessionState): CacheTimeline {
 function sizeOf(value: Object): number { return utf8Bytes(JSON.stringify(value)) + 1 }
 
 export function encodeCache(id: string, state: HarmonySessionState, now: number): string {
-  const cache: CachedSession = { version: 2, sessionId: id, savedAt: now,
+  const cache: CachedSession = { version: 2, sessionId: id, savedAt: now, listStatus: sessionListStatus(state),
     projectCwd: validText(state.projectCwd, 4096) ? state.projectCwd : undefined,
     sessionTitle: validText(state.sessionTitle, 4096) ? state.sessionTitle : undefined,
     createdAt: validText(state.createdAt, 4096) ? state.createdAt : undefined,
@@ -281,6 +282,7 @@ export function decodeCache(data: string, id: string, now: number): HarmonySessi
       value.messages.forEach((item: FeedMessage) => { const message = displayMessage(item); if (message !== null) state.messages.push(message) })
       state.messages = repairInputOrder(state.messages)
     } else return null
+    state.cachedListStatus = validSessionListStatus(value.listStatus) ? value.listStatus : undefined
     return state
   } catch (_) { return null }
 }

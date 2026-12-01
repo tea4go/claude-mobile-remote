@@ -3,3 +3,10 @@
 .queued-request-list__item:disabled { opacity: 1; }
 .queued-request-list__meta { color: var(--adm-color-weak); font-size: 12px; }
 .queued-request-list__preview { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.5; }
+.queued-request-list__steering {
+  display: grid;
+  gap: 8px;
+  max-height: 20dvh;
+  overflow-y: auto;
+  padding: 4px 16px 8px;
+}

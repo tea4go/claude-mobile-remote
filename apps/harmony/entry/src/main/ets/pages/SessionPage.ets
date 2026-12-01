@@ -7,7 +7,7 @@ import { nativeLifecycle } from '../native/lifecycle'
 import { messageSelection } from '../ui/messageSelection'
 import { type ComposerDraft, emptyDraft } from '../session/attachments'
 import type {
-  Question, ToolDetail,
+  Question, ToolDetail, QueuedRequest,
   ProgressPhase,
   PermissionMode,
   QuestionAnswer,
@@ -125,7 +125,7 @@ export struct SessionPage {
   onSubmitAnswers: () => void = () => {}
   onCancelTurn: (requestId: string) => void = () => {}
   onCancelQueued: (requestId: string) => void = () => {}
-  onSteerQueued: (requestId: string) => void = () => {}
+  onSteerQueued: (requestId: string) => boolean = () => false
   onCreateSession: () => void = () => {}
   onStopSession: () => void = () => {}
 
@@ -243,7 +243,9 @@ export struct SessionPage {
           } else {
             QueuedSummary({ queuedRequests: this.state.queuedRequests, cancelAllowed: this.commandReady(),
               steerAllowed: this.state.canSteerQueue === true && this.hasCancelTarget() && this.state.pendingAction === null,
-              onCancelQueued: this.onCancelQueued, onSteerQueued: this.onSteerQueued })
+              onCancelQueued: this.onCancelQueued, onSteerQueued: (requestId: string) => {
+                if (this.onSteerQueued(requestId)) this.sheet = ''
+              } })
           }
         }.padding(16).width('100%')
       }.constraintSize({ maxHeight: Math.max(80, this.pageHeight * 0.75 -
@@ -309,6 +311,18 @@ export struct SessionPage {
               Text(`${progressLabel(this.state.progress.phase)}${this.state.progress.toolName ? ' · ' + this.state.progress.toolName : ''}（${formatTurnElapsed(this.now, this.state.progress.startedAt)}${this.state.progress.tokensKnown || this.state.progress.outputTokens > 0 ? ' · ↓ ' + (this.state.progress.tokensEstimated ? '约 ' : '') + this.state.progress.outputTokens + ' tokens' : ''}）`)
                 .fontSize(12).fontColor(SECONDARY).layoutWeight(1)
             }.width('100%').padding({ left: 8, right: 8 })
+          }
+          if ((this.state.steeringRequests?.length ?? 0) > 0) {
+            Scroll() {
+              Column({ space: 6 }) {
+                ForEach(this.state.steeringRequests ?? [], (item: QueuedRequest) => {
+                  Column({ space: 2 }) {
+                    if (item.preview.length > 0) Text(item.preview).fontSize(14).maxLines(3).textOverflow({ overflow: TextOverflow.Ellipsis })
+                    Text('已发送，等待 Claude 处理').fontSize(12).fontColor(SECONDARY)
+                  }.alignItems(HorizontalAlign.Start).width('100%')
+                }, (item: QueuedRequest) => item.requestId)
+              }.width('100%')
+            }.width('100%').constraintSize({ maxHeight: 120 }).padding({ left: 8, right: 8 })
           }
           MessageComposer({ textOnly: this.textOnly, draft: this.draft, composerEnabled: this.state.canSend,
             queueCount: this.state.canSteerQueue ? this.state.queuedRequests.length : 0,

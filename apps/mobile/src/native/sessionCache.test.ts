@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { CACHE_AGE, CACHE_BYTES, CACHE_MESSAGES, decodeSessionCache, encodeSessionCache, SessionCacheWriter, type SessionCachePort } from './sessionCache'
-import { createInitialState, eventReceived, sessionOpened, snapshotReceived, type MobileState } from '../session/reducer'
+import { createInitialState, eventReceived, sessionListStatus, sessionOpened, snapshotReceived, type MobileState } from '../session/reducer'
 import { createAppStore } from '../session/appStore'
 
 const now = 1800000000000
@@ -208,4 +208,35 @@ test('image references survive restart without persisting image bytes', () => {
   expect(decodeSessionCache(encoded, 'a', now)!.messages[0]).toMatchObject({
     text: 'picture\n[附件：notes.txt；预览未缓存]', attachments: [{ name: 'photo.png', ref: 'upload-123:0', data: '' }],
   })
+})
+
+test('offline list remembers the last observed status without restoring live turn state', () => {
+  const initial = createInitialState()
+  const encode = (current: MobileState) => encodeSessionCache('a', current, now)
+  const restore = (data: string) => decodeSessionCache(data, 'a', now)!
+  expect(sessionListStatus(restore(encode({ ...initial, turnStatus: 'idle' })))).toBeUndefined()
+  expect(sessionListStatus(restore(legacyCache(state().messages)))).toBe('complete')
+  for (const [turnStatus, expected] of [['running', 'processing'], ['waiting', 'needCheck'], ['completed', 'complete'], ['failed', 'interrupted']] as const) {
+    const restored = restore(encode({ ...initial, turnStatus }))
+    expect(sessionListStatus(restored)).toBe(expected)
+    expect(restored.turnStatus).toBeNull()
+    expect(restored.canSend).toBe(false)
+  }
+})
+
+test('a status-only change is flushed when the connection closes', async () => {
+  vi.useFakeTimers()
+  const { store, port, files } = fixture()
+  const writer = new SessionCacheWriter(store, port, () => now, vi.fn())
+  function setStatus(connection: MobileState['connection'], turnStatus: MobileState['turnStatus']) {
+    store.setState(current => ({ sessions: { a: { ...current.sessions.a!, connection, turnStatus } } }))
+  }
+  setStatus('connected', 'running')
+  await writer.flush()
+  setStatus('connected', 'waiting')
+  setStatus('disconnected', 'waiting')
+  await Promise.resolve()
+  expect(port.writeSessionCache).toHaveBeenCalledTimes(2)
+  expect(sessionListStatus(decodeSessionCache(files.get('a')!, 'a', now)!)).toBe('needCheck')
+  writer.dispose()
 })

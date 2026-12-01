@@ -38,6 +38,7 @@ import {
   TOOL_DETAIL_PROTOCOL_VERSION,
   SUBAGENT_PROTOCOL_VERSION,
   MESSAGE_TIME_PROTOCOL_VERSION,
+  STEER_PENDING_PROTOCOL_VERSION,
   SERVER_TO_CLIENT_TYPES,
 } from './types'
 
@@ -69,6 +70,7 @@ const EVENT_KINDS: ReadonlySet<string> = new Set([
   'session_started',
   'turn_started',
   'input_steered',
+  'input_steer_pending',
   'text_delta',
   'turn_completed',
   'turn_failed',
@@ -574,6 +576,13 @@ function decodeSessionSnapshot(value: unknown, version: number): SessionSnapshot
       return raw as PermissionMode
     })(),
   }
+  if (value.steeringRequests !== undefined) {
+    if (version < STEER_PENDING_PROTOCOL_VERSION || !Array.isArray(value.steeringRequests) || value.steeringRequests.length > 32) fail('invalid steering snapshot')
+    const requests = decodeQueuedRequests({ queuedRequests: value.steeringRequests })
+    if (new Set(requests.map(item => item.requestId)).size !== requests.length ||
+        requests.some(item => !validSteeringRequest(item.requestId, item.preview))) fail('invalid steering request')
+    snapshot.steeringRequests = requests
+  }
   if (value.subagentTasks !== undefined) {
     if (version < SUBAGENT_PROTOCOL_VERSION || !Array.isArray(value.subagentTasks) || value.subagentTasks.length > 16) fail('invalid subagent snapshot')
     snapshot.subagentTasks = value.subagentTasks.map(task => decodeSubagentTask(task, version, true))
@@ -735,6 +744,7 @@ function decodeEventPayload(value: unknown, version: number): EventPayload {
    domainEvent.diagnostic = decodeDiagnostic(event.diagnostic)
   }
   if ((kind === 'turn_progress' || kind === 'session_diagnostic') && (requestId === '' || domainEvent.turnStatus !== '' || domainEvent.sessionStatus !== '' || domainEvent.error !== null)) fail('invalid observation event')
+  if (version < STEER_PENDING_PROTOCOL_VERSION && kind === 'input_steer_pending') fail('pending steering requires v16')
   if (version < 12 && kind === 'input_steered') fail('steered input requires v12')
   validateEventSemantics(domainEvent)
   return { event: domainEvent }
@@ -744,7 +754,15 @@ function decodeEventPayload(value: unknown, version: number): EventPayload {
 // 非空、不超 MaxPromptBytes 的输入正文和 running 状态；text_delta 必须有增量；
 // content_block / action_required 必须归属具体 Turn；其他 kind 不得携带正文。
 // 错误信息不包含正文本身。
+function validSteeringRequest(requestId: string, preview: string): boolean {
+  return requestId !== '' && new TextEncoder().encode(requestId).length <= 256 && Array.from(preview).length <= 200
+}
+
 function validateEventSemantics(event: DomainEvent): void {
+  if (event.kind === 'input_steer_pending') {
+    if (!validSteeringRequest(event.requestId, event.text) || !event.source || event.turnStatus || event.sessionStatus || event.error || event.permissionMode || event.lastActivityAt) fail('invalid pending steering')
+    return
+  }
   if (event.kind === 'input_steered') {
     if (!event.requestId || !event.source || !event.text || event.turnStatus || event.sessionStatus || event.error || new TextEncoder().encode(event.text).length > MAX_TEXT_BYTES) fail('invalid steered input')
     return
@@ -853,7 +871,7 @@ export function decodeServerMessage(text: string): ServerMessage {
   if (typeof version !== 'number' || !Number.isSafeInteger(version)) {
     fail('field version must be an integer')
   }
-  if (version < PROTOCOL_VERSION || version > MESSAGE_TIME_PROTOCOL_VERSION) fail('unsupported protocol version')
+  if (version < PROTOCOL_VERSION || version > STEER_PENDING_PROTOCOL_VERSION) fail('unsupported protocol version')
 
   const type = requireString(parsed, 'type') as MessageType
   if (!SERVER_TO_CLIENT_TYPES.has(type)) {

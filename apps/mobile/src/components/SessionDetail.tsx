@@ -128,6 +128,8 @@ export default function SessionDetail({
     if (operation(requestId) === false) {
       queueOperation.current = null
       Toast.show({ content: '队列已变化或操作未受理，请检查后重试' })
+    } else if (kind === 'steer') {
+      setQueueOpen(false)
     }
   }
   const disabledReason = pairingInvalid
@@ -246,6 +248,12 @@ export default function SessionDetail({
             onCancel={onCancelTurn}
           />
         )}
+        {state.steeringRequests.length > 0 && <div className="queued-request-list__steering" role="status">
+          {state.steeringRequests.map(item => <div key={item.requestId}>
+            {item.preview && <div className="queued-request-list__preview">{item.preview}</div>}
+            <div className="queued-request-list__meta">已发送，等待 Claude 处理</div>
+          </div>)}
+        </div>}
         <MessageComposer
           textOnly={textOnly}
           experience={experience}

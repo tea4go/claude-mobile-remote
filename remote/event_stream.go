@@ -129,6 +129,7 @@ func (s *EventStream) UpdateSnapshot(snapshot protocol.Snapshot) error {
 	if snapshot.LastActivityAt == "" {
 		snapshot.LastActivityAt = s.snapshot.LastActivityAt
 	}
+	snapshot.SteeringRequests = s.snapshot.SteeringRequests
 	s.snapshot = cloneSnapshot(snapshot)
 	return nil
 }
@@ -185,6 +186,14 @@ func (s *EventStream) Publish(event protocol.Event) error {
 	return nil
 }
 
+// PublishSteerPending records an input the host has sent to Claude.
+func (s *EventStream) PublishSteerPending(requestID string, source protocol.InputSource, text string) error {
+	if utf8.RuneCountInString(text) > protocol.DefaultToolPreviewMaxRunes {
+		text = protocol.TruncatePreview(text, protocol.DefaultToolPreviewMaxRunes-1)
+	}
+	return s.Publish(protocol.Event{Kind: protocol.EventInputSteerPending, RequestID: requestID, Source: source, Text: text})
+}
+
 // ToolDetail returns data observed by this stream for the subscribed session.
 func (s *EventStream) ToolDetail(requestID, toolUseID string) (protocol.ToolDetail, bool) {
 	return s.toolDetails.Get(requestID, toolUseID)
@@ -201,6 +210,9 @@ func (s *EventStream) PublishQueue(items []protocol.QueuedRequest) error {
 	queue := append([]protocol.QueuedRequest{}, items...)
 	s.snapshot.QueuedRequests = append([]protocol.QueuedRequest{}, queue...)
 	s.snapshot.QueueDepth = len(queue)
+	for _, item := range queue {
+		removeSteeringRequest(&s.snapshot, item.RequestID)
+	}
 	s.snapshot.Seq++
 	event := protocol.Event{Kind: protocol.EventQueueChanged, SessionID: s.snapshot.SessionID, Seq: s.snapshot.Seq, Queue: &queue}
 	for id, events := range s.subscribers {
@@ -249,8 +261,32 @@ func contextError(ctx context.Context) error {
 	}
 }
 
+func removeSteeringRequest(snapshot *protocol.Snapshot, requestID string) {
+	snapshot.SteeringRequests = slices.DeleteFunc(snapshot.SteeringRequests, func(item protocol.QueuedRequest) bool {
+		return item.RequestID == requestID
+	})
+}
+
 func applyEvent(snapshot protocol.Snapshot, event protocol.Event) protocol.Snapshot {
-	if event.Kind == protocol.EventSessionDiagnostic || event.Kind == protocol.EventInputSteered {
+	switch event.Kind {
+	case protocol.EventInputSteerPending:
+		snapshot.QueuedRequests = slices.DeleteFunc(snapshot.QueuedRequests, func(item protocol.QueuedRequest) bool {
+			return item.RequestID == event.RequestID
+		})
+		snapshot.QueueDepth = len(snapshot.QueuedRequests)
+		removeSteeringRequest(&snapshot, event.RequestID)
+		if len(snapshot.SteeringRequests) == 32 {
+			snapshot.SteeringRequests = snapshot.SteeringRequests[1:]
+		}
+		snapshot.SteeringRequests = append(snapshot.SteeringRequests, protocol.QueuedRequest{RequestID: event.RequestID, Source: event.Source, Preview: event.Text})
+		return snapshot
+	case protocol.EventInputSteered:
+		removeSteeringRequest(&snapshot, event.RequestID)
+		return snapshot
+	case protocol.EventTurnStarted, protocol.EventTurnCompleted, protocol.EventTurnFailed, protocol.EventSessionFailed, protocol.EventSessionStopped:
+		snapshot.SteeringRequests = nil
+	}
+	if event.Kind == protocol.EventSessionDiagnostic {
 		return snapshot
 	}
 	if event.Kind == protocol.EventTurnProgress {
@@ -304,6 +340,7 @@ func applyEvent(snapshot protocol.Snapshot, event protocol.Event) protocol.Snaps
 }
 
 func cloneSnapshot(snapshot protocol.Snapshot) protocol.Snapshot {
+	snapshot.SteeringRequests = slices.Clone(snapshot.SteeringRequests)
 	snapshot.SubagentTasks = slices.Clone(snapshot.SubagentTasks)
 	for i := range snapshot.SubagentTasks {
 		task := &snapshot.SubagentTasks[i]

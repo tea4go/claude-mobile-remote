@@ -337,8 +337,8 @@ describe('decodeServerMessage：非法 JSON 与基础结构', () => {
     expect(() => decodeServerMessage(JSON.stringify(envelope))).toThrow()
   })
 
-  test('version = 16（未来版本）拒绝', () => {
-    const envelope = baseEnvelope({ version: 16 })
+  test('version = 17（未来版本）拒绝', () => {
+    const envelope = baseEnvelope({ version: 17 })
     expect(() => decodeServerMessage(JSON.stringify(envelope))).toThrow()
   })
 

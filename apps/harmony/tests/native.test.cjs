@@ -189,15 +189,12 @@ test('cold notification route is retained until consumed and lifecycle delivered
   assert.deepEqual(calls, [false, true]); assert.equal(nativeLifecycle.pendingSessionId, 's1')
 })
 function speechEnvironment(permission = 0) {
-  let callbacks, mic, engine; const calls = []
+  let callbacks; const calls = []
   const load = loader({
-    '@kit.AbilityKit': { abilityAccessCtrl: { createAtManager: () => ({ requestPermissionsFromUser: async () => ({ authResults: [permission] }) }) } },
-    '@kit.CoreSpeechKit': { speechRecognizer: { createEngine: async () => engine = {
-      setListener(value) { callbacks = value }, startListening() { calls.push('start') }, writeAudio() { calls.push('audio') }, finish() { calls.push('finish') }, cancel() { calls.push('cancel') }, shutdown() { calls.push('shutdown') },
-    } } },
-    '@kit.AudioKit': { audio: { AudioSamplingRate: {}, AudioChannel: {}, AudioSampleFormat: {}, AudioEncodingType: {}, SourceType: {}, createAudioCapturer: async () => mic = {
-      on() {}, start: async () => calls.push('mic-start'), stop: async () => calls.push('mic-stop'), release: async () => calls.push('mic-release'),
-    } } },
+    '@kit.AbilityKit': { abilityAccessCtrl: { GrantStatus: { PERMISSION_GRANTED: 0 }, createAtManager: () => ({ requestPermissionsFromUser: async () => ({ authResults: [permission] }) }) } },
+    '@kit.CoreSpeechKit': { speechRecognizer: { createEngine: async () => ({
+      setListener(value) { callbacks = value }, startListening() { calls.push('start') }, finish() { calls.push('finish') }, cancel() { calls.push('cancel') }, shutdown() { calls.push('shutdown') },
+    }) } },
   })
   return { SpeechDraft: load('native/speech').SpeechDraft, calls, listener: () => callbacks }
 }
@@ -208,12 +205,12 @@ test('speech produces draft only; cancellation releases microphone and ignores l
   assert.equal(values.at(-1)[0], '测试')
   await speech.cancel(); const count = values.length
   env.listener().onResult('x', { result: 'late', isLast: false })
-  assert.equal(values.length, count); assert.ok(env.calls.includes('mic-release')); assert.ok(env.calls.includes('shutdown'))
+  assert.equal(values.length, count); assert.ok(env.calls.includes('shutdown'))
 })
 test('speech denied permission reports failure and never starts microphone', async () => {
   const env = speechEnvironment(-1); const speech = new env.SpeechDraft(); const values = []
   await speech.start({}, (...value) => values.push(value))
-  assert.equal(values.at(-1)[1], false); assert.notEqual(values.at(-1)[2], ''); assert.equal(env.calls.length, 0)
+  assert.equal(values.at(-1)[1], false); assert.match(values.at(-1)[2], /麦克风权限未获授权/); assert.equal(env.calls.length, 0)
 })
 test('notification removal during pending WantAgent creation prevents late publication', async () => {
   let resolveAgent; const published = []
@@ -300,4 +297,65 @@ test('Harmony push registers scoped routes, retries uncertain PUT and removes th
   await push.refresh(); assert.equal(push.ready, true); assert.equal(push.session(calls[0].body.topic), 'fixture-session')
   await push.setEnabled(false); assert.equal(calls.at(-1).method, 'DELETE'); assert.equal(push.session(calls[0].body.topic), '')
   push.dispose()
+})
+
+function speechDraft(authorization, createEngine) {
+  const load = loader({
+    '@kit.AbilityKit': { abilityAccessCtrl: {
+      GrantStatus: { PERMISSION_GRANTED: 0 },
+      createAtManager: () => ({ requestPermissionsFromUser: async () => ({ authResults: [await authorization()] }) }),
+    } },
+    '@kit.CoreSpeechKit': { speechRecognizer: { createEngine } },
+  })
+  return new (load('native/speech').SpeechDraft)()
+}
+
+test('first microphone grant starts a single system recording and returns editable text', async () => {
+  let grant
+  const authorization = new Promise(resolve => { grant = resolve })
+  let callbacks, recording, stopped, shutdown
+  const speech = speechDraft(() => authorization, async () => ({
+    setListener: listener => { callbacks = listener },
+    startListening: options => { recording = options },
+    finish: id => { stopped = id },
+    cancel: () => {},
+    shutdown: () => { shutdown = true },
+  }))
+  const updates = []
+  const startup = speech.start({}, (...update) => updates.push(update))
+  await Promise.resolve()
+  assert.equal(recording, undefined)
+  grant(0)
+  await startup
+  assert.equal(recording.extraParams.recognitionMode, 0)
+  callbacks.onResult(recording.sessionId, { result: '测试草稿', isLast: false })
+  assert.deepEqual(updates.at(-1), ['测试草稿', true, ''])
+  await speech.stop()
+  assert.equal(stopped, recording.sessionId)
+  callbacks.onComplete(recording.sessionId, '')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(shutdown, true)
+  assert.deepEqual(updates.at(-1), ['测试草稿', false, ''])
+})
+
+test('microphone rejection and speech service errors have different messages', async () => {
+  const denied = speechDraft(() => -1, async () => assert.fail('engine must wait for permission'))
+  const unavailable = speechDraft(() => 0, async () => { throw { code: 1002200001 } })
+  let last
+  const listener = (...update) => { last = update }
+  await denied.start({}, listener)
+  assert.match(last[2], /麦克风权限未获授权/)
+  await unavailable.start({}, listener)
+  assert.match(last[2], /无法启动系统语音识别.*1002200001/)
+})
+
+test('cancel while authorization is pending prevents recording after grant', async () => {
+  let grant
+  const authorization = new Promise(resolve => { grant = resolve })
+  const speech = speechDraft(() => authorization, async () => assert.fail('cancelled recording must not start'))
+  const startup = speech.start({}, () => {})
+  await Promise.resolve()
+  await speech.cancel()
+  grant(0)
+  await startup
 })
