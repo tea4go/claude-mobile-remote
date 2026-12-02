@@ -192,6 +192,9 @@ export struct AppShell {
   @State private pairingSaving: boolean = false
   @State private pairingFromList: boolean = false
   private initialPCRefresh = false
+  @State private editFromList: string = ''
+  @State private autoRefreshList: boolean = false
+  private refreshGeneration: number = 0
   @State private listBack: boolean = false
   private projectTarget: ProjectTarget | null = null
   private createdSource: string = ''
@@ -491,7 +494,26 @@ export struct AppShell {
     }
   }
 
-  private refreshSessions(): void {
+  private async refreshSessions(): Promise<void> {
+    const generation = ++this.refreshGeneration
+    const ids = this.sessions.filter((record: SessionRecord) => this.selectedPC === 'all' || sessionPCKey(record) === this.selectedPC)
+      .map((record: SessionRecord) => record.sessionId)
+    this.beginRefreshSessions()
+    const deadline = Date.now() + 32000
+    while (this.alive && this.view === 'list' && generation === this.refreshGeneration) {
+      const stages = ids.map((id: string) => this.stores.get(id)?.getState().connection)
+      const pending = stages.filter((stage: ConnectionStage | undefined) => stage === ConnectionStage.CONNECTING || stage === ConnectionStage.AUTHENTICATING || stage === ConnectionStage.SUBSCRIBING || stage === ConnectionStage.SUBSCRIBED).length
+      if (pending === 0 || Date.now() >= deadline) {
+        const connected = stages.filter((stage: ConnectionStage | undefined) => stage === ConnectionStage.READY).length
+        const failed = ids.length - connected - pending
+        promptAction.showToast({ message: `刷新完成：已连接 ${connected}，未连接 ${failed}${pending > 0 ? '，连接中 ' + pending : ''}` })
+        return
+      }
+      await new Promise<void>((resolve: () => void) => setTimeout(resolve, 250))
+    }
+  }
+
+  private beginRefreshSessions(): void {
     if (!this.foreground) return
     const now = Date.now()
     const records = this.sessions.filter((record: SessionRecord) =>
@@ -831,6 +853,8 @@ export struct AppShell {
 
   private openPairingPage(fromList: boolean = true): void {
     if (this.pairingSaving) return
+    this.initialPCRefresh = false
+    this.editFromList = ''
     this.pairingBehindSettings = !fromList
     this.pairingFromList = fromList
     this.projectTarget = null; this.createdSource = ''
@@ -848,6 +872,7 @@ export struct AppShell {
     this.projectTarget = null; this.createdSource = ''
     this.pendingPairing = null; this.entryStore.disconnect()
     if (this.view === 'detail') this.recentlyViewedId = this.currentSessionId
+    this.autoRefreshList = this.view === 'pairing' && !back
     this.listOrder = listSessionRecords(this.sessions).map((record: SessionRecord) => record.sessionId)
     this.pairingInput = ''
     this.listBack = back
@@ -938,6 +963,7 @@ export struct AppShell {
 
   private handleBackFromDetail(): void {
     this.recentlyViewedId = this.currentSessionId
+    this.autoRefreshList = false
     this.listOrder = listSessionRecords(this.sessions).map((record: SessionRecord) => record.sessionId)
     this.currentSessionId = ''
     this.questionAnswers = []
@@ -1152,6 +1178,8 @@ export struct AppShell {
   @Builder
   private buildPairingView(): void {
     PairingPage({
+      initialEditKey: this.editFromList,
+      onInitialEditClose: () => { this.editFromList = ''; this.openListPage(true) },
       accountAuthorized: this.accountAuthorized,
       onRequireAccount: this.onRequireAccount,
       computers: groupSessions(this.sortedSessions()),
@@ -1229,6 +1257,8 @@ export struct AppShell {
       accountAuthorized: this.accountAuthorized,
       onAccountLogin: () => this.onRequireAccount(() => {}),
       onRefresh: () => this.refreshSessions(),
+      autoRefresh: this.autoRefreshList,
+      onEditPC: (key: string) => { this.openPairingPage(true); this.editFromList = key },
       pcProbes: this.pcProbes,
       pendingPCs: this.pendingPCs,
       onHome: () => this.openPairingPage(false),
@@ -1326,7 +1356,7 @@ export struct AppShell {
     if (this.debugOpen) {
       Stack({ alignContent: Alignment.Center }) {
         Column().width('100%').height('100%').backgroundColor('#66000000').onClick(() => { this.debugOpen = false })
-        DebugPanel({ onClose: () => { this.debugOpen = false } }).width('96%').constraintSize({ maxWidth: 680 }).zIndex(1)
+        DebugPanel({ sessions: this.sessions, profiles: this.pcProfiles, onClose: () => { this.debugOpen = false } }).width('100%').height('100%').zIndex(1)
       }.width('100%').height('100%').zIndex(1).transition(pageFade())
     }
     }.width('100%').height('100%').onAreaChange((_previous: Area, current: Area) => {

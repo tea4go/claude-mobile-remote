@@ -1,4 +1,4 @@
-import { recordAction, actionText, type ConnectionDetails } from '../debug/log'
+import { recordAction, registerDebugObject, actionText, type ConnectionDetails } from '../debug/log'
 import { recordNetworkDiagnostic, type NetworkCode, type NetworkStage } from './diagnostics'
 // 单 WebSocket 生命周期与协议编排（设计 §5）。
 // 不依赖 React 或 DOM；WebSocket 工厂可注入以便测试。
@@ -14,7 +14,6 @@ import type {
   ToolDetail,
   UnsupportedCode,
 } from './types'
-import { safeNetworkTarget } from './safeTarget'
 import { PREFERRED_PROTOCOL_VERSION, TOOL_DETAIL_PROTOCOL_VERSION } from './types'
 
 // 连接内部阶段；onEvent 通过 connectionStateChanged 导出给 reducer。
@@ -99,7 +98,7 @@ function envelope(version: number, type: string, sessionId: string, commandId: s
 let nextDiagnosticConnection = 0
 
 export class ProtocolClient {
-  debugContext(): { target: string; connectionId: number } { return { target: safeNetworkTarget(this.payload.wsUrl), connectionId: this.diagnosticConnection } }
+  debugContext(): { target: string; connectionId: number; sessionId: string } { registerDebugObject(this.diagnosticConnection, 'session', this.payload.sessionId); return { target: this.payload.wsUrl, connectionId: this.diagnosticConnection, sessionId: this.payload.sessionId } }
   private readonly payload: PairingPayload
   private readonly socketFactory: SocketFactory
   private socket: SocketLike | null = null
@@ -177,6 +176,7 @@ export class ProtocolClient {
   lastDiagnostic: { stage: NetworkStage; code: NetworkCode } | null = null
 
   private diagnose(code: NetworkCode, extra: Partial<ConnectionDetails> = {}): void {
+    registerDebugObject(this.diagnosticConnection, 'session', this.payload.sessionId)
     const stage = this.stage === 'ready' ? 'connected' : this.stage
     this.lastDiagnostic = { stage, code }
     recordNetworkDiagnostic(this.payload.sessionId, this.payload.wsUrl, stage, code, this.startedAt, { ...this.diagnosticDetails(), ...extra })
@@ -226,6 +226,7 @@ export class ProtocolClient {
   constructor(payload: PairingPayload, socketFactory: SocketFactory, preferredVersion = PREFERRED_PROTOCOL_VERSION) {
     this.wireVersion = preferredVersion
     this.payload = payload
+    registerDebugObject(this.diagnosticConnection, 'session', payload.sessionId)
     this.socketFactory = socketFactory
   }
 
@@ -408,10 +409,10 @@ export class ProtocolClient {
 
   private sendManagement(kind: 'create_session' | 'stop_session', commandId: string): SendResult {
     this.checkConnection()
-    if (this.stage !== 'ready' || this.socket === null) { recordAction('not_ready'); return { ok: false, reason: 'notReady' } }
-    if (this.pendingCommandId !== null) { recordAction('busy'); return { ok: false, reason: 'busy' } }
+    if (this.stage !== 'ready' || this.socket === null) { recordAction('not_ready', this.debugContext()); return { ok: false, reason: 'notReady' } }
+    if (this.pendingCommandId !== null) { recordAction('busy', this.debugContext()); return { ok: false, reason: 'busy' } }
     this.pendingCommandId = commandId
-    recordAction(kind)
+    recordAction(kind, this.debugContext())
     this.pendingKind = kind
     this.waitForCommand(15000)
     this.socket.send(envelope(this.wireVersion, kind, this.payload.sessionId, commandId, '', 0, {}))
@@ -422,15 +423,15 @@ export class ProtocolClient {
   private sendCommand(commandId: string, payload: CommandPayload): SendResult {
     this.checkConnection()
     if (this.stage !== 'ready' || this.socket === null) {
-      recordAction('not_ready')
+      recordAction('not_ready', this.debugContext())
       return { ok: false, reason: 'notReady' }
     }
     if (this.pendingCommandId !== null) {
-      recordAction('busy')
+      recordAction('busy', this.debugContext())
       return { ok: false, reason: 'busy' }
     }
     this.pendingCommandId = commandId
-    recordAction(Object.hasOwn(actionText, payload.kind) ? payload.kind as keyof typeof actionText : 'command')
+    recordAction(Object.hasOwn(actionText, payload.kind) ? payload.kind as keyof typeof actionText : 'command', this.debugContext())
     this.pendingKind = 'command'
     this.waitForCommand(payload.kind === 'send_attachments' ? 30000 : 15000)
     this.socket.send(
@@ -587,7 +588,7 @@ export class ProtocolClient {
         }
         if (this.commandTimer !== null) clearTimeout(this.commandTimer)
         this.commandTimer = null
-        recordAction(message.payload.accepted ? 'accepted' : 'rejected')
+        recordAction(message.payload.accepted ? 'accepted' : 'rejected', this.debugContext())
         this.pendingCommandId = null
         this.pendingKind = null
         this.emit({
@@ -609,7 +610,7 @@ export class ProtocolClient {
         }
         if (this.commandTimer !== null) clearTimeout(this.commandTimer)
         this.commandTimer = null
-        recordAction(message.payload.accepted ? 'accepted' : 'rejected')
+        recordAction(message.payload.accepted ? 'accepted' : 'rejected', this.debugContext())
         this.pendingCommandId = null
         this.pendingKind = null
         this.emit({

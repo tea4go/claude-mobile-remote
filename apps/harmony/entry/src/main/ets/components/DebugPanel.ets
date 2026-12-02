@@ -3,9 +3,35 @@ import { fileIo, fileUri } from '@kit.CoreFileKit'
 import { systemShare } from '@kit.ShareKit'
 import { nativeLifecycle } from '../native/lifecycle'
 import { debugLog, logDescription, type LogEntry } from '../debug/log'
+import { type SessionRecord } from '../session/records'
+import { type PCProfile, sessionPCKey } from '../session/projectGroups'
 @Component
 export struct DebugPanel {
   onClose: () => void = () => {}
+  @Prop sessions: SessionRecord[] = []
+  @Prop profiles: PCProfile[] = []
+  @State private level: number = 2
+  @State private logScale: number = 1
+  private startScale: number = 1
+  private readonly levels: string[] = ['DEBUG', 'INFO', 'NOTICE', 'WARN', 'ERROR']
+  private rank(item: LogEntry): number {
+    if (this.isError(item) || item.code === 'pc_probe_failed') return 4
+    if (item.code === 'closed' || item.code === 'network_lost') return 3
+    if (item.code === 'ready' || item.code === 'pc_probe_ok' || item.code === 'pairing_invalid') return 2
+    if (item.code === 'command' || item.code === 'ping_send_result') return 0
+    return 1
+  }
+  private fields(item: LogEntry): string {
+    const session = this.sessions.find((value: SessionRecord) => value.sessionId === item.sessionId)
+    const profile = session === undefined ? undefined : this.profiles.find((value: PCProfile) => value.key === sessionPCKey(session))
+    let result = item.target ? ` [${item.code.startsWith('pc_probe') ? 'HTTP' : 'WS'}]: ${item.target}` : ''
+    const name = item.pcName ?? profile?.name ?? session?.pcName
+    if (name) result += ` [PC]: ${name}`
+    if (item.target) { const match = /^(?:https?|wss?):\/\/([^/]+)/.exec(item.target); if (match) result += ` [IP]: ${match[1]}` }
+    if (session?.projectCwd) result += ` [目录]: ${session.projectCwd}`
+    if (item.sessionId) result += ` [session]: ${item.sessionId}`
+    return result
+  }
   @State private entries: Array<LogEntry> = []
   @State private feedback: string = ''
   private unsubscribe: (() => void) | null = null
@@ -14,7 +40,7 @@ export struct DebugPanel {
   private refresh(): void { this.entries = debugLog.list() }
   private copy(): void {
     this.feedback = '正在复制…'
-    pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, debugLog.text())).then(() => { this.feedback = '已复制脱敏日志' }).catch(() => { this.feedback = '复制失败' })
+    pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, debugLog.text())).then(() => { this.feedback = '日志已复制' }).catch(() => { this.feedback = '复制失败' })
   }
   private async share(): Promise<void> {
     const context = nativeLifecycle.context
@@ -52,9 +78,19 @@ export struct DebugPanel {
   build() {
     Column({ space: 4 }) {
       Row({ space: 8 }) {
-        Text(`调试日志（${this.entries.length}/200）`).fontSize(14).fontWeight(FontWeight.Bold).layoutWeight(1)
+        Text(`调试日志（显示 ${this.entries.filter((item: LogEntry) => this.rank(item) >= this.level).length} 条，缓存 ${this.entries.length}/200）`).fontSize(14).fontWeight(FontWeight.Bold).layoutWeight(1)
         this.action('关闭', () => this.onClose())
       }.width('100%')
+      Row({ space: 4 }) {
+        Text('最低级别').fontSize(12)
+        ForEach(this.levels, (level: string, index: number) => {
+          Button(level, { type: ButtonType.Normal }).fontSize(10).padding(4).height(30)
+            .fontColor(index === this.level ? Color.White : $r('app.color.text'))
+            .backgroundColor(index === this.level ? $r('app.color.primary_fill') : $r('app.color.surface_subtle'))
+            .onClick(() => { this.level = index })
+        })
+      }.width('100%')
+      Text('复制和导出包含全部缓存日志').fontSize(11).width('100%').fontColor($r('app.color.text_secondary'))
       Row({ space: 6 }) {
         this.action('清空日志', () => { debugLog.clear(); this.feedback = '日志已清空' })
         this.action('复制日志', () => this.copy())
@@ -63,23 +99,23 @@ export struct DebugPanel {
       Divider().color($r('app.color.border'))
       if (this.feedback.length > 0) { Text(this.feedback).fontSize(12).width('100%') }
       Scroll() {
-        Column() {
-          ForEach(this.entries, (item: LogEntry) => {
-            Column({ space: 3 }) {
-              Text(`${this.timeOf(item.time)}   ${this.isError(item) ? 'ERROR' : 'INFO'} · ${item.code === 'host' ? 'PC' : 'WS'}   ${item.code}`)
-                .fontSize(10).fontColor($r('app.color.text_secondary')).width('100%')
-              Text(`${logDescription(item.code)} ${item.detail}`).fontSize(12).width('100%').copyOption(CopyOptions.LocalDevice)
-            }.padding({ left: 6, right: 6, top: 7, bottom: 7 }).width('100%')
-              .borderWidth({ left: 2, bottom: 1 })
-              .borderColor({ left: this.isError(item) ? '#cb3946' : '#b9c9d9', bottom: $r('app.color.border') })
-          }, (item: LogEntry, index: number) => `${index}-${item.time}-${item.code}`)
-          if (this.entries.length === 0) {
-            Text('暂无日志，请关闭面板后复现操作。').fontSize(12).padding(8).width('100%')
-          }
-        }.width('100%')
+        Scroll() {
+          Column() {
+            ForEach(this.entries.filter((item: LogEntry) => this.rank(item) >= this.level), (item: LogEntry) => {
+              Text(`${this.timeOf(item.time)} ${this.levels[this.rank(item)]} ${logDescription(item.code)} ${item.detail}${this.fields(item)}`)
+                .fontSize(12 * this.logScale).maxLines(1).copyOption(CopyOptions.LocalDevice)
+                .padding({ left: 6, right: 6, top: 7, bottom: 7 }).width('100%')
+                .borderWidth({ left: 2, bottom: 1 })
+                .borderColor({ left: this.rank(item) === 4 ? '#cb3946' : this.rank(item) === 3 ? '#b88020' : '#4d8fce', bottom: $r('app.color.border') })
+            }, (item: LogEntry, index: number) => `${index}-${item.time}-${item.code}`)
+            if (this.entries.length === 0) { Text('暂无日志').fontSize(12 * this.logScale).padding(8) }
+          }.alignItems(HorizontalAlign.Start)
+        }.scrollable(ScrollDirection.Horizontal).align(Alignment.TopStart)
       }.layoutWeight(1).width('100%').align(Alignment.TopStart)
-    }.padding({ left: 12, right: 12, top: 10, bottom: 10 }).height('88%')
-      .width('100%').backgroundColor($r('app.color.surface')).borderRadius(12).clip(true)
+        .parallelGesture(PinchGesture({ fingers: 2 }).onActionStart(() => { this.startScale = this.logScale })
+          .onActionUpdate((event: GestureEvent) => { this.logScale = Math.max(0.7, Math.min(2.5, this.startScale * event.scale)) }))
+    }.padding({ left: 12, right: 12, top: 10, bottom: 10 }).height('100%')
+      .width('100%').backgroundColor($r('app.color.surface')).borderRadius(0).clip(true)
       .hitTestBehavior(HitTestMode.Default)
   }
 }

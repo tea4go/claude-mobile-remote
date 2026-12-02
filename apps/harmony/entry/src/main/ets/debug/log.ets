@@ -1,6 +1,6 @@
 import type { SessionDiagnostic } from '../protocol/types'
-export type LogCode = 'network_lost' | 'network_monitor_failed' | 'target' | 'connect' | 'socket_open' | 'socket_connect_result' | 'socket_open_error' | 'socket_event_error' | 'hello_send_result' | 'hello_send_error' | 'hello_response' | 'hello_response_error' | 'authenticated' | 'subscribed' | 'ready' | 'closed' | 'socket_error' | 'protocol_error' | 'pairing_invalid' | 'connect_timeout' | 'auth_timeout' | 'subscribe_timeout' | 'snapshot_timeout' | 'ping' | 'ping_send_result' | 'ping_send_error' | 'pong' | 'heartbeat_timeout' | 'legacy' | 'command' | 'command_accepted' | 'command_rejected' | 'command_unknown' | 'reconnect' | 'background' | 'host'
-export interface LogEntry { time: number; code: LogCode; detail: string }
+export type LogCode = 'network_lost' | 'network_monitor_failed' | 'target' | 'connect' | 'socket_open' | 'socket_connect_result' | 'socket_open_error' | 'socket_event_error' | 'hello_send_result' | 'hello_send_error' | 'hello_response' | 'hello_response_error' | 'authenticated' | 'subscribed' | 'ready' | 'closed' | 'socket_error' | 'protocol_error' | 'pairing_invalid' | 'connect_timeout' | 'auth_timeout' | 'subscribe_timeout' | 'snapshot_timeout' | 'ping' | 'ping_send_result' | 'ping_send_error' | 'pong' | 'heartbeat_timeout' | 'legacy' | 'command' | 'command_accepted' | 'command_rejected' | 'command_unknown' | 'reconnect' | 'background' | 'host' | 'pc_probe_ok' | 'pc_probe_failed'
+export interface LogEntry { time: number; code: LogCode; detail: string; target?: string; sessionId?: string; pcName?: string }
 export class DebugLog {
   private nextConnectionId: number = 0
   enabled: boolean = false
@@ -11,18 +11,23 @@ export class DebugLog {
   setEnabled(value: boolean): void { this.enabled = value; this.emit() }
   clear(): void { this.entries = []; this.emit() }
   list(): Array<LogEntry> { return this.entries.slice().reverse() }
-  text(): string { return this.list().map((item: LogEntry) => `${new Date(item.time).toISOString()} ${item.code} ${item.detail}`).join('\n') }
-  record(code: LogCode, value: number = 0): void {
+  text(): string { return this.list().map((item: LogEntry) => `${new Date(item.time).toISOString()} ${item.code} ${item.detail}${item.target ? ' [' + (item.code.startsWith('pc_probe') ? 'HTTP' : 'WS') + ']: ' + item.target : ''}${item.sessionId ? ' [session]: ' + item.sessionId : ''}`).join('\n') }
+  record(code: LogCode, value: number = 0, sessionId: string = ''): void {
     const detail = connectionMetric(code, value)
-    this.entries.push({ time: Date.now(), code, detail }); if (this.entries.length > 200) this.entries.shift(); this.emit()
+    this.entries.push({ time: Date.now(), code, detail, sessionId }); if (this.entries.length > 200) this.entries.shift(); this.emit()
   }
   beginConnection(): number { return ++this.nextConnectionId }
-  connection(id: number, raw: string, stage: string, elapsedMs: number, code: LogCode, value: number, detail: string): void {
+  connection(id: number, raw: string, stage: string, elapsedMs: number, code: LogCode, value: number, detail: string, sessionId: string = ''): void {
     const path = /^(?:wss?):\/\/[^/?#]+(\/ws|\/session\/v1)(?:[?#]|$)/.exec(raw)?.[1] ?? ''
     const route = path === '/session/v1' ? '7330 会话入口' : '会话直连'
     const metric = connectionMetric(code, value)
-    this.entries.push({ time: Date.now(), code,
+    this.entries.push({ time: Date.now(), code, target: raw, sessionId,
       detail: `连接 #${id} ${this.target(raw)}${path} | ${route} | 阶段=${stage} | 耗时=${elapsedMs}ms${metric.length > 0 ? ' | ' + metric : ''}${detail.length > 0 ? ' | ' + detail : ''}` })
+    if (this.entries.length > 200) this.entries.shift()
+    this.emit()
+  }
+  pcProbe(url: string, pcName: string, detail: string, ok: boolean): void {
+    this.entries.push({ time: Date.now(), code: ok ? 'pc_probe_ok' : 'pc_probe_failed', target: url, pcName, detail })
     if (this.entries.length > 200) this.entries.shift()
     this.emit()
   }
@@ -30,10 +35,10 @@ export class DebugLog {
     const match = /^(wss?):\/\/([a-zA-Z0-9.\-]+|\[[a-fA-F0-9:]+\])(?::([0-9]+))?(?:\/|$)/.exec(raw)
     return match === null ? '目标地址不可显示' : `${match[1]}://${match[2]}:${match[3] ?? (match[1] === 'wss' ? '443' : '80')}`
   }
-  host(diagnostic: SessionDiagnostic): void {
+  host(diagnostic: SessionDiagnostic, sessionId: string = ''): void {
     // Only the decoder's closed enum and bounded numeric fields are serialized.
     const detail = `${diagnostic.code} http=${diagnostic.httpStatus ?? 0} attempt=${diagnostic.attempt ?? 0}/${diagnostic.maxAttempts ?? 0} delayMs=${diagnostic.retryDelayMs ?? 0}`
-    this.entries.push({ time: Date.now(), code: 'host', detail }); if (this.entries.length > 200) this.entries.shift(); this.emit()
+    this.entries.push({ time: Date.now(), code: 'host', detail, sessionId }); if (this.entries.length > 200) this.entries.shift(); this.emit()
   }
 }
 export const debugLog: DebugLog = new DebugLog()
@@ -62,6 +67,8 @@ function connectionMetric(code: LogCode, value: number): string {
 }
 export function logDescription(code: LogCode): string {
   switch (code) {
+    case 'pc_probe_ok': return 'PC 探测连接成功'
+    case 'pc_probe_failed': return 'PC 探测连接失败'
     case 'connect': return '开始连接 WebSocket'
     case 'socket_open': return '传输已建立，开始配对认证'
     case 'socket_connect_result': return '建连请求结果'

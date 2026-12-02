@@ -22,7 +22,7 @@ export function PCConnectionFeedback({ feedback, autoOpen = true }: { feedback: 
   useEffect(() => { setDetailsOpen(autoOpen && feedback !== null && !feedback.testing && !container.current?.closest('[inert]')) }, [feedback, autoOpen])
   if (!feedback || feedback.testing) return null
   const failed = feedback.results.filter(result => !result.ok).length
-  const summary = feedback.testing ? `正在测试 ${feedback.pcName}…` : `${feedback.pcName}：${failed ? '连接失败' : '连接成功'}`
+  const summary = feedback.testing ? `正在测试 ${feedback.pcName}…` : `${feedback.pcName}：${failed ? 'PC 探测失败' : 'PC 探测成功'}`
   return <div ref={container}>
     <div className={`pairing-notice pc-test-summary pairing-notice--${feedback.testing ? 'info' : failed ? 'error' : 'success'}`} role="status">
       {feedback.testing && <span className="pc-testing"/>}<span>{summary}</span>

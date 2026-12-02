@@ -14,12 +14,11 @@ test('logs continue while hidden, remain bounded and can be cleared', () => {
   expect(debugLog.getSnapshot().entries.at(-1)?.text).toBe('配对保存成功')
   debugLog.clear(); expect(JSON.parse(debugLog.exportText()).entries).toEqual([])
 })
-test('connection logs strip credentials, path, query, fragment and session ID', () => {
-  debugLog.setEnabled(true)
-  recordNetworkDiagnostic('private-session', 'ws://user:password@192.168.1.2:9000/private?token=secret#qr', 'connecting', 'started', Date.now())
+test('connection logs retain the complete requested address and session ID', () => {
+  recordNetworkDiagnostic('session-123', 'ws://192.168.1.2:9000/ws?route=1', 'connecting', 'started', Date.now())
   const text = debugLog.exportText()
-  expect(text).toContain('ws://192.168.1.2:9000')
-  for (const value of ['user', 'password', 'private', 'token', 'secret', '#qr']) expect(text).not.toContain(value)
+  expect(text).toContain('ws://192.168.1.2:9000/ws?route=1')
+  expect(text).toContain('session-123')
 })
 test('error observation never reads sensitive error fields and detaches', () => {
   debugLog.setEnabled(true)

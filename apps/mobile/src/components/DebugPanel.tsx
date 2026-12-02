@@ -3,21 +3,60 @@ import { debugButtonPosition } from '../debug/placement'
 import { Capacitor } from '@capacitor/core'
 import { Preferences } from '@capacitor/preferences'
 import { nativeExperience } from '../native/experience'
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
-import { debugLog, observeDebugErrors } from '../debug/log'
+import { debugLog, debugObject, observeDebugErrors, type DebugEntry } from '../debug/log'
+import { groupPCs } from './pcGroups'
+import { type SessionListItem } from './ProjectSessionList'
 import './DebugPanel.css'
 
 const positionKey = 'cmr.settings.debugPosition'
 const isNativeMobile = () => ['ios', 'android'].includes(Capacitor.getPlatform())
 
-export default function DebugPanel({ pageKey }: { pageKey?: string }) {
-  const { enabled } = useSyncExternalStore(debugLog.subscribe, debugLog.getSnapshot)
-  useEffect(observeDebugErrors, [])
-  return enabled ? <EnabledDebugPanel pageKey={pageKey} /> : null
+const networkSummary: Record<string, string> = {
+  heartbeat_sent: '会话心跳：正在检查', heartbeat_received: '会话心跳：连接正常', heartbeat_timeout: '会话心跳：检查超时',
+  pc_probe_ok: 'PC 探测连接成功', pc_probe_failed: 'PC 探测连接失败',
+  heartbeat_unavailable: '电脑版本不支持连接检查', network_offline: '手机网络已断开',
+  started: '正在连接电脑', socket_open: '已连接电脑，正在验证', authenticated: '验证通过，正在同步会话',
+  ready: '会话连接成功', connect_timeout: '连接电脑超时', auth_timeout: '配对验证超时',
+  snapshot_timeout: '会话同步超时', attempt_timeout: '连接超时', command_timeout: '操作响应超时，结果未知',
+  socket_error: '连接失败，原因未知', constructor_error: '无法创建连接', socket_closed: '连接已断开',
+  pairing_invalid: '配对验证被拒绝', protocol_error: '连接数据或协议异常', cancelled: '已关闭连接',
+  manual_retry: '正在重新连接', protocol_retry: '正在使用兼容版本重连',
 }
 
-function EnabledDebugPanel({ pageKey }: { pageKey?: string }) {
+function displayMessage(entry: DebugEntry): string {
+  return entry.category === 'network' && entry.code ? networkSummary[entry.code] ?? entry.text : entry.text
+}
+
+export default function DebugPanel({ pageKey, sessions = [] }: { pageKey?: string; sessions?: SessionListItem[] }) {
+  const { enabled } = useSyncExternalStore(debugLog.subscribe, debugLog.getSnapshot)
+  useEffect(observeDebugErrors, [])
+  return enabled ? <EnabledDebugPanel pageKey={pageKey} sessions={sessions} /> : null
+}
+
+function EnabledDebugPanel({ pageKey, sessions }: { pageKey?: string; sessions: SessionListItem[] }) {
+  const groups = groupPCs(sessions)
+  function contextFields(entry: DebugEntry): string[] {
+    const fields: string[] = []
+    if (entry.stage === 'http' && entry.target) fields.push(`[HTTP]: ${entry.target}`)
+    else if (entry.target && /^(ws|wss):/.test(entry.target)) fields.push(`[WS]: ${entry.target}`)
+    if (entry.connectionId !== undefined) {
+      const object = debugObject(entry.connectionId)
+      const pc = object && groups.find(group => object.kind === 'pc' ? group.key === object.key : group.sessions.some(session => session.sessionId === object.key))
+      if (pc) {
+        fields.push(`[PC]: ${pc.label}`)
+        const session = object?.kind === 'session' ? pc.sessions.find(item => item.sessionId === object.key) : undefined
+        if (session?.runtimeState?.projectCwd) fields.push(`[目录]: ${session.runtimeState.projectCwd}`)
+        if (session) fields.push(`[session]: ${session.sessionId}`)
+      } else fields.push('[PC]: 关联对象不可用')
+    }
+    if (entry.sessionId && !fields.some(field => field.startsWith('[session]: '))) fields.push(`[session]: ${entry.sessionId}`)
+    if (entry.target) {
+      try { fields.push(`[IP]: ${new URL(entry.target).host}`) } catch { /* target is already sanitized */ }
+    }
+    return fields
+  }
   const { entries } = useSyncExternalStore(debugLog.subscribe, debugLog.getSnapshot)
   const floatRef = useRef<HTMLButtonElement>(null)
   const preferred = useRef<{ x: number; y: number } | null>(null)
@@ -26,7 +65,13 @@ function EnabledDebugPanel({ pageKey }: { pageKey?: string }) {
   const moved = useRef(false)
   const updatePosition = useRef<() => void>(() => {})
   const [open, setOpen] = useState(false)
+  const [logScale, setLogScale] = useState(1)
+  const overlayRef = useRef<HTMLDivElement>(null)
+  const logScaleRef = useRef(1)
   const [feedback, setFeedback] = useState('')
+  const [minimumLevel, setMinimumLevel] = useState<'debug' | 'info' | 'notice' | 'warn' | 'error'>('notice')
+  const levels = { debug: 0, info: 1, notice: 2, warn: 3, error: 4 } as const
+  const visibleEntries = entries.filter(entry => levels[entry.level ?? (entry.category === 'error' ? 'error' : 'info')] >= levels[minimumLevel])
   useEffect(() => {
     const openDebug = () => { setFeedback(''); setOpen(true) }
     window.addEventListener('mobile-open-debug', openDebug)
@@ -86,6 +131,32 @@ function EnabledDebugPanel({ pageKey }: { pageKey?: string }) {
     }).catch(() => {})
     return () => { active = false }
   }, [])
+  useEffect(() => {
+    if (!open) return
+    const overlay = overlayRef.current
+    if (!overlay) return
+    let pinch: { distance: number; scale: number; inEntries: boolean } | null = null
+    const distance = (touches: TouchList) => Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY)
+    const start = (event: TouchEvent) => {
+      if (event.touches.length !== 2) return
+      pinch = { distance: distance(event.touches), scale: logScaleRef.current, inEntries: !!(event.target as Element).closest('.debug-entries') }
+      event.preventDefault()
+    }
+    const move = (event: TouchEvent) => {
+      if (event.touches.length < 2) return
+      event.preventDefault()
+      if (!pinch?.inEntries || !pinch.distance) return
+      const next = Math.max(0.7, Math.min(2.5, pinch.scale * distance(event.touches) / pinch.distance))
+      logScaleRef.current = next
+      setLogScale(next)
+    }
+    const end = (event: TouchEvent) => { if (event.touches.length < 2) pinch = null }
+    overlay.addEventListener('touchstart', start, { passive: false })
+    overlay.addEventListener('touchmove', move, { passive: false })
+    overlay.addEventListener('touchend', end)
+    overlay.addEventListener('touchcancel', end)
+    return () => { overlay.removeEventListener('touchstart', start); overlay.removeEventListener('touchmove', move); overlay.removeEventListener('touchend', end); overlay.removeEventListener('touchcancel', end) }
+  }, [open])
   useEffect(() => {
     if (!open) return
     const previous = document.activeElement as HTMLElement | null
@@ -155,25 +226,26 @@ function EnabledDebugPanel({ pageKey }: { pageKey?: string }) {
         if (event.detail !== 0 && didDrag.current) { didDrag.current = false; return }
         setFeedback(''); setOpen(true)
       }}><SessionIcon name="debug" size={22} /></button>
-    {open && <div className="debug-overlay" onClick={() => setOpen(false)}>
+    {open && <div ref={overlayRef} className="debug-overlay" onClick={() => setOpen(false)}>
       <section className="debug-dialog" role="dialog" aria-modal="true" aria-labelledby="debug-title" onClick={(event) => event.stopPropagation()}>
-        <header><strong id="debug-title">调试日志（{entries.length}/200）</strong><button id="debug-panel-close" onClick={() => setOpen(false)}>关闭</button></header>
+        <header><strong id="debug-title">调试日志（显示 {visibleEntries.length} 条，缓存 {entries.length}/200）</strong><button id="debug-panel-close" onClick={() => setOpen(false)}>关闭</button></header>
         {/* <p className="debug-hint">实时记录 · 最新在上 · 仅保留脱敏信息</p> */}
+        <label className="debug-filter">最低级别 <select aria-label="日志级别" value={minimumLevel} onChange={event => setMinimumLevel(event.target.value as typeof minimumLevel)}><option value="debug">DEBUG（全部）</option><option value="info">INFO</option><option value="notice">NOTICE（重要）</option><option value="warn">WARN</option><option value="error">ERROR</option></select></label>
+        <p className="debug-hint">复制和导出包含全部缓存日志</p>
         <div className="debug-toolbar">
           <button onClick={() => { debugLog.clear(); setFeedback('日志已清空') }}>清空日志</button>
           <button onClick={() => { void copy() }}>复制日志</button>
           <button onClick={() => { void download() }}>导出日志</button>
         </div>
         <div role="status">{feedback}</div>
-        <div className="debug-entries" tabIndex={0}>
-          {entries.length === 0 ? <p>暂无日志，请关闭面板后复现操作。</p> : [...entries].reverse().map((entry) => <article key={entry.id} data-level={entry.level ?? (entry.category === 'error' ? 'error' : 'info')}>
-            <div className="debug-row-meta"><time>{new Date(entry.time).toLocaleTimeString('en-GB', { hour12: false })}.{String(entry.time % 1000).padStart(3, '0')}</time><span>{entry.level?.toUpperCase() ?? (entry.category === 'error' ? 'ERROR' : 'INFO')} · {entry.category === 'host' ? 'PC' : entry.category === 'network' ? 'WS' : entry.category === 'error' ? 'JS' : '动作'}</span>{entry.connectionId !== undefined && <span>C{entry.connectionId}{entry.attempt !== undefined ? ` / #${entry.attempt}` : ''}</span>}</div>
-            {entry.code && <code className="debug-code">{entry.code}</code>}
-            <div className="debug-message">{entry.text}</div>
-            {entry.target && <div className="debug-target">{entry.target}</div>}
-            {entry.stage && <div className="debug-facts">阶段 {entry.stage} · 总耗时 {entry.elapsedMs} ms{entry.phaseElapsedMs !== undefined && ` · 阶段耗时 ${entry.phaseElapsedMs} ms`}{entry.protocolVersion !== undefined && ` · v${entry.protocolVersion}`}{entry.timeoutMs ? ` · 期限 ${entry.timeoutMs} ms` : ''}{entry.readyState !== undefined && ` · readyState=${entry.readyState}`}{entry.closeCode !== undefined && ` · close=${entry.closeCode}`}{entry.wasClean !== undefined && ` · wasClean=${entry.wasClean}`}</div>}
+        <div className="debug-entries" tabIndex={0} style={{ '--debug-log-scale': logScale } as CSSProperties}><div className="debug-entries__content">
+          {visibleEntries.length === 0 ? <p>当前级别暂无日志，可调整筛选。</p> : [...visibleEntries].reverse().map((entry) => <article key={entry.id} data-level={entry.level ?? (entry.category === 'error' ? 'error' : 'info')}>
+            <div className="debug-row-meta"><time>{new Date(entry.time).toLocaleTimeString('en-GB', { hour12: false })}.{String(entry.time % 1000).padStart(3, '0')}</time><span>{entry.level?.toUpperCase() ?? (entry.category === 'error' ? 'ERROR' : 'INFO')}</span></div>
+            <div className="debug-message">{displayMessage(entry)}</div>
+            {entry.category === 'network' && entry.text !== displayMessage(entry) && <span className="debug-target">{entry.text}</span>}
+            {contextFields(entry).map((field, index) => <span className="debug-target" key={index}>{field}</span>)}
           </article>)}
-        </div>
+        </div></div>
       </section>
     </div>}
   </>, document.body)

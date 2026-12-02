@@ -20,6 +20,8 @@
 
 ## 当前执行
 
+- **12 月 2 日移动体验三端同步（用户验收通过）**：用户确认 iOS、Android 和 Harmony 验证通过。Android 定向 36 项测试、生产构建和 Debug APK 构建通过；Harmony 的 HTTP PC 探测、列表刷新和编辑、日志分级及缩放通过 119 项逻辑测试、23 文件逻辑检查和 API 24 未签名 HAP 构建及 ZIP 核验。Harmony 网络异常统一显示网络失败或超时，未细分系统原因。验收结论见 `docs/testing/2026-12-02-mobile-approve.md`。
+
 - **HarmonyOS 关于与离线演示真机验收（用户验收通过）**：用户确认 1.0.0（1000032）装机验证通过；关于页面和未授权离线演示的实现、构建及既有自动化验证见下方记录。
 
 - **HarmonyOS 关于及离线演示装机（已安装，待验收）**：当前源码隔离构建 1.0.0（1000032），既有调试签名，API 24 构建及 HAP ZIP 完整性检查通过；USB 保留数据覆盖安装成功，手机确认构建号并启动。待真机检查关于页面及隐私入口、未授权离线演示和真实连接拦截。产物位于 `.local-tools/harmony-about-demo-20261201/project/entry/build/default/outputs/default/entry-default-signed.hap`。

@@ -5,7 +5,9 @@ import { PAGE_BACKGROUND } from '../ui/styles'
 import { pageSlide } from '../ui/transitions'
 import { computerAddress, pcConnectionStatus, validComputerIP, type PCGroup, type PCProfile, type PCProbeResult } from '../session/projectGroups'
 import { nativeLifecycle } from '../native/lifecycle'
-import { webSocket } from '@kit.NetworkKit'
+import { webSocket, http } from '@kit.NetworkKit'
+import { debugLog } from '../debug/log'
+import { pcHealthMessage } from '../session/pcHealth'
 import { RectShape } from '@kit.ArkUI'
 import { BusinessError } from '@kit.BasicServicesKit'
 import { PRIMARY, SECONDARY } from '../ui/styles'
@@ -95,6 +97,8 @@ export struct QuickPairForm {
     this.error = this.pairingError
     if (this.error.length > 0) this.clearTestResult()
   }
+  @Prop initialEditKey: string = ''
+  onInitialEditClose: () => void = () => {}
   @Link editOpen: boolean
   @State private editKey: string = ''
   @State private editName: string = ''
@@ -184,7 +188,7 @@ export struct QuickPairForm {
     this.getUIContext().getFocusController().clearFocus()
     this.historyOpen = false
   }
-  private probe: webSocket.WebSocket | null = null
+  private probe: http.HttpRequest | null = null
   private probeTimeout: number = -1
 
   private cancelProbe(): void {
@@ -193,7 +197,7 @@ export struct QuickPairForm {
     this.probe = null
     this.testingPC = ''
     this.editTesting = false
-    socket?.close().catch(() => {})
+    socket?.destroy()
   }
 
   private testComputer(computer: PCGroup, silent: boolean = false): void {
@@ -205,7 +209,7 @@ export struct QuickPairForm {
     }
     const host = this.computerHost(computer)
     if (!host) { if (silent) this.finishPCRefresh(computer.key); return }
-    const socket = webSocket.createWebSocket()
+    const socket = http.createHttp()
     this.probe = socket
     if (!silent) this.testingPC = computer.key
     const finish = (result: string, reachable: boolean = false): void => {
@@ -219,11 +223,15 @@ export struct QuickPairForm {
       this.testResult = result
       this.testResultOK = reachable
     }
-    this.probeTimeout = setTimeout(() => finish('连接超时'), 3000)
-    socket.on('open', () => finish('PC 服务连接成功', true))
-    socket.on('error', () => finish('PC 服务连接失败'))
-    socket.on('close', () => finish('PC 服务连接失败'))
-    socket.connect(`ws://${host}:7330/quick-pair/v1`).catch(() => finish('PC 服务连接失败'))
+    const url = `http://${host}:7330/healthz`
+    socket.request(url, { method: http.RequestMethod.GET, connectTimeout: 3000, readTimeout: 3000, maxRedirects: 0 })
+      .then((response: http.HttpResponse) => {
+        if (this.probe !== socket) return
+        const message = pcHealthMessage(response.responseCode, typeof response.result === 'string' ? response.result : JSON.stringify(response.result))
+        const valid = message === 'PC 探测连接成功'
+        debugLog.pcProbe(url, this.computerName(computer), message, valid)
+        finish(message, valid)
+      }).catch(() => { if (this.probe === socket) { debugLog.pcProbe(url, this.computerName(computer), 'PC 探测连接失败：网络请求失败或超时', false); finish('PC 探测连接失败：网络请求失败或超时') } })
   }
 
   private legacy: string = ''
@@ -237,7 +245,12 @@ export struct QuickPairForm {
   private requestId: string = ''
   private host: string = ''
   private unsubscribe: (() => void) | null = null
-  aboutToAppear(): void { nativeLifecycle.detailBack = this.editorBack; this.unsubscribe = nativeLifecycle.subscribe(() => { if (!nativeLifecycle.foreground) { this.stopRefresh(); this.stop() } else { this.refreshOnEntry() } }) }
+  aboutToAppear(): void {
+    const initial = this.computers.find((item: PCGroup) => item.key === this.initialEditKey)
+    if (initial !== undefined) {
+      this.editName = this.computerName(initial); this.editIP = this.computerHost(initial); this.editKey = initial.key; this.editOpen = true
+    }
+    nativeLifecycle.detailBack = this.editorBack; this.unsubscribe = nativeLifecycle.subscribe(() => { if (!nativeLifecycle.foreground) { this.stopRefresh(); this.stop() } else { this.refreshOnEntry() } }) }
   aboutToDisappear(): void { if (nativeLifecycle.detailBack === this.editorBack) nativeLifecycle.detailBack = null; this.unsubscribe?.(); this.unsubscribe = null; clearTimeout(this.historyTimer); clearTimeout(this.blurTimer); this.stopRefresh(); this.stop() }
   private readonly editorBack: () => boolean = () => {
     if (!this.editOpen) return false
@@ -358,37 +371,29 @@ export struct QuickPairForm {
     const input = this.editIP.trim()
     if (!validComputerIP(input)) return
     const host = input.includes(':') && !input.startsWith('[') ? '[' + input + ']' : input
-    const socket = webSocket.createWebSocket()
+    const socket = http.createHttp()
     this.probe = socket
     this.editTesting = true
     this.editResult = ''
     this.copyFeedback = ''
-    const started = Date.now()
-    let finished = false
-    const finish = (message: string, ok: boolean = false): void => {
-      if (finished || this.probe !== socket) return
-      finished = true
-      clearTimeout(this.probeTimeout)
-      this.probeTimeout = setTimeout(() => {
-        if (this.probe !== socket) return
-        this.cancelProbe()
-        if (this.editOpen) {
-          this.editedHost = host
-          this.editResult = message
-          this.editResultOK = ok
-        }
-      }, Math.max(0, 600 - (Date.now() - started)))
+    const url = `http://${host}:7330/healthz`
+    const finish = (message: string, ok: boolean): void => {
+      if (this.probe !== socket) return
+      debugLog.pcProbe(url, this.editName, message, ok)
+      this.cancelProbe()
+      if (this.editOpen) { this.editedHost = host; this.editResult = message; this.editResultOK = ok }
     }
-    this.probeTimeout = setTimeout(() => finish('连接超时'), 3000)
-    socket.on('open', () => finish('PC 服务连接成功', true))
-    socket.on('error', () => finish('PC 服务连接失败'))
-    socket.on('close', () => finish('PC 服务连接失败'))
-    socket.connect(`ws://${host}:7330/quick-pair/v1`).catch(() => finish('PC 服务连接失败'))
+    socket.request(url, { method: http.RequestMethod.GET, connectTimeout: 3000, readTimeout: 3000, maxRedirects: 0 })
+      .then((response: http.HttpResponse) => {
+        const message = pcHealthMessage(response.responseCode, typeof response.result === 'string' ? response.result : JSON.stringify(response.result))
+        finish(message, message === 'PC 探测连接成功')
+      }).catch(() => finish('PC 探测连接失败：网络请求失败或超时', false))
   }
 
   private closeEditor(): void {
     this.cancelProbe()
     this.setEditorOpen(false)
+    if (this.initialEditKey.length > 0) this.onInitialEditClose()
   }
 
   private setEditorOpen(open: boolean): void {

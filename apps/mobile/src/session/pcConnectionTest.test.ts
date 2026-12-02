@@ -1,29 +1,40 @@
-import { expect, test, vi } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { testPCConnection } from './pcConnectionTest'
-import type { SocketLike } from '../protocol/client'
-function fixture() {
-  const socket: SocketLike = { onopen: null, onerror: null, onclose: null, onmessage: null, send: vi.fn(), close: vi.fn() }
-  return { socket, factory: vi.fn(() => socket) }
-}
-test('只连接 PC 固定入口，成功后关闭且不发送配对或凭证', async () => {
-  const {socket, factory} = fixture()
-  const result = testPCConnection('10.0.0.2', factory, new AbortController().signal)
-  expect(factory).toHaveBeenCalledWith('ws://10.0.0.2:7330/quick-pair/v1')
-  socket.onopen?.()
-  expect(await result).toMatchObject({ok: true, message: 'PC 服务连接成功'})
-  expect(socket.send).not.toHaveBeenCalled()
-  expect(socket.close).toHaveBeenCalledOnce()
+import { Capacitor, CapacitorHttp } from '@capacitor/core'
+vi.mock('@capacitor/core', async (original) => ({ ...await original<typeof import('@capacitor/core')>(), CapacitorHttp: { get: vi.fn() } }))
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers() })
+test('使用 HTTP 固定入口并核对服务标识，不发送凭证', async () => {
+  const fetcher = vi.fn(async () => ({ status: 200, json: async () => ({ service: 'claude-mobile-remote', version: 1 }) }))
+  vi.stubGlobal('fetch', fetcher)
+  expect(await testPCConnection('10.0.0.2', new AbortController().signal)).toMatchObject({ ok: true })
+  expect(fetcher).toHaveBeenCalledWith('http://10.0.0.2:7330/healthz', expect.objectContaining({ cache: 'no-store' }))
 })
-test('超时和取消均及时释放连接', async () => {
-  vi.useFakeTimers()
-  const {socket, factory} = fixture()
+test('旧服务或其他服务不能误报在线', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => ({ status: 200, json: async () => ({ service: 'other', version: 1 }) })))
+  expect(await testPCConnection('10.0.0.2', new AbortController().signal)).toMatchObject({ ok: false, message: expect.stringContaining('兼容') })
+})
+test('取消及超时不等待迟到的网络结果', async () => {
+  vi.useFakeTimers(); vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})))
   const controller = new AbortController()
-  const cancelled = testPCConnection('10.0.0.2', factory, controller.signal)
-  controller.abort()
-  expect(await cancelled).toMatchObject({message: '测试已取消'})
-  const timed = testPCConnection('10.0.0.2', factory, new AbortController().signal)
+  const cancelled = testPCConnection('10.0.0.2', controller.signal); controller.abort()
+  expect(await cancelled).toMatchObject({ message: '测试已取消' })
+  const timed = testPCConnection('10.0.0.2', new AbortController().signal)
   await vi.advanceTimersByTimeAsync(3000)
-  expect(await timed).toMatchObject({ok: false, message: expect.stringContaining('超时')})
-  expect(socket.close).toHaveBeenCalledTimes(2)
-  vi.useRealTimers()
+  expect(await timed).toMatchObject({ ok: false, message: expect.stringContaining('超时') })
+})
+
+test('原生平台使用 Capacitor HTTP，传递超时并校验响应', async () => {
+  vi.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(true)
+  const get = vi.spyOn(CapacitorHttp, 'get').mockResolvedValue({ status: 200, data: { service: 'claude-mobile-remote', version: 1 }, headers: {}, url: '' })
+  expect(await testPCConnection('10.0.0.2', new AbortController().signal)).toMatchObject({ ok: true })
+  expect(get).toHaveBeenCalledWith(expect.objectContaining({ url: 'http://10.0.0.2:7330/healthz', connectTimeout: 3000, readTimeout: 3000 }))
+})
+
+test('区分 HTTP 状态和网络异常，不记录异常原文', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => ({ status: 404 })))
+  expect(await testPCConnection('10.0.0.2', new AbortController().signal)).toMatchObject({ reason: 'http_status', httpStatus: 404, message: expect.stringContaining('HTTP 404') })
+  vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('secret-token') }))
+  const failure = await testPCConnection('10.0.0.2', new AbortController().signal)
+  expect(failure.reason).toBe('network_error')
+  expect(failure.message).not.toContain('secret-token')
 })

@@ -233,7 +233,7 @@ class SessionStore implements HarmonySessionStore {
   }
 
   reconnect(): boolean {
-    debugLog.record('reconnect')
+    debugLog.record('reconnect', 0, this.state.pairing?.sessionId ?? '')
     if (this.state.pairing === null) {
       this.dispatch(localError(makeError('not_paired', 'no pairing payload is loaded')))
       return false
@@ -317,7 +317,7 @@ class SessionStore implements HarmonySessionStore {
     if (this.client === null || this.pendingManagement !== null) {
       return false
     }
-    debugLog.record('command')
+    debugLog.record('command', 0, this.state.pairing?.sessionId ?? '')
     const commandId = nextCommandId()
     const sent = operation === 'create_session'
       ? this.client.createSession(commandId).ok
@@ -401,7 +401,7 @@ class SessionStore implements HarmonySessionStore {
 
   handleEvent(event: DomainEvent): void {
     this.dispatch(eventReceived(event))
-    if (this.state.connection === ConnectionStage.READY && event.diagnostic !== undefined) debugLog.host(event.diagnostic)
+    if (this.state.connection === ConnectionStage.READY && event.diagnostic !== undefined) debugLog.host(event.diagnostic, this.state.pairing?.sessionId ?? '')
     if (this.state.connection === ConnectionStage.READY) this.eventListener?.(event)
   }
 
@@ -413,7 +413,7 @@ class SessionStore implements HarmonySessionStore {
     if (this.commandTimer !== -1) clearTimeout(this.commandTimer)
     this.commandTimer = -1
     const isSend = this.state.pendingCommand?.kind === 'send_text' || this.state.pendingCommand?.kind === 'send_attachments'
-    debugLog.record(result.accepted ? 'command_accepted' : 'command_rejected')
+    debugLog.record(result.accepted ? 'command_accepted' : 'command_rejected', 0, this.state.pairing?.sessionId ?? '')
     if (result.accepted) {
       const attachments = this.pendingAttachments.map((item: Attachment, index: number): Attachment => {
         const attachment: Attachment = { name: item.name, mediaType: item.mediaType, data: item.data }
@@ -492,7 +492,7 @@ class SessionStore implements HarmonySessionStore {
       this.dispatch(localError(makeError('not_ready', 'connection is not ready')))
       return false
     }
-    debugLog.record('command')
+    debugLog.record('command', 0, this.state.pairing?.sessionId ?? '')
     const commandId = nextCommandId()
     this.dispatch(commandStarted(commandId, kind, text, targetId))
     const sent = sender(commandId)
@@ -503,7 +503,7 @@ class SessionStore implements HarmonySessionStore {
     this.commandTimer = setTimeout(() => {
       this.commandTimer = -1
       if (this.state.pendingCommand?.commandId !== commandId) return
-      debugLog.record('command_unknown')
+      debugLog.record('command_unknown', 0, this.state.pairing?.sessionId ?? '')
       this.dispatch(commandUnknown(commandId))
       this.detachClient()
       this.dispatch(socketClosed(makeError('timeout', '结果未知，请核对电脑端后再发送；草稿已保留')))

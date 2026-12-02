@@ -965,9 +965,9 @@ test('virtual list projection filters PCs and collapses only its exact project',
   const probes = [{ key: 'one', host: 'example', reachable: false }]
   const state = (pending = [], profiles = []) => projectListRows(groups, 'all', [], pending, profiles, probes)
     .filter(row => row.kind === 'pc').map(row => [row.key, row.pcStatus])
-  assert.deepEqual(state(['one']), [['pc:one', 'connecting'], ['pc:two', 'connected']])
-  assert.deepEqual(state(), [['pc:one', 'disconnected'], ['pc:two', 'connected']])
-  assert.deepEqual(state([], [{ key: 'one', ip: 'new-address' }]), [['pc:one', 'connected'], ['pc:two', 'connected']])
+  assert.deepEqual(state(['one']), [['pc:one', 'connecting'], ['pc:two', 'disconnected']])
+  assert.deepEqual(state(), [['pc:one', 'disconnected'], ['pc:two', 'disconnected']])
+  assert.deepEqual(state([], [{ key: 'one', ip: 'new-address' }]), [['pc:one', 'disconnected'], ['pc:two', 'disconnected']])
 })
 
 test('pairing commit restores previous records after failure or invalidation', async () => {
@@ -1246,4 +1246,20 @@ test('v16 steering wait survives snapshots and leaves only one input after proce
   assert.equal(state.steeringRequests.length, 0)
   assert.equal(state.messages.filter(message => message.requestId === item.requestId).length, 1)
   assert.equal(state.messages.find(message => message.kind === 'claude').requestId, 'active')
+})
+
+
+test('PC health validates the response and logs full targets and session identifiers', () => {
+  const { pcHealthMessage } = load('session/pcHealth')
+  const { DebugLog } = load('debug/log')
+  assert.equal(pcHealthMessage(200, '{"service":"claude-mobile-remote","version":1}'), 'PC 探测连接成功')
+  assert.match(pcHealthMessage(404, ''), /HTTP 404/)
+  assert.match(pcHealthMessage(200, '{}'), /响应不兼容/)
+  assert.match(pcHealthMessage(200, 'bad'), /响应不兼容/)
+  const log = new DebugLog()
+  log.pcProbe('http://example:7330/healthz', 'PC', 'ok', true)
+  log.connection(1, 'ws://example/ws?key=value', 'ready', 0, 'pong', 0, '', 'session-a')
+  assert.match(log.text(), /http:\/\/example:7330\/healthz/)
+  assert.match(log.text(), /ws:\/\/example\/ws\?key=value/)
+  assert.match(log.text(), /\[session\]: session-a/)
 })

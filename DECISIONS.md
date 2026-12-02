@@ -987,3 +987,12 @@ D139 修订：配对首页和设置可在未授权时浏览。用户发起扫码
 ## D140 · HarmonyOS 应用更名（2026-12-01）
 
 用户确认 HarmonyOS 显示名称改为 ccPocket，应用内共用名称来源，edo 的 HarmonyOS 推送标题同步；iOS 和 Android 待 HarmonyOS 上架通过后再改。保持现有包名、凭证和协议。
+
+## D142 · 移动端 PC HTTP 状态检测与体验优化（2026-12-02）
+
+用户要求首页每次进入刷新，PC 状态使用 HTTP 而非 WebSocket 探测，列表进入刷新、PC 编辑及日志分级；iOS 验收后同步 Android 与 Harmony。PC 的 7330 入口新增无凭证固定响应 GET /healthz，仅表示服务可达，不暴露会话信息；旧 PC 无该接口时不回退 WebSocket，不能据此判断配对或会话状态。iOS/Android 可使用 Capacitor 原生 HTTP，Harmony 使用系统 HTTP，浏览器通过 CORS 访问；无需改变会话 WebSocket、配对或状态模型。日志分级与过滤为本地展示，保留既有脱敏及有界记录。
+
+
+## D143 · PC 探测状态与完整诊断地址（2026-12-02）
+
+用户要求首页和会话列表顶部 PC 状态仅依据 HTTP 探测，不根据会话 WebSocket 推断。用户要求日志地址与 session ID 不脱敏：本地日志及导出保留完整 HTTP / WebSocket 地址和 session ID；URL 内若含凭证也会记录，不额外采集独立 pairToken 字段、会话正文和原始异常。此条替代 D92、D142 与地址和 session ID 脱敏有关的约定，保留内存有界和退出清除策略。iOS 验收后同步 Android / Harmony，不改变协议。

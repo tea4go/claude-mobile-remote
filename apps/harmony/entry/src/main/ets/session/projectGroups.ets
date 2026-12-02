@@ -56,7 +56,7 @@ export function computerAddress(computer: PCGroup, profiles: PCProfile[]): strin
 export function pcConnectionStatus(computer: PCGroup, host: string, probes: PCProbeResult[], pending: string[]): PCConnectionStatus {
   if (pending.includes(computer.key)) return 'connecting'
   const probe = probes.find((item: PCProbeResult) => item.key === computer.key && item.host === host)
-  return (probe?.reachable ?? (computer.connected > 0)) ? 'connected' : 'disconnected'
+  return probe?.reachable === true ? 'connected' : 'disconnected'
 }
 
 export function replaceComputerHost(wsUrl: string, ip: string): string {

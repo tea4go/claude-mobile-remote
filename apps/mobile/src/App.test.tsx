@@ -4,6 +4,8 @@ import App from './App'
 import { parsePairingFragment } from './protocol/pairing'
 import { PROTOCOL_VERSION, STEER_PENDING_PROTOCOL_VERSION } from './protocol/types'
 import { Capacitor } from '@capacitor/core'
+import { testPCConnection } from './session/pcConnectionTest'
+vi.mock('./session/pcConnectionTest', () => ({ testPCConnection: vi.fn(async () => ({ sessionId: '', ok: true, port: '7330', token: '', message: 'PC 服务连接成功' })) }))
 import type { ExperiencePort } from './native/experience'
 import { NativePairingLogic } from './native/pairingLogic'
 import { App as CapacitorApp } from '@capacitor/app'
@@ -1388,11 +1390,17 @@ test.each([
     expect(screen.queryByRole('button', { name: '查看全部会话' })).not.toBeInTheDocument()
     const selectPC = () => screen.getByRole('button', { name: /^127\.0\.0\.1:8765/ })
     await waitFor(() => expect(selectPC()).toBeEnabled())
-    const probeCount = () => FakeWebSocket.instances.filter(socket => socket.url.endsWith('/quick-pair/v1')).length
+    const startCount = vi.mocked(testPCConnection).mock.calls.length
+    const probeCount = () => vi.mocked(testPCConnection).mock.calls.length - startCount + 1
     await waitFor(() => expect(probeCount()).toBe(1))
     fireEvent.click(selectPC())
     expect(activePage()).toHaveAttribute('data-mobile-page', 'list')
     expect(activePage()).toHaveClass('mobile-page--enter-forward')
+    fireEvent.click(within(activePage() as HTMLElement).getByLabelText('编辑电脑'))
+    expect(activePage()).toHaveAttribute('data-mobile-page', 'pc-edit')
+    fireEvent.click(activePage()!.querySelector('.adm-nav-bar-back')!)
+    expect(activePage()).toHaveAttribute('data-mobile-page', 'list')
+    expect(activePage()).toHaveClass('mobile-page--enter-back')
     const swipeBack = () => {
       fireEvent.touchStart(activePage()!, { touches: [{ clientX: 8, clientY: 80 }] })
       fireEvent.touchEnd(activePage()!, { touches: [], changedTouches: [{ clientX: 132, clientY: 82 }] })
@@ -1401,9 +1409,9 @@ test.each([
     expect(activePage()).toHaveAttribute('data-mobile-page', 'pairing')
     expect(activePage()).toHaveClass('mobile-page--enter-back')
     expect(activePage()?.querySelector('.mobile-home-logo')).toBeInTheDocument()
-    expect(probeCount()).toBe(1)
+    await waitFor(() => expect(probeCount()).toBe(3))
     await act(async () => fireEvent.click(screen.getByRole('button', { name: '刷新电脑状态' })))
-    expect(probeCount()).toBe(2)
+    await waitFor(() => expect(probeCount()).toBe(4))
     fireEvent.click(selectPC())
     expect(screen.queryByRole('button', { name: '新增配对' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '返回首页' }))

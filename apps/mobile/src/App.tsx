@@ -5,7 +5,7 @@ import DemoPage from './demo/DemoPage'
 import { Capacitor } from '@capacitor/core'
 import { App as CapacitorApp } from '@capacitor/app'
 import DebugPanel from './components/DebugPanel'
-import { debugLog, recordAction } from './debug/log'
+import { debugLog, recordAction, recordPCProbe } from './debug/log'
 import { nativeSessionCache, decodeSessionCache, SessionCacheWriter, type SessionCachePort } from './native/sessionCache'
 import { nativeExperience, type ExperiencePort } from './native/experience'
 import NotificationSettings from './components/NotificationSettings'
@@ -20,7 +20,8 @@ import ProjectSessionList, { type SessionListItem } from './components/ProjectSe
 import { PCList, PCEditor, PCConnectionFeedback, type PCFeedback, type TestPC } from './components/PCManagement'
 import { readPCProfiles, writePCProfiles, replacePCIP, type PCProfiles } from './native/pcProfiles'
 import { testPCConnection } from './session/pcConnectionTest'
-import { type PCProbeResults, groupPCs } from './components/pcGroups'
+import { listRefreshMessage, listRefreshSummary, waitForListRefresh } from './session/listRefresh'
+import { type PCProbeResults, groupPCs, pcIP } from './components/pcGroups'
 import { LeftOutline, RightOutline } from 'antd-mobile-icons'
 import PageTransition from './components/PageTransition'
 import { PAGE_BACKGROUND } from './components/ui'
@@ -101,12 +102,6 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
   const buildFooter = buildInfo && <small className="mobile-build-footer">
     {pairingHome ? `版本 ${buildInfo.version} · 构建时间 ${buildInfo.time}` : fullBuildLabel}
   </small>
-  const initialPCRefresh = useRef(false)
-  const claimInitialPCRefresh = useCallback(() => {
-    if (initialPCRefresh.current) return false
-    initialPCRefresh.current = true
-    return true
-  }, [])
   const [pcProfiles, setPCProfiles] = useState<PCProfiles>({})
   const [profilesReady, setProfilesReady] = useState(false)
   const [editingPC, setEditingPC] = useState<string | null>(null)
@@ -245,8 +240,12 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
       if (record.pairToken && Date.parse(record.expiresAt) > now()) runtime.ensureConnected({ ...record, version: PAIRING_PAYLOAD_VERSION })
     }
   }, [pcProfiles, profilesReady, restoring, runtime, appStore, now])
-  const testPC: TestPC = async (_pc, ip, signal) => {
-    try { return [await testPCConnection(ip, socketFactory, signal)] }
+  const testPC: TestPC = async (pc, ip, signal) => {
+    try {
+      const result = await testPCConnection(ip, signal)
+      if (!signal.aborted) recordPCProbe(pc.key, replacePCIP('http://127.0.0.1:7330/healthz', ip), result)
+      return [result]
+    }
     catch { return [{ sessionId: '', ok: false, port: '', token: '', message: '请输入有效 IP 地址' }] }
   }
 
@@ -608,6 +607,41 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
     ? `detail:${currentSessionId}`
     : editingPC ? 'pc-edit' : restoring ? 'restoring' : settingsPage ?? (adding || sessions.length === 0 ? 'pairing' : 'list')
 
+  const previousPage = useRef(pageKey)
+  const [listRefreshing, setListRefreshing] = useState(false)
+  const listRefreshController = useRef<AbortController | null>(null)
+  useEffect(() => () => { listRefreshController.current?.abort(); listRefreshController.current = null }, [pageKey])
+  const listTargets = useRef({ sessions, selectedPC })
+  listTargets.current = { sessions, selectedPC }
+  const refreshList = useCallback(async (signal: AbortSignal) => {
+    const { sessions: currentSessions, selectedPC: currentPC } = listTargets.current
+    const pcs = groupPCs(currentSessions).filter(pc => currentPC == null || pc.key === currentPC)
+    const sessionIds = pcs.flatMap(pc => pc.sessions.map(session => session.sessionId))
+    runtime.refreshConnectionStates()
+    const [results] = await Promise.all([Promise.all(pcs.map(async pc => ({ pc, result: (await testPC(pc, pcIP(pc), signal))[0] ?? null }))), new Promise(resolve => window.setTimeout(resolve, 700)), waitForListRefresh(appStore, sessionIds, signal)])
+    if (signal.aborted) return
+    setPCProbeResults(current => {
+      const next = { ...current }
+      for (const { pc, result } of results) next[pc.key] = { ip: pcIP(pc), ok: result?.ok === true }
+      return next
+    })
+    showToast(sessionIds.length ? listRefreshMessage(listRefreshSummary(appStore, sessionIds)) : '没有可刷新的会话')
+  }, [appStore, runtime, showToast])
+  useEffect(() => {
+    const previous = previousPage.current
+    previousPage.current = pageKey
+    if (!isNativeMobile || pageKey !== 'list' || previous !== 'pairing') return
+    listScrollY.current = 0
+    const page = document.querySelector<HTMLElement>('[data-mobile-page-active="true"][data-mobile-page="list"] .session-list-scroll')
+    if (page) page.scrollTop = 0
+    setListRefreshing(true)
+    const controller = new AbortController()
+    listRefreshController.current?.abort()
+    listRefreshController.current = controller
+    void refreshList(controller.signal).finally(() => { if (!controller.signal.aborted) setListRefreshing(false) })
+    return () => { controller.abort(); setListRefreshing(false) }
+  }, [pageKey, refreshList, isNativeMobile])
+
   useLayoutEffect(() => {
     if (pageKey !== 'list') return
     const page = document.querySelector<HTMLElement>('[data-mobile-page-active="true"][data-mobile-page="list"] .session-list-scroll')
@@ -643,6 +677,7 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
     backToList()
   }
   const canReturnFromPairing = sessions.length > 0 && (!pairingHome || pairingFromList)
+  const closePCEditor = () => { setListDirection('back'); setPairingDirection('back'); setEditingPC(null) }
   const targetPCId = projectPairing.current?.pcId
   const pairingPCName = targetPCId ? groupPCs(sessions).find(pc => pc.sessions.some(session => session.pcId === targetPCId))?.label : undefined
   const homeButton = pairingHome ? <HomeButton onClick={goHome} /> : undefined
@@ -662,7 +697,7 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
       if (activityBack) { activityBack.click(); return }
       // Do not navigate behind a modal or treat an approval dismissal as cancellation.
       if (document.querySelector('.mobile-drawer--entered, .debug-overlay, .adm-popup, [role="dialog"]')) return
-      if (editingPC) { setEditingPC(null); return }
+      if (editingPC) { closePCEditor(); return }
       if (demoOpen) { setDemoOpen(false); return }
       if (pageKey.startsWith('detail:')) { backToList(); return }
       if (settingsPage === 'settings') { setPairingDirection('back'); setSettingsPage(null); return }
@@ -708,12 +743,12 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
     )
   } else if (editingPC && groupPCs(sessions).some(pc => pc.key === editingPC)) {
     const pc = groupPCs(sessions).find(pc => pc.key === editingPC)!
-    pageContent = <PCEditor homeButton={homeButton} compactFeedback={isNativeMobile} key={editingPC} pc={pc} onBack={() => setEditingPC(null)} onTest={testPC} onSave={async profile => {
+    pageContent = <PCEditor homeButton={homeButton} compactFeedback={isNativeMobile} key={editingPC} pc={pc} onBack={closePCEditor} onTest={testPC} onSave={async profile => {
       const next = { ...pcProfiles, [pc.key]: profile }
       await writePCProfiles(next)
       profilesRef.current = next
       setPCProfiles(next)
-      setEditingPC(null)
+      closePCEditor()
       appStore.getState().setPairingError(null)
     }}/>
   } else if (restoring) {
@@ -735,7 +770,7 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
         </div>
 
         {projectPairingCwd && !['ios', 'android'].includes(Capacitor.getPlatform()) && <p>请扫描目标电脑和目录下新会话的配对码：{projectPairingCwd}</p>}
-        <PairingForm revisedHome={isNativeMobile} onDismissPCFeedback={() => setPCFeedback(null)} compactPaths={pairingHome} pcFeedback={<PCConnectionFeedback feedback={pcFeedback} autoOpen={!isNativeMobile}/>} pcList={<PCList probeResults={pcProbeResults} onProbeResultsChange={setPCProbeResults} claimInitialRefresh={pairingHome ? claimInitialPCRefresh : undefined} allowInitialRefresh={!pairingFromList} pressOnly={isNativeMobile} selectedPC={selectedPC} revisedHome={isNativeMobile} pairingHome={pairingHome} refreshOnEntry={isNativeMobile} onFeedback={setPCFeedback} sessions={sessions} disabled={!profilesReady || pairingProgress !== null || pairingSaving} onTest={testPC} onEdit={key => { setPairingDirection('back'); setEditingPC(key) }} onSelect={pc => { setListDirection(pairingHome && !pairingFromList ? 'forward' : 'back'); setPairingFromList(false); cancelPairing(); selectedChanged.current = true; setSelectedPC(pc); projectPairing.current = null; setProjectPairingCwd(null); setPairingTarget(null); appStore.getState().setAdding(false); appStore.getState().setPairingError(null) }} onRemove={async pc => {
+        <PairingForm revisedHome={isNativeMobile} onDismissPCFeedback={() => setPCFeedback(null)} compactPaths={pairingHome} pcFeedback={<PCConnectionFeedback feedback={pcFeedback} autoOpen={!isNativeMobile}/>} pcList={<PCList probeResults={pcProbeResults} onProbeResultsChange={setPCProbeResults} pressOnly={isNativeMobile} selectedPC={selectedPC} revisedHome={isNativeMobile} pairingHome={pairingHome} refreshOnEntry={isNativeMobile} onFeedback={setPCFeedback} sessions={sessions} disabled={!profilesReady || pairingProgress !== null || pairingSaving} onTest={testPC} onEdit={key => { setPairingDirection('back'); setEditingPC(key) }} onSelect={pc => { setListDirection(pairingHome && !pairingFromList ? 'forward' : 'back'); setPairingFromList(false); cancelPairing(); selectedChanged.current = true; setSelectedPC(pc); projectPairing.current = null; setProjectPairingCwd(null); setPairingTarget(null); appStore.getState().setAdding(false); appStore.getState().setPairingError(null) }} onRemove={async pc => {
           for (const record of pc.sessions) { if (!await removePairing(record.sessionId)) return }
           setPCProbeResults(current => {
             const next = { ...current }
@@ -788,11 +823,13 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
         <NavBar className={pairingHome ? "mobile-home-nav" : undefined} back={pairingHome ? "" : null} backIcon={pairingHome ? <LeftOutline aria-label="返回" fontSize={24} /> : undefined} onBack={pairingHome ? goHome : undefined} right={homeButton ?? <button className="mobile-settings-button" onClick={() => { setSettingsDirection('forward'); setSettingsPage('settings') }}><SessionIcon name="settings" size={16} style={{ marginRight: 5 }} />设置</button>}>{appDisplayName}</NavBar>
       </div>
       <div className="session-list-scroll" onScroll={(event) => { listScrollY.current = event.currentTarget.scrollTop }}>
-      <PullToRefresh renderText={() => <span role="status" aria-label="刷新连接状态"><SpinLoading color="primary" /></span>} onRefresh={async () => { runtime.refreshConnectionStates() }}>
+      {listRefreshing && <div className="session-list-auto-refresh" role="status" aria-label="刷新连接状态"><SpinLoading color="primary" /></div>}
+      <PullToRefresh renderText={() => <span role="status" aria-label="刷新连接状态"><SpinLoading color="primary" /></span>} onRefresh={() => { listRefreshController.current?.abort(); setListRefreshing(false); const controller = new AbortController(); listRefreshController.current = controller; return refreshList(controller.signal) }}>
       {pairingError !== null && <div role="alert" style={{ padding: 12, color: '#b00' }}>{pairingError}</div>}
       <ProjectSessionList
         sessions={sessions}
         pcProbeResults={pcProbeResults}
+        onEditPC={isNativeMobile ? key => setEditingPC(key) : undefined}
         compactPCHeader={isNativeMobile}
         revisedLayout={pairingHome}
         hideHeadingArrow={isNativeMobile}
@@ -843,10 +880,10 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
 
   if (demoOpen) return <DemoPage onHome={pairingHome ? goHome : undefined} onExit={() => setDemoOpen(false)} />
 
-  return <>{toast && <div role="alert" style={{ position: 'fixed', zIndex: 3000, left: '50%', top: '45%', transform: 'translate(-50%, -50%)', maxWidth: '85%', padding: '10px 16px', borderRadius: 8, background: 'rgba(0,0,0,.8)', color: '#fff', textAlign: 'center', pointerEvents: 'none' }}>{toast.message}</div>}<DebugPanel pageKey={pageKey} /><PageTransition
+  return <>{toast && <div role="alert" style={{ position: 'fixed', zIndex: 3000, left: '50%', top: '45%', transform: 'translate(-50%, -50%)', maxWidth: '85%', padding: '10px 16px', borderRadius: 8, background: 'rgba(0,0,0,.8)', color: '#fff', textAlign: 'center', pointerEvents: 'none' }}>{toast.message}</div>}<DebugPanel pageKey={pageKey} sessions={sessions} /><PageTransition
     pageKey={pageKey}
     direction={pageKey === 'list' ? listDirection : pageKey === 'pairing' ? pairingDirection : pageKey === 'settings' ? settingsDirection : 'forward'}
-    onEdgeBack={editingPC ? () => setEditingPC(null) : pageKey.startsWith('detail:') ? backToList : pageKey === 'list' && pairingHome ? goHome : pageKey === 'pairing' && canReturnFromPairing ? returnFromPairing : pageKey === 'settings' ? () => { setPairingDirection('back'); setSettingsPage(null) } : undefined}
+    onEdgeBack={editingPC ? closePCEditor : pageKey.startsWith('detail:') ? backToList : pageKey === 'list' && pairingHome ? goHome : pageKey === 'pairing' && canReturnFromPairing ? returnFromPairing : pageKey === 'settings' ? () => { setPairingDirection('back'); setSettingsPage(null) } : undefined}
   >
     {pageContent}
   </PageTransition></>

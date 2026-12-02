@@ -69,7 +69,15 @@ export struct SessionListPage {
   onExitSettings: () => void = () => {}
   @Prop scrollOffset: number = 0
   onScrollOffset: (value: number) => void = () => {}
-  onRefresh: () => void = () => {}
+  onRefresh: () => Promise<void> = async () => {}
+  @Prop autoRefresh: boolean = false
+  private refreshStarted: boolean = false
+  private async refreshList(): Promise<void> {
+    if (this.refreshing) return
+    this.refreshing = true
+    try { await this.onRefresh() } finally { this.refreshing = false }
+  }
+  onEditPC: (key: string) => void = () => {}
   @State private refreshing: boolean = false
   @Prop @Watch('updateRows') pcProbes: PCProbeResult[] = []
   @Prop @Watch('updateRows') pendingPCs: string[] = []
@@ -143,6 +151,13 @@ export struct SessionListPage {
   })
 
   aboutToDisappear(): void { this.renameDialog.close(); if (nativeLifecycle.detailBack === this.backHandler) nativeLifecycle.detailBack = null }
+
+  @Builder
+  private pcActions(pc: PCGroup): void {
+    Button({ type: ButtonType.Normal }) { Image($r('app.media.pc_action_more')).width(18).height(18) }
+      .width(54).height('100%').padding(0).borderRadius(0).backgroundColor('#ff8a30').accessibilityText('编辑电脑')
+      .onClick(() => this.onEditPC(pc.key))
+  }
 
   @Builder
   private sessionActions(session: SessionRecord): void {
@@ -401,7 +416,8 @@ export struct SessionListPage {
                     }.width('100%').padding({ top: 4 })
                   }.width('100%')
                 }
-              }
+              }.swipeAction(row.kind === 'pc' && row.pc !== undefined ? { end: this.pcActions(row.pc) } : {})
+                .borderRadius(16).clip(true)
             } else {
               ListItem() { this.sessionRow(row.session) }
                 .swipeAction({ end: this.sessionActions(row.session) })
@@ -410,11 +426,11 @@ export struct SessionListPage {
           }, (row: ProjectListRow) => row.session === undefined ? (row.kind === 'pc' ? JSON.stringify([row.key, row.pcStatus, row.pc?.label, row.pc ? computerAddress(row.pc, this.profiles) : '']) : row.key) :
             JSON.stringify([row.key, row.session.status, row.session.runtimeStatus]))
         }.layoutWeight(1).width('100%').padding({ left: 16, right: 16 }).cachedCount(3).transition(pageSlide(true))
-          .onAppear(() => { this.listOffset = this.scrollOffset; this.scroller.scrollTo({ xOffset: 0, yOffset: this.scrollOffset }) })
+          .onAppear(() => { this.listOffset = this.autoRefresh ? 0 : this.scrollOffset; this.scroller.scrollTo({ xOffset: 0, yOffset: this.listOffset }); if (this.autoRefresh && !this.refreshStarted) { this.refreshStarted = true; void this.refreshList() } })
           .onScroll(() => this.onScrollOffset(this.scroller.currentOffset().yOffset))
         }.layoutWeight(1).width('100%').onRefreshing(() => {
-          this.onRefresh()
-          setTimeout(() => { this.refreshing = false }, 500)
+          this.refreshing = false
+          void this.refreshList()
         })
       }
     }.width('100%').height('100%').backgroundColor(PAGE_BACKGROUND)

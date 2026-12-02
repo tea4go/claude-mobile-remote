@@ -10,11 +10,7 @@ export function pcIP(pc: PCGroup): string {
 
 export function pcConnectionStatus(pc: PCGroup<SessionListItem>, probes: PCProbeResults): 'connected' | 'connecting' | 'disconnected' {
   const probe = probes[pc.key]
-  if (probe && probe.ip === pcIP(pc)) return probe.ok ? 'connected' : 'disconnected'
-  const validSessions = pc.sessions.filter(session => session.status !== 'needsPairing')
-  if (validSessions.some(session => session.runtimeState?.connection === 'connected')) return 'connected'
-  if (validSessions.some(session => ['connecting', 'authenticating', 'subscribing'].includes(session.runtimeState?.connection ?? ''))) return 'connecting'
-  return 'disconnected'
+  return probe && probe.ip === pcIP(pc) && probe.ok ? 'connected' : 'disconnected'
 }
 
 export interface PCGroup<T extends SessionRecord = SessionRecord> {

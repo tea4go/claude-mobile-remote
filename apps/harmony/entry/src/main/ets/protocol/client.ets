@@ -397,7 +397,7 @@ export class ProtocolClient {
     const safeDetail = (token.length > 0 ? detail.split(token).join('[配对凭证]') : detail)
       .replace(/[\r\n]/g, ' ').slice(0, 500)
     debugLog.connection(this.connectionId, this.pairing.wsUrl, this.stage,
-      Date.now() - this.connectionStartedAt, code, value, safeDetail)
+      Date.now() - this.connectionStartedAt, code, value, safeDetail, this.pairing.sessionId)
   }
 
   private clearTimers(): void {

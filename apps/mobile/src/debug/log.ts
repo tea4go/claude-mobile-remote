@@ -1,5 +1,5 @@
+import type { PCConnectionResult } from '../session/pcConnectionTest'
 import type { SessionDiagnostic } from '../protocol/types'
-import { safeNetworkTarget } from '../protocol/safeTarget'
 
 // Deliberately no API accepting arbitrary console arguments, errors or payloads.
 export const actionText = {
@@ -18,11 +18,25 @@ export const actionText = {
 } as const
 export interface ConnectionDetails {
   code: string; stage: string; connectionId?: number; attempt?: number; protocolVersion?: number
-  phaseElapsedMs?: number; timeoutMs?: number; readyState?: number; closeCode?: number; wasClean?: boolean
+  phaseElapsedMs?: number; timeoutMs?: number; readyState?: number; closeCode?: number; wasClean?: boolean; sessionId?: string
 }
-export interface DebugEntry extends Partial<ConnectionDetails> { id: number; time: number; category: 'action' | 'network' | 'error' | 'host'; level?: 'info' | 'warn' | 'error'; text: string; target?: string; elapsedMs?: number }
+export interface DebugEntry extends Partial<ConnectionDetails> { id: number; time: number; category: 'action' | 'network' | 'error' | 'host'; level?: 'debug' | 'info' | 'notice' | 'warn' | 'error'; text: string; target?: string; elapsedMs?: number }
 let snapshot: { enabled: boolean; entries: DebugEntry[] } = { enabled: false, entries: [] }
 let sequence = 0
+const objects = new Map<number, { kind: 'session' | 'pc'; key: string }>()
+let pcSequence = 0
+export function registerDebugObject(id: number, kind: 'session' | 'pc', key: string) {
+  objects.delete(id)
+  objects.set(id, { kind, key })
+  if (objects.size > 400) objects.delete(objects.keys().next().value!)
+}
+export function debugObject(id: number) { return objects.get(id) }
+export function recordPCProbe(key: string, target: string, result: PCConnectionResult) {
+  const ok = result.ok
+  const connectionId = --pcSequence
+  registerDebugObject(connectionId, 'pc', key)
+  append({ category: 'network', level: ok ? 'info' : 'warn', code: ok ? 'pc_probe_ok' : 'pc_probe_failed', stage: 'http', text: result.message, target, connectionId })
+}
 const listeners = new Set<() => void>()
 function publish() { listeners.forEach((listener) => listener()) }
 function append(entry: Omit<DebugEntry, 'id' | 'time'>) {
@@ -36,15 +50,16 @@ export const debugLog = {
   clear: () => { snapshot = { ...snapshot, entries: [] }; publish() },
   exportText: () => JSON.stringify({ version: 1, entries: snapshot.entries }, null, 2),
 }
-export function recordAction(code: keyof typeof actionText) {
+export function recordAction(code: keyof typeof actionText, context?: { target: string; connectionId: number; sessionId?: string }) {
   // Runtime allowlist protects against accidental future payload casts.
   if (!Object.hasOwn(actionText, code)) return
-  append({ category: code === 'javascript_error' || code === 'unhandled_rejection' ? 'error' : 'action', text: actionText[code] })
+  const isError = code === 'javascript_error' || code === 'unhandled_rejection'
+  append({ category: isError ? 'error' : 'action', level: isError ? 'error' : 'debug', text: actionText[code], ...(context ? { target: context.target, connectionId: context.connectionId, sessionId: context.sessionId } : {}) })
 }
 export function recordConnection(text: string, target: string, elapsedMs: number, details?: ConnectionDetails) {
   const code = details?.code ?? ''
   const level = /timeout|error|invalid/.test(code) ? 'error' : /closed|retry|cancelled|offline|unavailable/.test(code) ? 'warn' : 'info'
-  append({ category: 'network', level, text, target: safeNetworkTarget(target), elapsedMs, ...details })
+  append({ category: 'network', level, text, target, elapsedMs, ...details })
 }
 export function observeDebugErrors(): () => void {
   const onError = () => recordAction('javascript_error')
@@ -63,11 +78,11 @@ export function observeDebugErrors(): () => void {
 const hostText: Record<SessionDiagnostic['code'], string> = {
  api_retry: 'Claude API 请求失败，SDK 正在重试', query_failed: '宿主发送 Claude 查询失败', receive_failed: 'SDK 接收 Claude 消息失败', response_incomplete: '响应流提前结束，未收到最终结果', assistant_error: 'Claude assistant 返回错误', result_error: 'Claude 最终结果报告失败', turn_failed: '宿主报告当前任务失败', tool_failed: '工具执行返回失败',
 }
-export function recordHostDiagnostic(d: SessionDiagnostic, context?: { target: string; connectionId: number }) {
+export function recordHostDiagnostic(d: SessionDiagnostic, context?: { target: string; connectionId: number; sessionId?: string }) {
  if (!Object.hasOwn(hostText, d.code)) return
  const facts: string[] = []
  if (Number.isInteger(d.httpStatus) && d.httpStatus! >= 100 && d.httpStatus! <= 599) facts.push(`HTTP ${d.httpStatus}`)
  if (Number.isInteger(d.attempt) && d.attempt! >= 0 && d.attempt! <= 1000000) facts.push(`重试 ${d.attempt}${Number.isInteger(d.maxAttempts) && d.maxAttempts! > 0 && d.maxAttempts! <= 1000000 ? '/' + d.maxAttempts : ''}`)
  if (Number.isInteger(d.retryDelayMs) && d.retryDelayMs! >= 0 && d.retryDelayMs! <= 86400000) facts.push(`等待 ${d.retryDelayMs}ms`)
- append({ ...(context ? { target: safeNetworkTarget(context.target), connectionId: context.connectionId } : {}), category: 'host', level: d.code === 'api_retry' ? 'warn' : 'error', code: d.code, text: [hostText[d.code], ...facts].join(' · ') })
+ append({ ...(context ? { target: context.target, connectionId: context.connectionId, sessionId: context.sessionId } : {}), category: 'host', level: d.code === 'api_retry' ? 'warn' : 'error', code: d.code, text: [hostText[d.code], ...facts].join(' · ') })
 }

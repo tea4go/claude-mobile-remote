@@ -26,6 +26,7 @@ interface Props {
   selectedPC?: string | null
   managementBusy?: Record<string, boolean>
   managementFeedback?: Record<string, string | null>
+  onEditPC?(key: string): void
   onCreate?(sessionId: string): void
   onPairProject?(pcId: string, cwd: string): void
   onError?(message: string): void
@@ -41,7 +42,7 @@ function limitSessionName(name: string): string {
   return Array.from(name).slice(0, MAX_SESSION_NAME_LENGTH).join('')
 }
 
-function displayTitle(session: SessionListItem): string {
+export function displayTitle(session: SessionListItem): string {
   if (session.customName ?? session.name !== defaultSessionName(session.sessionId)) return session.name
   const state = session.runtimeState
   if (state?.sessionTitle) return state.sessionTitle
@@ -103,7 +104,7 @@ function activityTime(session: SessionListItem): string {
   return formatActivityTime(value)
 }
 
-export default function ProjectSessionList({ sessions, pcProbeResults = {}, compactPCHeader, revisedLayout, hideHeadingArrow, recentlyViewedId, selectedPC = null, managementBusy = {}, managementFeedback = {}, onCreate, onPairProject, onError, onAdd, onOpen, onRemove, onRename }: Props) {
+export default function ProjectSessionList({ sessions, pcProbeResults = {}, compactPCHeader, revisedLayout, hideHeadingArrow, recentlyViewedId, selectedPC = null, managementBusy = {}, managementFeedback = {}, onEditPC, onCreate, onPairProject, onError, onAdd, onOpen, onRemove, onRename }: Props) {
   // Keep the initial display order while the list is visible; add newly paired sessions at the end.
   const [initialOrder] = useState(() => revisedLayout
     ? groupPCs(sessions).flatMap(pc => projectGroups(pc.sessions).flatMap(group => group.ids))
@@ -171,8 +172,7 @@ export default function ProjectSessionList({ sessions, pcProbeResults = {}, comp
       const tokenLabel = token ? revisedLayout ? maskPairingToken(token) : '••••' + (token.length > 8 ? token.slice(-4) : '') : '需重新配对'
       const homePC = homePCs.get(pc.key) ?? pc
       const pcStatus = pcConnectionStatus(homePC, pcProbeResults)
-      return <section key={pc.key} className="project-session-list__pc">
-        <div className="project-session-list__pc-card" aria-label={`当前电脑 ${pc.label}`}>
+      const pcCard = () => <div className="project-session-list__pc-card" aria-label={`当前电脑 ${pc.label}`}>
           <span className="project-session-list__pc-icon"><SessionIcon name="pc" size={36} /></span>
           <span className="project-session-list__pc-text">
             <strong>{pc.label}</strong>
@@ -183,6 +183,9 @@ export default function ProjectSessionList({ sessions, pcProbeResults = {}, comp
             <span className={`project-session-list__pc-tag project-session-list__pc-tag--${pcStatus}`}>{pcStatus === 'connected' ? '已连接' : pcStatus === 'connecting' ? '连接中' : '暂未连接'}</span>
           </span>
         </div>
+
+      return <section key={pc.key} className="project-session-list__pc">
+        {onEditPC ? <SwipeAction className="pairing-pc-swipe project-session-list__pc-swipe" rightActions={[{ key: 'edit', text: <span role="img" aria-label="编辑电脑" className="pairing-pc-action-icon"><MoreOutline aria-hidden="true" /></span>, color: '#ff8a30', onClick: () => onEditPC(pc.key) }]}>{pcCard()}</SwipeAction> : pcCard()}
         {projects.map((group) => {
           const key = `${pc.key}:${group.cwd ?? ''}`
           const isCollapsed = collapsed[key] ?? collapseByDefault

@@ -23,7 +23,7 @@ export function recordNetworkDiagnostic(sessionId: string, url: string, stage: N
   const time = Date.now()
   records = [...records.slice(-99), { time, sessionId, target: safeNetworkTarget(url), stage, code, elapsedMs: Math.max(0, time - startedAt) }]
   const closeDescription = details.closeCode === undefined ? '' : `；${closeCodeText(details.closeCode)}`
-  recordConnection(networkDebugText[code] + closeDescription, url, Math.max(0, time - startedAt), { ...details, code, stage })
+  recordConnection(networkDebugText[code] + closeDescription, url, Math.max(0, time - startedAt), { ...details, code, stage, sessionId })
   listeners.forEach((listener) => listener())
 }
 export function pairingFailureText(stage: NetworkStage | undefined, code: NetworkCode | undefined, url: string): string {

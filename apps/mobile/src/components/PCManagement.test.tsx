@@ -29,7 +29,7 @@ test('长列表的测试摘要在固定操作上方，详情自动打开且可�
   const dialog = await screen.findByRole('dialog', { name: 'PC 0 · 连接测试' })
   expect(within(dialog).getByText('端口：8765')).toBeInTheDocument()
   expect(within(dialog).getByText('连接失败')).toBeInTheDocument()
-  expect(within(footer).getByRole('status')).toHaveTextContent('PC 0：连接失败')
+  expect(within(footer).getByRole('status')).toHaveTextContent('PC 0：PC 探测失败')
   expect(document.querySelector('.pairing-pc-list')).not.toContainElement(within(footer).getByRole('status'))
   fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
@@ -52,10 +52,10 @@ test('测试异常显示可重试的摘要，不回显异常内容', async () =>
   render(<PCList sessions={[session]} onSelect={vi.fn()} onEdit={vi.fn()} onRemove={vi.fn()} onTest={vi.fn(async () => { throw new Error('private-transport-detail') })}/> )
   fireEvent.click(screen.getByRole('button', { name: '测试连接 Mac' }))
   expect(await screen.findByText('测试未完成，请重试')).toBeInTheDocument()
-  expect(screen.getByRole('status')).toHaveTextContent('Mac：连接失败')
+  expect(screen.getByRole('status')).toHaveTextContent('Mac：PC 探测失败')
   expect(document.body.textContent).not.toContain('private-transport-detail')
 })
-test('PC 项点击切换、测试不切换，实时状态跟随会话', async () => {
+test('PC 项点击切换、测试不切换，状态只跟随 HTTP 探测', async () => {
   const select = vi.fn(), probe = vi.fn(async () => [{ sessionId: '', ok: true, port: '7330', token: '', message: 'PC 服务连接成功' }])
   const props = { sessions: [session], onSelect: select, onEdit: vi.fn(), onRemove: vi.fn(), onTest: probe }
   const view = render(<PCList {...props}/>)
@@ -69,7 +69,7 @@ test('PC 项点击切换、测试不切换，实时状态跟随会话', async ()
   expect(screen.getByText('可用')).toBeInTheDocument()
 })
 
-test('会话列表使用配对首页的 PC 探测结果，地址变更后回到实时连接状态', async () => {
+test('会话列表使用配对首页的 PC 探测结果，地址变更后不沿用旧结果', async () => {
   const probe = vi.fn(async () => [{ sessionId: '', ok: true, port: '7330', token: '', message: 'PC 服务连接成功' }])
   function Pages() {
     const [results, setResults] = useState<PCProbeResults>({})
@@ -129,7 +129,7 @@ test('最新的本地错误替换 PC 检测摘要', async () => {
   fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }))
   fireEvent.click(screen.getByRole('button', { name: '连接' }))
   expect(screen.getByText('请输入有效的 IP 地址或配对信息')).toBeInTheDocument()
-  expect(screen.queryByText('Mac：连接成功')).not.toBeInTheDocument()
+  expect(screen.queryByText('Mac：PC 探测成功')).not.toBeInTheDocument()
 })
 
 test('刷新期间显示 loading，完成后只更新电脑状态', async () => {
@@ -223,10 +223,10 @@ test('新版首页按钮先于列表，标题折叠且测试摘要可独立关�
   expect(screen.queryByRole('button', { name: '刷新电脑状态' })).not.toBeInTheDocument()
   fireEvent.click(title)
   fireEvent.click(screen.getByRole('button', { name: '测试连接 Mac' }))
-  expect(await screen.findByText('Mac：连接成功')).toBeInTheDocument()
+  expect(await screen.findByText('Mac：PC 探测成功')).toBeInTheDocument()
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '关闭提示' }))
-  expect(screen.queryByText('Mac：连接成功')).not.toBeInTheDocument()
+  expect(screen.queryByText('Mac：PC 探测成功')).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: '测试连接 Mac' })).toBeInTheDocument()
 })
 
@@ -244,4 +244,37 @@ test('新版首页删除最后一台电脑后不再渲染列表，并保留连�
   expect(view.container.querySelector('.quick-pair-ios__pc-scroll')).toBeEmptyDOMElement()
   expect(screen.getByRole('button', { name: '连接' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: '扫描二维码' })).toBeInTheDocument()
+})
+
+
+test('会话列表电脑提供编辑入口且不提供电脑删除入口', () => {
+  const edit = vi.fn()
+  const { container } = render(<ProjectSessionList sessions={[session]} onEditPC={edit} onOpen={vi.fn()} onRemove={vi.fn()} onRename={vi.fn()} />)
+  const card = container.querySelector('.project-session-list__pc')!
+  fireEvent.click(within(card as HTMLElement).getByLabelText('编辑电脑'))
+  expect(edit).toHaveBeenCalledWith('pc:pc')
+  expect(within(card as HTMLElement).queryByLabelText('删除')).not.toBeInTheDocument()
+})
+
+
+test('已有会话连接时检测结果只显示 PC 探测失败', async () => {
+  const connected = { ...session, runtimeState: { ...session.runtimeState, connection: 'connected' as const } }
+  render(<PCList sessions={[connected]} onSelect={vi.fn()} onEdit={vi.fn()} onRemove={vi.fn()} onTest={vi.fn(async () => [{ sessionId: '', ok: false, port: '7330', token: '', message: 'PC 探测连接失败：HTTP 404' }])} />)
+  fireEvent.click(screen.getByRole('button', { name: '测试连接 Mac' }))
+  expect(await screen.findByText('Mac：PC 探测失败')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '查看详情' }))
+  expect(await screen.findByText('PC 探测连接失败：HTTP 404')).toBeInTheDocument()
+})
+
+
+test('PC 状态不受会话连接影响，首页与会话列表共用探测结果', () => {
+  const connected = { ...session, runtimeState: { ...session.runtimeState, connection: 'connected' as const } }
+  const results: PCProbeResults = { 'pc:pc': { ip: '10.0.0.1', ok: false } }
+  const props = { sessions: [connected], probeResults: results, onSelect: vi.fn(), onEdit: vi.fn(), onRemove: vi.fn(), onTest: vi.fn() }
+  const view = render(<PCList {...props} />)
+  expect(screen.getByText('不可用')).toBeInTheDocument()
+  view.rerender(<ProjectSessionList sessions={[connected]} pcProbeResults={results} onOpen={vi.fn()} onRemove={vi.fn()} onRename={vi.fn()} />)
+  expect(within(screen.getByLabelText('当前电脑 Mac')).getByText('暂未连接')).toBeInTheDocument()
+  view.rerender(<ProjectSessionList sessions={[connected]} pcProbeResults={{ 'pc:pc': { ip: '10.0.0.1', ok: true } }} onOpen={vi.fn()} onRemove={vi.fn()} onRename={vi.fn()} />)
+  expect(within(screen.getByLabelText('当前电脑 Mac')).getByText('已连接')).toBeInTheDocument()
 })
