@@ -1,0 +1,343 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { expect, it, vi } from 'vitest'
+import { PCRemoteConnection, PCRemoteRequestError } from '../protocol/pcRemote'
+import { PCRemotePage } from './PCRemotePage'
+import { Preferences } from '@capacitor/preferences'
+import { pcGrants } from '../native/pcGrants'
+
+vi.mock('@capacitor/preferences', () => ({ Preferences: { get: vi.fn(), set: vi.fn() } }))
+
+it('pages history on scroll, reuses it after remount, and refreshes on request', async () => {
+  const request = vi.fn(async ({ type, before }: { type: string; before?: string }) => {
+    switch (type) {
+      case 'catalog': return { directories: [{ path: '/project', sessions: [{ sessionId: 'session', title: '旧会话', lastModified: 1, status: 'needCheck' }] }] }
+      case 'subscribe': throw new PCRemoteRequestError('session_read_only')
+      case 'history': return before
+        ? { messages: [{ id: 'earlier', role: 'user', text: '更早正文' }], before: '' }
+        : { messages: [{ id: 'message', role: 'assistant', text: '历史正文' }], before: 'message' }
+    }
+  })
+  const grant = { pcId: 'pc', wsUrl: 'ws://192.0.2.1:8766/pc', deviceId: 'device', token: 'fixture' }
+  const connect = vi.spyOn(PCRemoteConnection, 'connect').mockResolvedValue({
+    grant: { ...grant, pcName: 'Test Mac' },
+    connection: { request, close: vi.fn(), onDisconnect: vi.fn() } as unknown as PCRemoteConnection,
+  })
+  try {
+    const props = { invitation: grant, native: false, onGrant: vi.fn(), onBack: vi.fn() }
+    const view = render(<PCRemotePage {...props} />)
+    expect(await screen.findByLabelText('当前电脑 Test Mac')).toBeInTheDocument()
+    expect(screen.getByText('ccPocket')).toBeInTheDocument()
+    const item = screen.getByTestId('session-list-item')
+    expect(item.querySelectorAll('.project-session-list__row')).toHaveLength(1)
+    expect(item.querySelector('.project-session-list__dot')).toBeNull()
+    expect(screen.getByRole('img', { name: '等待处理' })).toBeInTheDocument()
+    expect(request).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'subscribe' }))
+    fireEvent.click(screen.getByText('旧会话'))
+    expect(await screen.findByText('历史正文')).toBeInTheDocument()
+    expect(screen.getByText('当前电脑服务未持有此会话，只能查看历史。')).toBeInTheDocument()
+    expect(request).toHaveBeenCalledWith({
+      type: 'history', directory: '/project', sessionId: 'session', before: undefined, limit: 8,
+    })
+    const scroll = screen.getByTestId('detail-scroll')
+    Object.defineProperties(scroll, { scrollHeight: { value: 800 }, clientHeight: { value: 200 } })
+    fireEvent.scroll(scroll, { target: { scrollTop: 10 } })
+    expect(await screen.findByText('更早正文')).toBeInTheDocument()
+    view.unmount()
+    render(<PCRemotePage {...props} />)
+    fireEvent.click(await screen.findByText('旧会话'))
+    expect(await screen.findByText('更早正文')).toBeInTheDocument()
+    expect(request.mock.calls.filter(([message]) => message.type === 'history')).toHaveLength(2)
+    fireEvent.click(screen.getByRole('button', { name: '刷新历史' }))
+    await waitFor(() => expect(screen.queryByText('更早正文')).toBeNull())
+    expect(request.mock.calls.filter(([message]) => message.type === 'history')).toHaveLength(3)
+  } finally {
+    connect.mockRestore()
+  }
+})
+
+it('opens the host-assigned session after creating it in a listed directory', async () => {
+  const request = vi.fn(async ({ type }: { type: string }, id?: string) => {
+    switch (type) {
+      case 'catalog': return { directories: [{ path: '/project', sessions: [] }] }
+      case 'create':
+        expect(id).toMatch(/^[0-9a-f]{32}$/)
+        return { directory: '/project', sessionId: 'host-session' }
+      case 'subscribe': return {
+        sessionId: 'host-session', seq: 0, sessionStatus: 'ready', sessionError: null,
+        turn: { requestId: '', status: 'idle', pendingAction: null, message: '', error: null },
+        queueDepth: 0, queuedRequests: null,
+      }
+    }
+  })
+  const grant = { pcId: 'pc', wsUrl: 'ws://192.0.2.1:8766/pc', deviceId: 'device', token: 'fixture' }
+  const connect = vi.spyOn(PCRemoteConnection, 'connect').mockResolvedValue({
+    grant,
+    connection: { request, close: vi.fn(), onDisconnect: vi.fn() } as unknown as PCRemoteConnection,
+  })
+  try {
+    render(<PCRemotePage invitation={grant} native={false} onGrant={vi.fn()} onBack={vi.fn()} />)
+    fireEvent.click(await screen.findByRole('button', { name: '新建会话' }))
+    fireEvent.click(await screen.findByRole('button', { name: '/project' }))
+    expect(await screen.findByTestId('attachment-toggle')).toBeEnabled()
+    expect(screen.getByTestId('voice-input')).toBeEnabled()
+    fireEvent.click(screen.getByTestId('permission-mode'))
+    fireEvent.click(await screen.findByText('计划'))
+    expect(request).toHaveBeenCalledWith({ type: 'set_permission_mode', directory: '/project', sessionId: 'host-session', permissionMode: 'plan' })
+    await waitFor(() => expect(screen.getByTestId('attachment-toggle')).toBeEnabled())
+    fireEvent.change(await screen.findByPlaceholderText('输入消息或添加附件'), { target: { value: '继续对话' } })
+    fireEvent.click(screen.getByRole('button', { name: '发送' }))
+    expect(request).toHaveBeenCalledWith({ type: 'send_text', directory: '/project', sessionId: 'host-session', text: '继续对话' })
+    await waitFor(() => expect(screen.getByTestId('attachment-toggle')).toBeEnabled())
+    fireEvent.change(screen.getByTestId('file-picker'), {
+      target: { files: [new File(['notes'], 'notes.txt', { type: 'text/plain' })] },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '发送' }))
+    await waitFor(() => expect(request).toHaveBeenCalledWith({
+      type: 'send_attachments', directory: '/project', sessionId: 'host-session', text: '',
+      attachments: [{ name: 'notes.txt', mediaType: 'text/plain', data: 'bm90ZXM=' }],
+    }))
+    expect(request).toHaveBeenCalledWith({ type: 'catalog', created: ['host-session'] })
+    expect(request).toHaveBeenCalledWith({ type: 'subscribe', directory: '/project', sessionId: 'host-session' })
+    fireEvent.click(screen.getByLabelText('返回'))
+    expect(request).toHaveBeenCalledWith({ type: 'unsubscribe', sessionId: 'host-session' })
+  } finally {
+    connect.mockRestore()
+  }
+})
+
+it('keeps cached summaries usable offline and never restores message bodies', async () => {
+  const saved = vi.mocked(Preferences.get).mockResolvedValue({ value: JSON.stringify({
+    catalog: { directories: [{ path: '/project', sessions: [
+      { sessionId: 'offline', title: '离线会话', lastModified: 1, text: '旧正文' },
+    ] }], unresolved: [] },
+    created: ['offline'],
+  }) })
+  const connect = vi.spyOn(PCRemoteConnection, 'connect').mockRejectedValue(new Error('offline'))
+  try {
+    render(<PCRemotePage native invitation={{ pcId: 'offline-pc', pcName: 'Offline Mac', wsUrl: 'ws://192.0.2.1:8766/pc', deviceId: 'device', token: 'fixture' }}
+      onGrant={vi.fn()} onBack={vi.fn()} />)
+    await screen.findByText('无法连接电脑或读取目录')
+    expect(screen.queryByRole('button', { name: '重新连接' })).toBeNull()
+    expect(screen.getByLabelText('当前电脑 Offline Mac')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('离线会话'))
+    expect(screen.getByText('连接电脑后可读取会话详情')).toBeInTheDocument()
+    expect(screen.queryByText('旧正文')).not.toBeInTheDocument()
+    expect(saved).toHaveBeenCalledWith({ key: 'cmr.pc-catalog.v1.offline-pc' })
+  } finally {
+    saved.mockReset()
+    connect.mockRestore()
+  }
+})
+
+it('routes an approval from the existing drawer to its PC session', async () => {
+  const request = vi.fn(async ({ type }: { type: string }) => {
+    switch (type) {
+      case 'catalog': return { directories: [{ path: '/project', sessions: [{ sessionId: 'session', title: '待审批会话', lastModified: 1 }] }] }
+      case 'subscribe': return {
+        sessionId: 'session', seq: 1, sessionStatus: 'ready', sessionError: null,
+        turn: {
+          requestId: 'turn', status: 'waiting', message: '', error: null,
+          progress: { phase: 'tool', startedAt: 1, updatedAt: 1, outputTokens: 42, tokensKnown: true },
+          pendingAction: { actionId: 'action', requestId: 'turn', kind: 'tool_approval', toolName: 'Edit', preview: '', allowSessionAvailable: false },
+        },
+        queueDepth: 0, queuedRequests: [],
+      }
+    }
+  })
+  const grant = { pcId: 'pc', wsUrl: 'ws://192.0.2.1:8766/pc', deviceId: 'device', token: 'fixture' }
+  const connect = vi.spyOn(PCRemoteConnection, 'connect').mockResolvedValue({
+    grant,
+    connection: { request, close: vi.fn(), onDisconnect: vi.fn() } as unknown as PCRemoteConnection,
+  })
+  try {
+    render(<PCRemotePage invitation={grant} native={false} onGrant={vi.fn()} onBack={vi.fn()} />)
+    fireEvent.click(await screen.findByText('待审批会话'))
+    expect(await screen.findByText(/42 tokens/)).toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('button', { name: '本次允许' }))
+    expect(request).toHaveBeenCalledWith({
+      type: 'resolve_action', sessionId: 'session', directory: '/project', actionId: 'action', decision: 'allow_once',
+    })
+    const cancel = screen.getByRole('button', { name: '取消当前 Turn' })
+    await waitFor(() => expect(cancel).toBeEnabled())
+    fireEvent.click(cancel)
+    expect(request).toHaveBeenCalledWith({
+      type: 'cancel_turn', sessionId: 'session', directory: '/project', turnRequestId: 'turn',
+    })
+    fireEvent.click(screen.getByLabelText('返回'))
+    expect(await screen.findByRole('img', { name: '等待处理' })).toBeInTheDocument()
+  } finally {
+    connect.mockRestore()
+  }
+})
+
+it('sends to the original history session and displays a rejected send', async () => {
+  const sessionId = 'existing-session'
+  const request = vi.fn(async ({ type }: { type: string }) => {
+    switch (type) {
+      case 'catalog': return { directories: [{ path: '/project', sessions: [{ sessionId, title: '继续历史对话', lastModified: 1 }] }] }
+      case 'subscribe': return {
+        sessionId, seq: 0, sessionStatus: 'ready', sessionError: null,
+        turn: { requestId: '', status: 'idle', pendingAction: null, message: '', error: null },
+        queueDepth: 0, queuedRequests: [],
+      }
+      case 'history': return { messages: [{ id: 'previous', role: 'assistant', text: '续聊前的回复' }], before: '' }
+      case 'send_text': throw new PCRemoteRequestError('input_rejected')
+    }
+  })
+  const grant = { pcId: 'pc', wsUrl: 'ws://192.0.2.1:8766/pc', deviceId: 'device', token: 'fixture' }
+  const connect = vi.spyOn(PCRemoteConnection, 'connect').mockResolvedValue({
+    grant,
+    connection: { request, close: vi.fn(), onDisconnect: vi.fn() } as unknown as PCRemoteConnection,
+  })
+  try {
+    render(<PCRemotePage invitation={grant} native={false} onGrant={vi.fn()} onBack={vi.fn()} />)
+    fireEvent.click(await screen.findByText('继续历史对话'))
+    expect(await screen.findByText('续聊前的回复')).toBeInTheDocument()
+    fireEvent.change(await screen.findByPlaceholderText('输入消息或添加附件'), { target: { value: '原会话续聊' } })
+    fireEvent.click(screen.getByRole('button', { name: '发送' }))
+    expect(request).toHaveBeenCalledWith({ type: 'send_text', directory: '/project', sessionId, text: '原会话续聊' })
+    expect(await screen.findByText('电脑未能发送消息，请确认会话可用后重试')).toBeInTheDocument()
+    expect(request.mock.calls.filter(([message]) => message.type === 'create')).toHaveLength(0)
+  } finally {
+    connect.mockRestore()
+  }
+})
+
+it('keeps old history alongside a live turn and collapses the persisted overlap on refresh', async () => {
+  const sessionId = 'live-history'
+  const earlier = { id: 'older', role: 'assistant', text: '较早回复' }
+  const request = vi.fn(async ({ type, before }: { type: string; before?: string }) => {
+    switch (type) {
+      case 'catalog': return { directories: [{ path: '/project', sessions: [{ sessionId, title: '实时与历史', lastModified: 1 }] }] }
+      case 'subscribe': return {
+        sessionId, seq: 1, sessionStatus: 'ready', sessionError: null, queueDepth: 0, queuedRequests: [],
+        turn: { requestId: 'turn', status: 'running', source: 'terminal', inputText: '新问题', message: '新回复', pendingAction: null, error: null },
+      }
+      case 'history':
+        if (before) return { messages: [{ id: 'oldest', role: 'user', text: '更早问题' }], before: '' }
+        return {
+          messages: request.mock.calls.filter(([message]) => message.type === 'history').length === 1
+            ? [earlier]
+            : [earlier, { id: 'new-input', role: 'user', text: '新问题' }, { id: 'new-reply', role: 'assistant', text: '新回复' }],
+          before: 'older',
+        }
+    }
+  })
+  const grant = { pcId: 'pc', wsUrl: 'ws://192.0.2.1:8766/pc', deviceId: 'device', token: 'fixture' }
+  const connect = vi.spyOn(PCRemoteConnection, 'connect').mockResolvedValue({
+    grant,
+    connection: { request, close: vi.fn(), onDisconnect: vi.fn() } as unknown as PCRemoteConnection,
+  })
+  try {
+    const props = { invitation: grant, native: false, onGrant: vi.fn(), onBack: vi.fn() }
+    const view = render(<PCRemotePage {...props} />)
+    fireEvent.click(await screen.findByText('实时与历史'))
+    await waitFor(() => expect(screen.getByRole('button', { name: '加载更早消息' })).toBeEnabled())
+    expect(screen.getByText('较早回复')).toBeInTheDocument()
+    expect(screen.getAllByText('新问题')).toHaveLength(1)
+    expect(screen.getAllByText('新回复')).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: '加载更早消息' }))
+    expect(await screen.findByText('更早问题')).toBeInTheDocument()
+    expect(screen.getAllByText('新回复')).toHaveLength(1)
+    view.unmount()
+    render(<PCRemotePage {...props} />)
+    fireEvent.click(await screen.findByText('实时与历史'))
+    await waitFor(() => expect(screen.getByTestId('attachment-toggle')).toBeEnabled())
+    expect(screen.getByText('更早问题')).toBeInTheDocument()
+    expect(screen.getAllByText('新回复')).toHaveLength(1)
+    expect(request.mock.calls.filter(([message]) => message.type === 'history')).toHaveLength(3)
+    expect(request.mock.calls.filter(([message]) => message.type === 'subscribe')).toHaveLength(2)
+  } finally {
+    connect.mockRestore()
+  }
+})
+
+it('reuses the existing device authorization when scanning the same PC at a new address', async () => {
+  const savedGrant = { pcId: 'same-pc', wsUrl: 'ws://192.0.2.1:8766/pc', deviceId: 'existing', token: 'fixture' }
+  const invitation = { pcId: savedGrant.pcId, wsUrl: 'ws://192.0.2.2:8766/pc', code: 'fixture-code' }
+  const grant = { ...savedGrant, wsUrl: invitation.wsUrl }
+  const connect = vi.spyOn(PCRemoteConnection, 'connect').mockResolvedValue({
+    grant,
+    connection: { request: vi.fn().mockResolvedValue({ directories: [] }), close: vi.fn(), onDisconnect: vi.fn() } as unknown as PCRemoteConnection,
+  })
+  try {
+    const onGrant = vi.fn()
+    render(<PCRemotePage invitation={invitation} savedGrant={savedGrant} native={false} onGrant={onGrant} onBack={vi.fn()} />)
+    await waitFor(() => expect(onGrant).toHaveBeenCalledWith(grant))
+    expect(connect).toHaveBeenCalledExactlyOnceWith(grant, expect.any(Function))
+  } finally {
+    connect.mockRestore()
+  }
+})
+
+it('automatically reauthenticates and reloads the directory after a socket disconnect', async () => {
+  const grant = { pcId: 'reconnect-pc', wsUrl: 'ws://192.0.2.1:8766/pc', deviceId: 'device', token: 'fixture' }
+  const request = vi.fn().mockResolvedValue({ directories: [{ path: '/project', sessions: [] }] })
+  const onDisconnect = vi.fn<(callback: () => void) => void>()
+  const connect = vi.spyOn(PCRemoteConnection, 'connect').mockResolvedValue({
+    grant,
+    connection: { request, close: vi.fn(), onDisconnect } as unknown as PCRemoteConnection,
+  })
+  try {
+    render(<PCRemotePage invitation={grant} native={false} onGrant={vi.fn()} onBack={vi.fn()} />)
+    await waitFor(() => expect(screen.getByRole('button', { name: '新建会话' })).toBeEnabled())
+    act(() => onDisconnect.mock.calls[0][0]())
+    expect(screen.getByRole('button', { name: '新建会话' })).toBeDisabled()
+    await waitFor(() => expect(screen.getByRole('button', { name: '新建会话' })).toBeEnabled(), { timeout: 3000 })
+    expect(connect).toHaveBeenCalledTimes(2)
+    expect(connect).toHaveBeenLastCalledWith(grant, expect.any(Function))
+    expect(request.mock.calls.filter(([message]) => message.type === 'catalog')).toHaveLength(2)
+    expect(screen.queryByRole('button', { name: '重新连接' })).toBeNull()
+  } finally {
+    connect.mockRestore()
+  }
+})
+
+it('reads the saved authorization when the home list has not loaded before a scan', async () => {
+  const saved = { pcId: 'cold-scan', wsUrl: 'ws://192.0.2.1:8766/pc', deviceId: 'existing', token: 'fixture' }
+  const invitation = { pcId: saved.pcId, wsUrl: 'ws://192.0.2.2:8766/pc', code: 'fixture-code' }
+  const grant = { ...saved, wsUrl: invitation.wsUrl }
+  const get = vi.spyOn(pcGrants, 'get').mockResolvedValue(saved)
+  const save = vi.spyOn(pcGrants, 'save').mockResolvedValue(undefined)
+  const connect = vi.spyOn(PCRemoteConnection, 'connect').mockResolvedValue({
+    grant,
+    connection: { request: vi.fn().mockResolvedValue({ directories: [] }), close: vi.fn(), onDisconnect: vi.fn() } as unknown as PCRemoteConnection,
+  })
+  try {
+    const onGrant = vi.fn()
+    render(<PCRemotePage invitation={invitation} native onGrant={onGrant} onBack={vi.fn()} />)
+    await waitFor(() => expect(onGrant).toHaveBeenCalledWith(grant))
+    expect(get).toHaveBeenCalledWith(saved.pcId)
+    expect(connect).toHaveBeenCalledExactlyOnceWith(grant, expect.any(Function))
+    expect(save).toHaveBeenCalledWith(grant)
+  } finally {
+    get.mockRestore()
+    save.mockRestore()
+    connect.mockRestore()
+  }
+})
+
+it('animates list and detail in both directions and returns from an edge swipe', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false }))
+  const grant = { pcId: 'gesture', wsUrl: 'ws://192.0.2.1:8766/pc', deviceId: 'device', token: 'fixture' }
+  const request = vi.fn(async ({ type }: { type: string }) => {
+    if (type === 'catalog') return { directories: [{ path: '/project', sessions: [{ sessionId: 'gesture-session', title: '动画会话', lastModified: 1 }] }] }
+    if (type === 'subscribe') throw new PCRemoteRequestError('session_read_only')
+    if (type === 'history') return { messages: [] }
+  })
+  const connect = vi.spyOn(PCRemoteConnection, 'connect').mockResolvedValue({
+    grant, connection: { request, close: vi.fn(), onDisconnect: vi.fn() } as unknown as PCRemoteConnection,
+  })
+  try {
+    const { container } = render(<PCRemotePage invitation={grant} native={false} onGrant={vi.fn()} onBack={vi.fn()} />)
+    fireEvent.click(await screen.findByText('动画会话'))
+    await waitFor(() => expect(container.querySelector('.mobile-page--enter-forward')).toHaveAttribute('data-mobile-page', 'pc-detail:gesture-session'))
+    const stack = container.querySelector('.mobile-page-stack')!
+    fireEvent.touchStart(stack, { touches: [{ clientX: 10, clientY: 100 }] })
+    fireEvent.touchEnd(stack, { changedTouches: [{ clientX: 130, clientY: 105 }] })
+    expect(container.querySelector('.mobile-page--enter-back')).toHaveAttribute('data-mobile-page', 'pc-list')
+  } finally {
+    connect.mockRestore()
+    vi.unstubAllGlobals()
+  }
+})

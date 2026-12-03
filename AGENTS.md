@@ -1,5 +1,7 @@
 # AGENTS.md — Claude Mobile Remote 常驻记忆
 
+新版 PC 级服务遵循 D144 及 docs/specs/2026-12-03-pc-wide-remote-service-design.md。下文单 Session 授权、列表及缓存约定适用于旧服务。
+
 本文件只记录长期稳定的项目背景与约束。任何 Codex、Claude 或其他 AI 会话都必须先读本文件，再按文档地图读取 `HANDOFF.md`、`DECISIONS.md`、`REQUIREMENTS.md` 和总体设计。
 
 ## 项目定位

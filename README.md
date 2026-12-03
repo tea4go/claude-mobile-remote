@@ -4,6 +4,12 @@
 
 通过独立 Standalone CLI 托管本地 Claude Session，让用户离开电脑后可在手机上继续查看和控制，并在同一工作目录新建独立会话。
 
+## PC 级服务（开发中）
+
+在仓库根目录运行 `go run ./cmd/claude-mobile-remote pc`。服务监听所有 IPv4 接口的 8766 端口，终端显示扫码图形、手机连接地址和一次性配对码。使用 VPN 时可用 `--advertise-host <本机 VPN IPv4>` 指定手机可达的地址。
+
+在终端输入 `pair` 换码、`devices` 查看设备、`revoke <设备ID>` 撤销授权或 `quit` 退出。已配对设备可通过新版协议读取目录和历史。移动 App 的新版配对入口及会话写操作仍在开发中。
+
 ## 环境准备
 
 前提：Go ≥ 1.25 与 Node ≥ 20。新 clone 或 pull 后，从仓库根目录按序执行：

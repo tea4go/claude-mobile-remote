@@ -6,7 +6,7 @@ import { PairingInputDialog } from './PairingFeedback'
 import { DeleteOutline, EditSOutline, MoreOutline } from 'antd-mobile-icons'
 import { defaultSessionName, type SessionRecord } from '../session/store'
 import { sessionListStatus, type MobileState } from '../session/reducer'
-import { projectGroups } from './projectGroups'
+import { projectDirectoryName, projectGroups } from './projectGroups'
 import { groupPCs, pcConnectionStatus, pcIP, type PCProbeResults } from './pcGroups'
 import { formatActivityTime } from './activityTime'
 import './ProjectSessionList.css'
@@ -18,6 +18,8 @@ export interface SessionListItem extends SessionRecord {
 
 interface Props {
   sessions: SessionListItem[]
+  catalogPC?: { key: string; address: string; name?: string; directories: string[] }
+  onCreateInDirectory?(cwd: string): void
   pcProbeResults?: PCProbeResults
   compactPCHeader?: boolean
   revisedLayout?: boolean
@@ -32,8 +34,8 @@ interface Props {
   onError?(message: string): void
   onAdd?(): void
   onOpen(sessionId: string): void
-  onRemove(sessionId: string): void
-  onRename(sessionId: string, name: string): void
+  onRemove?(sessionId: string): void
+  onRename?(sessionId: string, name: string): void
 }
 
 const MAX_SESSION_NAME_LENGTH = 40
@@ -104,7 +106,7 @@ function activityTime(session: SessionListItem): string {
   return formatActivityTime(value)
 }
 
-export default function ProjectSessionList({ sessions, pcProbeResults = {}, compactPCHeader, revisedLayout, hideHeadingArrow, recentlyViewedId, selectedPC = null, managementBusy = {}, managementFeedback = {}, onEditPC, onCreate, onPairProject, onError, onAdd, onOpen, onRemove, onRename }: Props) {
+export default function ProjectSessionList({ sessions, catalogPC, onCreateInDirectory, pcProbeResults = {}, compactPCHeader, revisedLayout, hideHeadingArrow, recentlyViewedId, selectedPC = null, managementBusy = {}, managementFeedback = {}, onEditPC, onCreate, onPairProject, onError, onAdd, onOpen, onRemove, onRename }: Props) {
   // Keep the initial display order while the list is visible; add newly paired sessions at the end.
   const [initialOrder] = useState(() => revisedLayout
     ? groupPCs(sessions).flatMap(pc => projectGroups(pc.sessions).flatMap(group => group.ids))
@@ -112,6 +114,7 @@ export default function ProjectSessionList({ sessions, pcProbeResults = {}, comp
   const order = [...initialOrder, ...sessions.map((session) => session.sessionId).filter((id) => !initialOrder.includes(id))]
   const ordered = [...sessions].sort((a, b) => order.indexOf(a.sessionId) - order.indexOf(b.sessionId))
   const pcs = groupPCs(ordered)
+  if (catalogPC && pcs.length === 0) pcs.push({ key: catalogPC.key, label: catalogPC.name || catalogPC.address, legacy: false, sessions: [] })
   const homePCs = new Map(groupPCs(sessions).map(pc => [pc.key, pc]))
   const visible = selectedPC === null ? pcs : pcs.filter((pc) => pc.key === selectedPC)
   const count = visible.reduce((sum, pc) => sum + pc.sessions.length, 0)
@@ -131,7 +134,12 @@ export default function ProjectSessionList({ sessions, pcProbeResults = {}, comp
     input?.select()
   }, [compactPCHeader, renamingId])
 
-  const projectKeys = visible.flatMap(pc => projectGroups(pc.sessions).map(group => `${pc.key}:${group.cwd ?? ''}`))
+  function listProjects(sessions: SessionListItem[]) {
+    const projects = projectGroups(sessions)
+    return catalogPC ? catalogPC.directories.map(cwd =>
+      projects.find(project => project.cwd === cwd) ?? { cwd, title: projectDirectoryName(cwd), ids: [] }) : projects
+  }
+  const projectKeys = visible.flatMap(pc => listProjects(pc.sessions).map(group => `${pc.key}:${group.cwd ?? ''}`))
   const hasExpandedDirectory = projectKeys.some(key => !(collapsed[key] ?? collapseByDefault))
 
   return <div className={`project-session-list${revisedLayout ? " project-session-list--revised" : ""}`}>
@@ -143,7 +151,7 @@ export default function ProjectSessionList({ sessions, pcProbeResults = {}, comp
       preserveInputFocus
       onCancel={() => setRenamingId(null)}
       onSubmit={() => {
-        if (trimmedName !== '') onRename(renamingId, trimmedName)
+        if (trimmedName !== '') onRename?.(renamingId, trimmedName)
         setRenamingId(null)
       }}
     >
@@ -155,7 +163,7 @@ export default function ProjectSessionList({ sessions, pcProbeResults = {}, comp
       destroyOnClose
       actions={[[{ key: 'cancel', text: '取消' }, { key: 'remove', text: '删除', danger: true }]]}
       onAction={action => {
-        if (action.key === 'remove' && removingId !== null) onRemove(removingId)
+        if (action.key === 'remove' && removingId !== null) onRemove?.(removingId)
         setRemovingId(null)
       }}
     />}
@@ -163,23 +171,23 @@ export default function ProjectSessionList({ sessions, pcProbeResults = {}, comp
       setCollapseByDefault(hasExpandedDirectory)
       setCollapsed({})
     }}>会话列表{!hideHeadingArrow && <span aria-hidden="true"> {hasExpandedDirectory ? '▾' : '▸'}</span>}</button> : '会话列表'}</h2><span className="project-session-list__count">{count} 个会话</span></div>
-    {sessions.length === 0 && <p>还没有已配对的会话，请扫描或粘贴配对信息。</p>}
+    {sessions.length === 0 && !catalogPC && <p>还没有已配对的会话，请扫描或粘贴配对信息。</p>}
     {visible.map((pc) => {
       const byId = new Map(pc.sessions.map((session) => [session.sessionId, session]))
       // Preserve the order established above instead of re-sorting on each streamed event.
-      const projects = projectGroups(pc.sessions.map((session) => ({ ...session, runtimeState: session.runtimeState ? { ...session.runtimeState, lastActivityAt: null, createdAt: null } : undefined })))
+      const projects = listProjects(pc.sessions.map((session) => ({ ...session, runtimeState: session.runtimeState ? { ...session.runtimeState, lastActivityAt: null, createdAt: null } : undefined })))
       const token = pc.sessions[0]?.pairToken
       const tokenLabel = token ? revisedLayout ? maskPairingToken(token) : '••••' + (token.length > 8 ? token.slice(-4) : '') : '需重新配对'
       const homePC = homePCs.get(pc.key) ?? pc
-      const pcStatus = pcConnectionStatus(homePC, pcProbeResults)
+      const pcStatus = catalogPC ? (pcProbeResults[pc.key]?.ok ? 'connected' : 'disconnected') : pcConnectionStatus(homePC, pcProbeResults)
       const pcCard = () => <div className="project-session-list__pc-card" aria-label={`当前电脑 ${pc.label}`}>
           <span className="project-session-list__pc-icon"><SessionIcon name="pc" size={36} /></span>
           <span className="project-session-list__pc-text">
             <strong>{pc.label}</strong>
-            <small>Token：{tokenLabel}</small>
+            {!catalogPC && <small>Token：{tokenLabel}</small>}
           </span>
           <span className="project-session-list__pc-status">
-            <small>{pcIP(homePC)}</small>
+            <small>{catalogPC?.address ?? pcIP(homePC)}</small>
             <span className={`project-session-list__pc-tag project-session-list__pc-tag--${pcStatus}`}>{pcStatus === 'connected' ? '已连接' : pcStatus === 'connecting' ? '连接中' : '暂未连接'}</span>
           </span>
         </div>
@@ -196,7 +204,8 @@ export default function ProjectSessionList({ sessions, pcProbeResults = {}, comp
           const hasConnection = members.some((session) => session.status !== 'needsPairing' && session.runtimeState?.connection === 'connected')
           return <section className="project-session-list__project" key={key}>
             <div className="project-session-list__project-heading"><button className="project-session-list__project-toggle" aria-expanded={!isCollapsed} onClick={() => setCollapsed((current) => ({ ...current, [key]: !isCollapsed }))}><strong><SessionIcon name={revisedLayout ? (isCollapsed ? "collapse" : "expand") : (isCollapsed ? "folderClosed" : "folder")} size={16} style={{ color: "#8e9cb0", marginRight: 6 }} />{group.title}</strong>{revisedLayout && group.cwd ? <MiddleEllipsisPath path={group.cwd} /> : <span title={group.cwd ?? undefined}>{group.cwd ?? '工作目录未知'}</span>}</button>
-              {(!compactPCHeader || revisedLayout) && <button type="button" className={revisedLayout ? "project-session-list__project-add mobile-icon-button" : "project-session-list__project-add"} aria-label={`在 ${group.title} 新建会话`} onClick={() => {
+              {(!compactPCHeader || revisedLayout) && <button type="button" className={revisedLayout ? "project-session-list__project-add mobile-icon-button" : "project-session-list__project-add"} aria-label={`在 ${group.title} 新建会话`} disabled={catalogPC ? !onCreateInDirectory : undefined} onClick={() => {
+                if (catalogPC && group.cwd !== null) { onCreateInDirectory?.(group.cwd); return }
                 if (group.cwd === null) { onError?.('工作目录未知，无法验证'); return }
                 if (busy) { onError?.('正在新建会话，请稍候'); return }
                 if (!hasConnection) {
@@ -220,12 +229,18 @@ export default function ProjectSessionList({ sessions, pcProbeResults = {}, comp
               const turnLabel = turnIcon && (connection?.tone === 'connected' ? turnLabels[turnIcon] : `上次同步：${turnLabels[turnIcon]}`)
               const isRecent = recentlyViewedId === id
               const item = <List.Item key={id} className={`project-session-list__item${isRecent ? ' project-session-list__item--recent' : ''}`} onClick={() => onOpen(id)} arrowIcon={false} aria-label={`进入 ${displayTitle(session)}`}
-                extra={!compactPCHeader && <span onClick={(event) => event.stopPropagation()}><Popover.Menu trigger="click" placement="bottom-end" visible={menuId === id} onVisibleChange={(visible) => setMenuId(visible ? id : null)} actions={[
+                extra={!compactPCHeader && !catalogPC && <span onClick={(event) => event.stopPropagation()}><Popover.Menu trigger="click" placement="bottom-end" visible={menuId === id} onVisibleChange={(visible) => setMenuId(visible ? id : null)} actions={[
                   { key: 'rename', text: '重命名', onClick: () => { setName(session.customName ? session.name : displayTitle(session)); setRenamingId(id); setMenuId(null) } },
-                  { key: 'remove', text: '删除', onClick: () => { onRemove(id); setMenuId(null) } },
+                  { key: 'remove', text: '删除', onClick: () => { onRemove?.(id); setMenuId(null) } },
                 ]}><Button size="mini" fill="none" className="project-session-list__more" aria-label={`更多操作 ${displayTitle(session)}`}><MoreOutline aria-hidden="true" /></Button></Popover.Menu></span>}>
                 <div data-testid="session-list-item" data-session-id={id} className="project-session-list__main">
-                  {!compactPCHeader && renamingId === id ? <div className="project-session-list__rename" onClick={(event) => event.stopPropagation()}><Input data-testid="rename-input" value={name} onChange={setName} placeholder="输入本地名称" /><Button size="mini" onClick={() => { onRename(id, name); setRenamingId(null) }}>保存</Button><Button size="mini" onClick={() => setRenamingId(null)}>取消</Button></div> : connection ? <>
+                  {!compactPCHeader && renamingId === id ? <div className="project-session-list__rename" onClick={(event) => event.stopPropagation()}><Input data-testid="rename-input" value={name} onChange={setName} placeholder="输入本地名称" /><Button size="mini" onClick={() => { onRename?.(id, name); setRenamingId(null) }}>保存</Button><Button size="mini" onClick={() => setRenamingId(null)}>取消</Button></div> : catalogPC ? <div className="project-session-list__row">
+                    <div className="project-session-list__heading">
+                      {turnIcon && <span role="img" aria-label={turnLabel ?? undefined} title={turnLabel ?? undefined} className={turnIcon === 'processing' && connection?.tone === 'connected' ? 'project-session-list__processing' : undefined}><SessionIcon name={turnIcon} size={12} /></span>}
+                      <strong className="project-session-list__session-title">{displayTitle(session)}</strong>
+                    </div>
+                    <span className="project-session-list__time">{time}</span>
+                  </div> : connection ? <>
                     <div className="project-session-list__row">
                       <div className="project-session-list__heading">
                         <span className={`project-session-list__dot project-session-list__dot--${connection.tone}`} role="img" aria-label={connection.label} />
@@ -246,7 +261,7 @@ export default function ProjectSessionList({ sessions, pcProbeResults = {}, comp
                   </>}
                 </div>
               </List.Item>
-              if (!compactPCHeader) return item
+              if (!compactPCHeader || catalogPC) return item
               return <SwipeAction key={id} className="pairing-pc-swipe project-session-list__swipe" rightActions={[
                 { key: 'rename', text: <span role="img" aria-label="重命名" className="pairing-pc-action-icon"><EditSOutline aria-hidden="true" /></span>, color: '#ff8a30', onClick: () => {
                   setName(limitSessionName(displayTitle(session)))

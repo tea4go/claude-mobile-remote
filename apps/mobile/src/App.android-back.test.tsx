@@ -14,6 +14,7 @@ test('Android back follows app navigation and never navigates behind a dialog', 
   const view = render(<App cache={null} experience={null} />)
   await waitFor(() => expect(back.handler).not.toBeNull())
   expect(screen.queryByText('• 体验演示（无需连接电脑）')).not.toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "用验证码配对电脑" })).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: /设置/ }))
   fireEvent.click(await screen.findByText('体验演示（无需连接电脑）'))
   await screen.findByText('离线演示 · 模拟数据，不连接电脑或 Claude')

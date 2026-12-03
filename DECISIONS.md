@@ -1009,3 +1009,43 @@ D139 修订：配对首页和设置可在未授权时浏览。用户发起扫码
 
 
 2026-12-02 修订：用户确认日志继续展示地址路径和 session ID，但 URL 中账号、密码及令牌不得记录。日志保存前移除 URL 用户信息、查询参数和片段，替代 D143 中允许记录 URL 凭证的内容；其他诊断信息保持。iOS/Android 共用实现，Harmony 已同步；三端设备验收待完成。
+
+## D144 · PC 级远程服务与通用宿主接入（2026-12-03）
+
+新版在 remote-cli 独立目录建设可供外部 Go 模块导入的服务，按 PC 配对，使用 LAN/VPN。公共包通过 Claude SDK 查询项目历史，承担索引、配对、同步、分页与性能优化。Standalone 和 WhaleTerm 通过相同接口接入，桌面端负责启停和自身 Claude Client 的运行、队列与事件。旧单 Session 服务保留并冻结维护，旧授权继续限定到原会话。
+
+新版允许设备读取该 PC 的项目目录、每目录最近五条与本机移动端新建的有效会话摘要。详情在线读取，正文仅存内存。该范围替代旧路线在新版中的单会话授权、列表限制及离线正文约定。每个活跃会话继续由唯一宿主管理。iOS、Android 共用 TypeScript，HarmonyOS 使用 ArkTS，均可用平台安全存储保存设备授权，以平台无关的目录及会话标识、摘要和分页消息实现同一契约。具体协议在编码前核对。列表与详情响应、持续输出时的可操作性以及多宿主接入均纳入首期验收。
+
+D144 实施顺序修订：用户确认功能实现优先，集中测试和性能优化安排在功能闭环后，性能初测不作为功能开发前置门禁。
+
+D144 移动端实施顺序修订：用户确认先完成并验收 iOS，验收后再开放 Android 共享实现并同步 HarmonyOS。
+
+D144 新建契约核对。iOS、Android 共用 TypeScript，HarmonyOS 使用 ArkTS。三端均可发送 JSON 字符串字段 `requestId`、`directory`、`createRequestId`，解析 `directory`、`sessionId` 回执，以及区分进行中、失败或未知。断线后通过 `create_status` 查询原请求。缺少结果时仍保持未知状态。
+
+D144 文本契约核对。iOS、Android 与 HarmonyOS 均可用 JSON 发送 `subscribe`、`send_text`，按 `sessionId` 绑定快照，按既有事件 `seq` 处理实时更新。每条连接订阅一个当前会话，重连重新订阅。
+
+D144 移动端缓存调整：用户要求首次进入新版清除本机历史缓存和配对，提示用户重新配对并同步 PC 会话。iOS 先实施及验收，Android 和 HarmonyOS 随后同步。此项为客户端本地处理，不改变协议；三端均可用本地持久标记实现一次性清理。
+
+D145：PC 级连接按 sessionId 多路复用，替代 D144 文本契约中每条连接仅订阅一个会话的限制。实时执行由当前宿主持有，手机可按已知目录创建会话。三端均可通过 JSON 请求、按 sessionId 索引的订阅集合与会话内 seq 实现，无平台专属依赖。iOS 先行验收。
+
+D145 首阶段范围确认：WhaleTerm 桌面会话优先完成正常续聊和按目录新建，/clear 场景移出首阶段。
+
+D145 首阶段交互范围修订：恢复手机审批、AskUserQuestion、权限切换、附件、相机、图库和录音。操作继续在同一 PC 连接按 sessionId 路由。TypeScript 和 ArkTS 均可消费同一 JSON 快照和事件，携带会话及待处理事项标识提交决定；媒体采集使用各端原生能力，附件提交共用契约。iOS 先验收。skills、agents 和 /clear 后置。
+
+D145 审批与问答契约核对。iOS、Android 和 HarmonyOS 均可在同一 PC WebSocket 发送 JSON `resolve_action`，携带 `directory`、`sessionId`、`actionId` 以及 `decision` 或 `answers`。回执按 `requestId` 匹配，状态由原会话事件更新。字段复用旧版审批模型，公共服务负责验证，宿主负责原子应用。
+
+D145 输入区契约核对。iOS、Android 和 HarmonyOS 可在同一 PC WebSocket 使用 JSON `set_permission_mode` 与 `send_attachments`，携带 `directory`、`sessionId`，复用原有 `permissionMode` 枚举和 Base64 附件数组。按 `requestId` 确认受理，权限状态由原会话事件同步。原生媒体采集和语音转文字独立于传输。
+
+D145 取消契约核对。三端均可通过 PC WebSocket 的 JSON `cancel_turn` 提交 `directory`、`sessionId`、`turnRequestId`。`requestId` 用于请求应答，`turnRequestId` 由活跃轮次提供。沿用原宿主的取消、快照和事件。
+
+D145 PC 卡片机器名契约核对。已认证的 PC WebSocket 配对与重连回执可携带可选 JSON 字符串 `pcName`。remote-cli 读取系统主机名；三端可使用 TypeScript 或 ArkTS 读取并随 PC 记录保存，字段缺失时使用已知名称或地址。先验收 iOS。
+
+D145 WhaleTerm 历史续聊修订。已配对手机在线连接 WhaleTerm Remote Service 后，可续聊 SDK 目录中的历史会话。Manager 优先复用现有 Client 和队列，否则按原目录和 ID 恢复。无需跨终端检测或保证互斥，恢复失败通过现有回执或轮次失败事件显示。该约定替代 WhaleTerm 对外部执行权确认的前置要求。iOS、Android 和 HarmonyOS 沿用现有 JSON 订阅、发送及错误事件，先验收 iOS。
+
+### D146 · PC 会话列表状态来源
+
+已确认。SDK 统一从会话记录判定历史状态，WhaleTerm 宿主内存提供待处理及运行状态，公共 PC 服务优先采用宿主状态。目录摘要增加可选 JSON 字符串 `status`，取值为 `complete`、`interrupted`、`needCheck`、`processing`。iOS 和 Android 的 TypeScript 及 HarmonyOS 的 ArkTS 均可解析此字符串并在缺失或未知时省略状态，协议不依赖平台 API。先验收 iOS，再同步 Android 和 HarmonyOS。
+
+### D147 · 手机上的 WhaleTerm 会话删除范围
+
+用户确认手机可像 WhaleTerm 桌面端一样，终止目标运行中的会话并在 PC 上实际删除。会话改标题和删除作为「测试问题2」第 2.5 项降优先级。具体宿主接入和三端共用协议在实施前另行核对。

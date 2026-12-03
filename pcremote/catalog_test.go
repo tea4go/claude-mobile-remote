@@ -1,0 +1,75 @@
+package pcremote
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestCatalogHistory(t *testing.T) {
+	cfg := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", cfg)
+	cwd, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(cfg, "projects", strings.NewReplacer("/", "-", "_", "-", ".", "-").Replace(cwd))
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{}
+	for i := 0; i < 7; i++ {
+		id := fmt.Sprintf("00000000-0000-0000-0000-%012d", i+1)
+		ids = append(ids, id)
+		file := filepath.Join(dir, id+".jsonl")
+		data := fmt.Sprintf("{\"type\":\"user\",\"uuid\":\"a\",\"cwd\":%q,\"message\":{\"role\":\"user\",\"content\":\"one\"}}\n", cwd) +
+			"{\"type\":\"assistant\",\"parentUuid\":\"a\",\"uuid\":\"b\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"two\"}]}}\n"
+		if err := os.WriteFile(file, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		at := time.Unix(int64(i+1), 0)
+		if err := os.Chtimes(file, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c, err := ReadCatalog([]string{ids[0], "missing"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Directories) != 1 || len(c.Directories[0].Sessions) != 6 || c.Directories[0].Sessions[5].SessionID != ids[0] || len(c.Unresolved) != 1 || c.Unresolved[0] != "missing" {
+		t.Fatalf("%+v", c)
+	}
+	p, err := c.History(cwd, ids[0], "", 1)
+	if err != nil || len(p.Messages) != 1 || p.Messages[0].Text != "two" || p.Before != "b" {
+		t.Fatalf("%+v %v", p, err)
+	}
+	p, err = c.History(cwd, ids[0], p.Before, 1)
+	if err != nil || len(p.Messages) != 1 || p.Messages[0].Text != "one" || p.Before != "" {
+		t.Fatalf("%+v %v", p, err)
+	}
+	if _, err = c.History(cwd, ids[1], "", 1); err == nil {
+		t.Fatal("unexpected hidden session")
+	}
+}
+
+type catalogStatusHost struct{}
+
+func (catalogStatusHost) CreateSession(context.Context, string) (string, error) { return "", nil }
+func (catalogStatusHost) CatalogLiveStatuses() map[string]map[string]string {
+	return map[string]map[string]string{"/active": {"same": "needCheck"}}
+}
+
+func TestCatalogStatusUsesScopedRuntimeEvidence(t *testing.T) {
+	catalog := Catalog{Directories: []Directory{
+		{Path: "/active", Sessions: []Summary{{SessionID: "same", Status: "interrupted"}}},
+		{Path: "/other", Sessions: []Summary{{SessionID: "same", Status: "complete"}}},
+	}}
+	(&Service{creator: catalogStatusHost{}}).applyCatalogLiveStatuses(&catalog)
+	if first, second := catalog.Directories[0].Sessions[0].Status, catalog.Directories[1].Sessions[0].Status; first != "needCheck" || second != "complete" {
+		t.Fatalf("statuses = %q, %q", first, second)
+	}
+}

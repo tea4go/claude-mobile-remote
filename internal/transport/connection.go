@@ -360,19 +360,11 @@ func (c *connection) handleCommand(envelope Envelope) bool {
 func (c *connection) dispatchCommand(payload CommandPayload) (string, []string, error) {
 	switch payload.Kind {
 	case CommandSendAttachments:
-		prompt, paths, cleanup, err := stageAttachments(filepath.Join(os.TempDir(), "cmr-attachments"), payload.Text, payload.Attachments)
+		input, refs, cleanup, err := PrepareAttachmentInput(c.sessionID, payload.Text, payload.Attachments, c.version >= 10)
 		if err != nil {
 			return "", nil, err
 		}
-		var refs []string
-		if c.version >= 10 {
-			refs, err = registerStagedImages(c.sessionID, paths, payload.Attachments)
-			if err != nil {
-				cleanup()
-				return "", nil, err
-			}
-		}
-		requestID, err := c.subscriptionChannel.SubmitInput(c.context, protocol.Input{SessionID: c.sessionID, Source: protocol.InputMobile, Text: prompt, Display: &protocol.InputDisplay{Text: payload.Text, Attachments: payload.Attachments, StagedPaths: paths}})
+		requestID, err := c.subscriptionChannel.SubmitInput(c.context, input)
 		if err != nil {
 			cleanup()
 		}

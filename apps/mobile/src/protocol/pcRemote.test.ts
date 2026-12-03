@@ -1,0 +1,80 @@
+import { describe, expect, it, vi } from 'vitest'
+import { parsePCInvitation, PCRemoteConnection } from './pcRemote'
+
+class FakeSocket extends EventTarget {
+  readyState = 0
+  send = vi.fn()
+  open() {
+    this.readyState = 1
+    this.dispatchEvent(new Event('open'))
+  }
+  reply(payload: object) {
+    this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ version: 1, ...payload }) }))
+  }
+  close() {
+    this.readyState = 3
+    this.dispatchEvent(new Event('close'))
+  }
+}
+
+const address = { pcId: 'pc', wsUrl: 'ws://192.0.2.1:8766/pc' }
+const invitation = { ...address, code: '123456' }
+const grant = { ...address, deviceId: 'device', token: 'fixture' }
+
+describe('PC remote protocol', () => {
+  it('recognizes PC invites and checks their validity before connecting', () => {
+    const payload = { ...invitation, version: 1, scope: 'pc', expiresAt: new Date(10000).toISOString() }
+    expect(parsePCInvitation(JSON.stringify(payload), 0)).toEqual(invitation)
+    expect(parsePCInvitation('{"scope":"session"}')).toBeNull()
+    expect(() => parsePCInvitation(JSON.stringify(payload), 10000)).toThrow()
+    expect(() => parsePCInvitation(JSON.stringify({ ...payload, wsUrl: address.wsUrl + '?secret=1' }), 0)).toThrow()
+  })
+
+  it('keeps the authenticated socket open when a single request times out', async () => {
+    vi.useFakeTimers()
+    const socket = new FakeSocket()
+    try {
+      const connecting = PCRemoteConnection.connect(grant, undefined, () => socket as unknown as WebSocket)
+      socket.open()
+      socket.reply({ requestId: 'auth', data: null })
+      const { connection } = await connecting
+      const timedOut = expect(connection.request({ type: 'catalog' })).rejects.toThrow('电脑请求结果未知')
+      await vi.advanceTimersByTimeAsync(15000)
+      await timedOut
+      expect(socket.readyState).toBe(1)
+      const next = connection.request({ type: 'catalog' })
+      socket.reply({ requestId: '1', data: 'late' })
+      socket.reply({ requestId: '2', data: 'current' })
+      await expect(next).resolves.toBe('current')
+    } finally {
+      socket.close()
+      vi.useRealTimers()
+    }
+  })
+
+  it('pairs once and authenticates a new connection with the device grant', async () => {
+    for (const credential of [invitation, grant]) {
+      const socket = new FakeSocket()
+      const onEvent = vi.fn()
+      const connecting = PCRemoteConnection.connect(credential, onEvent, () => socket as unknown as WebSocket)
+      socket.open()
+      const pairing = credential === invitation
+      expect(JSON.parse(socket.send.mock.calls[0][0])).toEqual({
+        version: 1, pcId: 'pc', requestId: pairing ? 'pair' : 'auth', type: pairing ? 'pair' : 'auth',
+        ...(pairing ? { code: invitation.code } : { deviceId: grant.deviceId, token: grant.token }),
+      })
+      socket.reply({ requestId: pairing ? 'pair' : 'auth', data: pairing ? { ...grant, pcName: "Test Mac" } : { pcName: "Renamed Mac" } })
+      const { connection, grant: received } = await connecting
+      expect(received).toEqual({ ...grant, pcName: pairing ? "Test Mac" : "Renamed Mac" })
+      const catalog = connection.request({ type: 'catalog' })
+      const directories = [{ path: '/example', sessions: [] }]
+      socket.reply({ type: 'event', sessionId: 'sid', data: { seq: 12 } })
+      socket.reply({ requestId: '1', data: { directories } })
+      await expect(catalog).resolves.toEqual({ directories })
+      expect(onEvent).toHaveBeenCalledWith('sid', { seq: 12 })
+      const pending = connection.request({ type: 'catalog' })
+      socket.close()
+      await expect(pending).rejects.toThrow('电脑连接已断开')
+    }
+  })
+})

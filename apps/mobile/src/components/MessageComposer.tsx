@@ -16,6 +16,7 @@ interface MessageComposerProps {
   enabled: boolean
   experience?: ExperiencePort | null
   textOnly?: boolean
+  placeholder?: string
   onSendAttachments?: (text: string, attachments: Attachment[]) => Promise<AttachmentSendResult>
   onSend: (text: string) => void
   progress?: TurnProgress | null
@@ -104,6 +105,7 @@ export default function MessageComposer({
   onCancelTurn,
   permissionPending = false,
   textOnly = false,
+  placeholder,
   permissionMode = 'default',
   onPermissionModeChange = () => undefined,
   disabledReason = '当前会话暂不可输入',
@@ -283,7 +285,7 @@ export default function MessageComposer({
                   submit()
                 }
               }}
-              placeholder={textOnly ? "输入消息体验模拟回复" : "输入消息或添加附件"}
+              placeholder={placeholder ?? (textOnly ? "输入消息体验模拟回复" : "输入消息或添加附件")}
               autoSize={{ minRows: 1, maxRows: 4 }}
               disabled={!enabled || sendingAttachments || preparingAttachments}
             />

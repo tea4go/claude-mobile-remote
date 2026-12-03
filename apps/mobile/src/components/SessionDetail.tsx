@@ -1,5 +1,5 @@
 import type { Attachment, AttachmentSendResult } from '../protocol/types'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { ExperiencePort } from '../native/experience'
 import HomeButton from './HomeButton'
 import { Button, NavBar, Popup, Toast } from 'antd-mobile'
@@ -23,6 +23,11 @@ import type { SessionRecord } from '../session/store'
 interface SessionDetailProps {
   topSafeArea?: boolean
   textOnly?: boolean
+  composerPlaceholder?: string
+  hideComposer?: boolean
+  historyControls?: ReactNode
+  onRefreshHistory?: () => void
+  onLoadOlder?: () => void
   experience?: ExperiencePort | null
   record: SessionRecord
   state: MobileState
@@ -51,6 +56,11 @@ interface SessionDetailProps {
 export default function SessionDetail({
   topSafeArea = true,
   textOnly = false,
+  composerPlaceholder,
+  hideComposer = false,
+  historyControls,
+  onRefreshHistory,
+  onLoadOlder,
   experience,
   record,
   state,
@@ -163,6 +173,7 @@ export default function SessionDetail({
       <div className={`${topSafeArea ? 'mobile-safe-area-header' : ''} session-detail-header${onHome ? ' session-detail-header--home' : ''}`} style={GLASS_SURFACE_STYLE}>
         <NavBar back="" backIcon={<LeftOutline aria-label="返回" fontSize={24} />} onBack={onBack} right={<div className="session-detail-header-actions">
           {showReconnect && <Button size="mini" color="primary" onClick={onReconnect}>重新连接</Button>}
+          {onRefreshHistory && <Button size="mini" onClick={onRefreshHistory}>刷新历史</Button>}
           {onHome && <HomeButton onClick={onHome} />}
         </div>}>
           <div className="session-detail-heading">
@@ -184,6 +195,10 @@ export default function SessionDetail({
       <div
         ref={contentScrollRef}
         data-testid="detail-scroll"
+        onScroll={onLoadOlder ? event => {
+          const element = event.currentTarget
+          if (element.scrollHeight > element.clientHeight && element.scrollTop <= 24) onLoadOlder()
+        } : undefined}
         style={{ height: '100%', overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'contain', position: 'relative', isolation: 'isolate' }}
       >
       <div ref={contentRef}>
@@ -215,6 +230,7 @@ export default function SessionDetail({
         )}
       </div>}
       <div style={{ padding: '0 16px' }}>
+        {historyControls}
         <MessageFeed messages={state.messages} subagentTasks={state.subagentTasks} scrollContainerRef={contentScrollRef} loadToolDetail={loadToolDetail} connected={state.connection === 'connected'} />
       </div>
       </div>
@@ -239,11 +255,11 @@ export default function SessionDetail({
         }}
       >
         {/* 事项出现即弹出；收起后可再次打开，事项仍待处理。 */}
-        {state.pendingAction !== null && (
+        {!hideComposer && state.pendingAction !== null && (
           <PendingActionCard
             action={state.pendingAction}
             enabled={state.canResolveAction}
-            cancelEnabled={commandReady}
+            cancelEnabled={commandReady && cancelTarget !== null}
             onResolve={onResolveAction}
             onCancel={onCancelTurn}
           />
@@ -254,8 +270,9 @@ export default function SessionDetail({
             <div className="queued-request-list__meta">已发送，等待 Claude 处理</div>
           </div>)}
         </div>}
-        <MessageComposer
+        {!hideComposer && <MessageComposer
           textOnly={textOnly}
+          placeholder={composerPlaceholder}
           experience={experience}
           enabled={state.canSend}
           disabledReason={disabledReason}
@@ -274,7 +291,7 @@ export default function SessionDetail({
           cancelEnabled={sessionUsable && commandReady && !cancelRequested}
           onCancelTurn={onCancelTurn}
           permissionPending={state.pendingAction?.kind === 'tool_approval'}
-        />
+        />}
       </div>
       <Popup visible={queueOpen && showQueue} onMaskClick={() => setQueueOpen(false)} onClose={() => setQueueOpen(false)} showCloseButton bodyStyle={{ borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: '70dvh', display: 'flex', flexDirection: 'column', padding: '20px 16px calc(16px + env(safe-area-inset-bottom, 0px))' }}>
         <div style={{ fontSize: 17, fontWeight: 600, paddingRight: 32, marginBottom: 16 }}>排队队列（{state.queuedRequests.length}）</div>

@@ -18,6 +18,9 @@ type managedEvent struct {
 }
 
 func runManagedMain(ctx context.Context, arguments []string, input io.Reader, output, errorOutput io.Writer) int {
+	if len(arguments) > 0 && arguments[0] == "pc" {
+		return runPC(ctx, arguments[1:], input, output, errorOutput)
+	}
 	config, err := parseConfig(arguments)
 	if err != nil {
 		fmt.Fprintf(errorOutput, "配置错误: %v\n", err)

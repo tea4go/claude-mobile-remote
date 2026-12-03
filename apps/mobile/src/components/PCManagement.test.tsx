@@ -278,3 +278,32 @@ test('PC 状态不受会话连接影响，首页与会话列表共用探测结�
   view.rerender(<ProjectSessionList sessions={[connected]} pcProbeResults={{ 'pc:pc': { ip: '10.0.0.1', ok: true } }} onOpen={vi.fn()} onRemove={vi.fn()} onRename={vi.fn()} />)
   expect(within(screen.getByLabelText('当前电脑 Mac')).getByText('已连接')).toBeInTheDocument()
 })
+
+test('仅有 PC 级授权时首页可打开电脑、测试、刷新并移除本机配对', async () => {
+  const open = vi.fn()
+  const edit = vi.fn()
+  const remove = vi.fn().mockResolvedValue(undefined)
+  const probe = vi.fn().mockResolvedValue([{ sessionId: '', ok: true, port: '8766', token: '', message: '目录已同步' }])
+  render(<PCList revisedHome pairingHome sessions={[]}
+    catalogComputers={[{ id: 'pc', name: 'Test Mac', address: '192.0.2.1', directories: ['/repo/recent', '/repo/older'], open, edit, remove, test: probe }]}
+    onSelect={vi.fn()} onEdit={vi.fn()} onRemove={vi.fn()} onTest={vi.fn()} />)
+
+  const computer = screen.getByRole('button', { name: /^Test Mac/ })
+  expect(within(computer).getByText('192.0.2.1')).toBeInTheDocument()
+  expect(computer.querySelector('.pc-directory-tags__clip')).toHaveTextContent('recentolder')
+  fireEvent.click(screen.getByRole('button', { name: '测试连接 Test Mac' }))
+  await screen.findByText('目录已同步')
+  fireEvent.click(screen.getByRole('button', { name: '关闭' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(open).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: '刷新电脑状态' }))
+  await waitFor(() => expect(screen.getByRole('button', { name: '刷新电脑状态' })).toBeEnabled())
+  expect(probe).toHaveBeenCalledTimes(2)
+  fireEvent.click(screen.getByRole('img', { name: '编辑电脑' }))
+  expect(edit).toHaveBeenCalledOnce()
+  fireEvent.click(screen.getByRole('img', { name: '删除' }))
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '删除' }))
+  await waitFor(() => expect(remove).toHaveBeenCalledOnce())
+  fireEvent.click(computer)
+  expect(open).toHaveBeenCalledOnce()
+})

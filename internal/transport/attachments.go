@@ -18,6 +18,25 @@ import (
 
 var attachmentCacheMu sync.Mutex
 
+// PrepareAttachmentInput stages uploads for the existing host queue.
+func PrepareAttachmentInput(sessionID, text string, items []protocol.Attachment, imageRefs bool) (protocol.Input, []string, func(), error) {
+	prompt, paths, cleanup, err := stageAttachments(filepath.Join(os.TempDir(), "cmr-attachments"), text, items)
+	if err != nil {
+		return protocol.Input{}, nil, nil, err
+	}
+	var refs []string
+	if imageRefs {
+		refs, err = registerStagedImages(sessionID, paths, items)
+		if err != nil {
+			cleanup()
+			return protocol.Input{}, nil, nil, err
+		}
+	}
+	input := protocol.Input{SessionID: sessionID, Source: protocol.InputMobile, Text: prompt,
+		Display: &protocol.InputDisplay{Text: text, Attachments: items, StagedPaths: paths}}
+	return input, refs, cleanup, nil
+}
+
 // stageAttachments creates only server-chosen paths; remote names never select
 // a directory. Returned cleanup is used only before acceptance, never on Remote
 // shutdown, since the host may still be reading an accepted attachment.

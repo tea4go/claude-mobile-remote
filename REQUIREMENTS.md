@@ -1,5 +1,7 @@
 # Claude Mobile Remote 产品需求文档
 
+新版 PC 级服务遵循 D144、D145 及 docs/specs/2026-12-03-pc-wide-remote-service-design.md。下文单 Session 授权、列表及缓存约定适用于旧服务。
+
 
 > 2026-10-27 E3 最新状态：D102 将极光目标从当前账号不允许的 tag 改为 Registration ID；固定文字提醒与点击本地 Session 定位不变。edo 新服务已部署并验证登记路径，Apple Push/APNs 配置及 Debug 签名已就绪；用户已验证真实手机系统通知送达；点击详情修复已完成源码与移动定向回归，待重新构建真机验收。详见 `docs/specs/2026-10-27-https-jpush-design.md` 与 `docs/testing/2026-10-27-https-jpush-result.md`。
 > 2026-10-21 iOS 人工反馈补充：图片预览、上传不断线、工具结果正文、抽屉内部滚动、运行中停止/加载状态、PC 分层与机器名纳入本轮修复。极光 JPush 的 APNs 通知替代仅在线本地提醒作为后台/退出通知目标；SDK 与 PC 发送链路可先实现，实际送达待 AppKey/APNs/PC 凭证配置与真机验收。协议 v4 保留 v2/v3 兼容；详见 `docs/specs/2026-10-21-ios-feedback-design.md` 和 `docs/testing/2026-10-21-ios-feedback-result.md`。

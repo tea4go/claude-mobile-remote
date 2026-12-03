@@ -1,0 +1,341 @@
+package pcremote
+
+import (
+	"context"
+	"encoding/base64"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
+	"github.com/tea4go/claude-mobile-remote/protocol"
+)
+
+func TestPCDeviceLifecycle(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "devices")
+	start := func() (*Service, string) {
+		s, e := NewService("pc", path)
+		if e != nil {
+			t.Fatal(e)
+		}
+		s.pcName = "test-workstation"
+		h := httptest.NewServer(s)
+		t.Cleanup(h.Close)
+		t.Cleanup(s.Close)
+		return s, "ws" + strings.TrimPrefix(h.URL, "http")
+	}
+	dial := func(url string) *websocket.Conn {
+		c, _, e := websocket.DefaultDialer.Dial(url, nil)
+		if e != nil {
+			t.Fatal(e)
+		}
+		t.Cleanup(func() { c.Close() })
+		return c
+	}
+	type reply struct {
+		Error string
+		Data  map[string]any
+	}
+	send := func(c *websocket.Conn, r request) reply {
+		r.Version = 1
+		r.RequestID = "req"
+		r.PCID = "pc"
+		if e := c.WriteJSON(r); e != nil {
+			t.Fatal(e)
+		}
+		c.SetReadDeadline(time.Now().Add(3 * time.Second))
+		var v reply
+		if e := c.ReadJSON(&v); e != nil {
+			t.Fatal(e)
+		}
+		return v
+	}
+	s, url := start()
+	if send(dial(url), request{Type: "catalog"}).Error == "" {
+		t.Fatal("anonymous catalog accepted")
+	}
+	pair := func() (string, string) {
+		code, _, e := s.IssuePairCode()
+		if e != nil {
+			t.Fatal(e)
+		}
+		r := request{Type: "pair", Code: code}
+		v := send(dial(url), r)
+		if v.Error != "" {
+			t.Fatal(v.Error)
+		}
+		if v.Data["pcName"] != "test-workstation" {
+			t.Fatal("pair response missing hostname")
+		}
+		if send(dial(url), r).Error == "" {
+			t.Fatal("pair code reused")
+		}
+		return v.Data["deviceId"].(string), v.Data["token"].(string)
+	}
+	a, tokenA := pair()
+	if ids := s.DeviceIDs(); len(ids) != 1 || ids[0] != a {
+		t.Fatalf("device list after one pairing = %v", ids)
+	}
+	if got := send(dial(url), request{Type: "auth", DeviceID: a, Token: tokenA}); got.Error != "" {
+		t.Fatal(got.Error)
+	}
+	if ids := s.DeviceIDs(); len(ids) != 1 || ids[0] != a {
+		t.Fatalf("reconnect changed device list: %v", ids)
+	}
+	b, tokenB := pair()
+	s.Close()
+	s, url = start()
+	ca, cb := dial(url), dial(url)
+	auth := request{Type: "auth", DeviceID: a, Token: tokenA}
+	if response := send(ca, auth); response.Error != "" || response.Data["pcName"] != "test-workstation" || send(cb, request{Type: "auth", DeviceID: b, Token: tokenB}).Error != "" {
+		t.Fatal("restart lost grants")
+	}
+	if e := s.Revoke(a); e != nil {
+		t.Fatal(e)
+	}
+	if ids := s.DeviceIDs(); len(ids) != 1 || ids[0] != b {
+		t.Fatalf("device list after revoke = %v", ids)
+	}
+	_, _, e := ca.ReadMessage()
+	if e == nil || strings.Contains(e.Error(), "timeout") {
+		t.Fatal("revoked connection not closed")
+	}
+	if response := send(dial(url), auth); response.Error == "" || response.Data["pcName"] != nil {
+		t.Fatal("revoked token accepted")
+	}
+	if send(cb, request{Type: "history", SessionID: "missing", Limit: 1}).Error != "history_unavailable" {
+		t.Fatal("second device lost access")
+	}
+}
+
+func TestPCWebSocketOrigin(t *testing.T) {
+	service, err := NewService("pc", filepath.Join(t.TempDir(), "devices"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+	server := httptest.NewServer(service)
+	defer server.Close()
+	for _, origin := range []string{"capacitor://localhost", "http://localhost", server.URL, "http://localhost.example", "null"} {
+		t.Run(origin, func(t *testing.T) {
+			conn, response, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), http.Header{"Origin": {origin}})
+			if origin == "http://localhost.example" || origin == "null" {
+				if err == nil {
+					conn.Close()
+					t.Fatal("unexpected upgrade")
+				}
+				if response == nil || response.StatusCode != http.StatusForbidden {
+					t.Fatalf("expected forbidden upgrade: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			conn.Close()
+		})
+	}
+}
+
+type multiplexTestHost struct {
+	testCreator
+	streams map[string]chan protocol.Event
+}
+
+func (h multiplexTestHost) OwnsLiveSession(dir, id string) bool {
+	return dir == "dir" && h.streams[id] != nil
+}
+
+func (h multiplexTestHost) SubscribeSession(_ context.Context, _, id string) (protocol.Snapshot, <-chan protocol.Event, error) {
+	snapshot := protocol.Snapshot{SessionID: id}
+	if id == "a" {
+		snapshot.Turn = protocol.TurnSnapshot{Historical: true, Status: protocol.TurnCompleted, RequestID: "transcript", Message: "already in history"}
+	}
+	return snapshot, h.streams[id], nil
+}
+
+func (h multiplexTestHost) SubmitSessionText(_ context.Context, _, id, _ string) (string, error) {
+	return "turn-" + id, nil
+}
+
+type testActionSession struct {
+	snapshot protocol.Snapshot
+}
+
+func (s *testActionSession) Snapshot(context.Context) (protocol.Snapshot, error) {
+	return s.snapshot, nil
+}
+
+func (s *testActionSession) ResolveAction(_ context.Context, _ string, _ protocol.ActionDecision, answers []protocol.QuestionAnswer) error {
+	if len(answers) != 1 || answers[0].QuestionID != "scope" || len(answers[0].Values) != 1 || answers[0].Values[0] != "chosen" {
+		return protocol.ErrInvalidAnswer
+	}
+	s.snapshot.Turn.PendingAction = nil
+	return nil
+}
+
+func (s *testActionSession) SetPermissionMode(_ context.Context, mode protocol.PermissionMode) error {
+	if mode != protocol.PermissionModePlan {
+		return protocol.ErrInvalidInput
+	}
+	return nil
+}
+
+func (s *testActionSession) Submit(_ context.Context, input protocol.Input) (string, error) {
+	if input.SessionID != "a" || input.Source != protocol.InputMobile ||
+		input.Display == nil || input.Display.Text != "read this" || len(input.Display.StagedPaths) != 1 {
+		return "", protocol.ErrInvalidInput
+	}
+	path := input.Display.StagedPaths[0]
+	defer os.RemoveAll(filepath.Dir(path))
+	if content, err := os.ReadFile(path); err != nil || string(content) != strings.Repeat("a", 150<<10) {
+		return "", protocol.ErrInvalidInput
+	}
+	return "attachment-turn", nil
+}
+
+func (s *testActionSession) CancelTurn(_ context.Context, requestID string) error {
+	if requestID != "turn-a" {
+		return protocol.ErrTurnNotCancellable
+	}
+	return nil
+}
+
+type actionTestHost struct {
+	multiplexTestHost
+	action *testActionSession
+}
+
+func (h actionTestHost) ActionSession(dir, id string) (ActionSession, error) {
+	if dir != "dir" || id != "a" {
+		return nil, protocol.ErrSessionUnavailable
+	}
+	return h.action, nil
+}
+
+func TestPCMultiplexesSessions(t *testing.T) {
+	live := multiplexTestHost{streams: map[string]chan protocol.Event{
+		"a": make(chan protocol.Event, 1),
+		"b": make(chan protocol.Event, 1),
+	}}
+	host := actionTestHost{multiplexTestHost: live, action: &testActionSession{snapshot: protocol.Snapshot{
+		SessionID: "a",
+		Turn: protocol.TurnSnapshot{PendingAction: &protocol.PendingAction{
+			ActionID: "question", Kind: protocol.ActionAskUserQuestion,
+			Questions: []protocol.Question{{QuestionID: "scope", InputType: protocol.QuestionText}},
+		}},
+	}}}
+	s, err := NewServiceWithCreator("pc", filepath.Join(t.TempDir(), "devices"), host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	server := httptest.NewServer(s)
+	defer server.Close()
+	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	read := func() map[string]any {
+		t.Helper()
+		var frame map[string]any
+		if err := conn.ReadJSON(&frame); err != nil {
+			t.Fatal(err)
+		}
+		if frame["error"] != nil {
+			t.Fatal(frame)
+		}
+		return frame
+	}
+	send := func(req request) map[string]any {
+		t.Helper()
+		req.Version, req.RequestID, req.PCID = 1, "req", "pc"
+		if err := conn.WriteJSON(req); err != nil {
+			t.Fatal(err)
+		}
+		return read()
+	}
+	code, _, err := s.IssuePairCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	send(request{Type: "pair", Code: code})
+	answer := request{Type: "resolve_action", Directory: "dir", SessionID: "a", ActionID: "question",
+		Answers: []protocol.QuestionAnswer{{QuestionID: "scope", Values: []string{"chosen"}}}}
+	bad := answer
+	bad.SessionID = "b"
+	for _, invalid := range []request{bad, {Type: "resolve_action", Directory: "dir", SessionID: "a", ActionID: "expired", Decision: protocol.DecisionDeny}} {
+		invalid.Version, invalid.RequestID = 1, "reject"
+		if err := conn.WriteJSON(invalid); err != nil {
+			t.Fatal(err)
+		}
+		var frame map[string]any
+		if err := conn.ReadJSON(&frame); err != nil || frame["error"] != "action_rejected" {
+			t.Fatalf("expected action rejection, got %v (%v)", frame, err)
+		}
+	}
+	send(answer)
+
+	cancel := request{Type: "cancel_turn", Directory: "dir", SessionID: "a", TurnRequestID: "turn-a"}
+	send(cancel)
+	for _, invalid := range []request{
+		{Type: "cancel_turn", Directory: "dir", SessionID: "b", TurnRequestID: "turn-a"},
+		{Type: "cancel_turn", Directory: "dir", SessionID: "a", TurnRequestID: "old-turn"},
+	} {
+		invalid.Version, invalid.RequestID = 1, "reject"
+		if err := conn.WriteJSON(invalid); err != nil {
+			t.Fatal(err)
+		}
+		var frame map[string]any
+		if err := conn.ReadJSON(&frame); err != nil || frame["error"] != "cancel_rejected" {
+			t.Fatalf("expected cancel rejection, got %v (%v)", frame, err)
+		}
+	}
+
+	send(request{Type: "set_permission_mode", Directory: "dir", SessionID: "a", PermissionMode: protocol.PermissionModePlan})
+	upload := request{Type: "send_attachments", Directory: "dir", SessionID: "a", Text: "read this",
+		Attachments: []protocol.Attachment{{Name: "notes.txt", MediaType: "text/plain",
+			Data: base64.StdEncoding.EncodeToString([]byte(strings.Repeat("a", 150<<10)))}}}
+	if reply := send(upload); reply["data"].(map[string]any)["turnRequestId"] != "attachment-turn" {
+		t.Fatal(reply)
+	}
+	upload.Version, upload.RequestID = 1, "reject"
+	upload.Attachments[0].Name = "../notes.txt"
+	if err := conn.WriteJSON(upload); err != nil {
+		t.Fatal(err)
+	}
+	var rejected map[string]any
+	if err := conn.ReadJSON(&rejected); err != nil || rejected["error"] != "input_rejected" {
+		t.Fatalf("expected invalid filename rejection, got %v (%v)", rejected, err)
+	}
+
+	for _, id := range []string{"a", "b"} {
+		frame := send(request{Type: "subscribe", Directory: "dir", SessionID: id})
+		turn := frame["data"].(map[string]any)["turn"].(map[string]any)
+		if id == "a" && (turn["requestId"] != "" || turn["status"] != "idle") {
+			t.Fatalf("PC snapshot leaked the transcript projection: %v", turn)
+		}
+	}
+	for _, id := range []string{"a", "b"} {
+		host.streams[id] <- protocol.Event{SessionID: id}
+		if frame := read(); frame["sessionId"] != id {
+			t.Fatal(frame)
+		}
+	}
+	send(request{Type: "unsubscribe", SessionID: "a"})
+	host.streams["a"] <- protocol.Event{SessionID: "a"}
+	host.streams["b"] <- protocol.Event{SessionID: "b"}
+	if frame := read(); frame["sessionId"] != "b" {
+		t.Fatal(frame)
+	}
+	reply := send(request{Type: "send_text", Directory: "dir", SessionID: "a", Text: "hi"})
+	if reply["data"].(map[string]any)["turnRequestId"] != "turn-a" {
+		t.Fatal(reply)
+	}
+}

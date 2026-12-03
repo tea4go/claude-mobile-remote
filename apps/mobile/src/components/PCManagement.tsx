@@ -88,7 +88,25 @@ function DirectoryTags({ paths }: { paths: string[] }) {
   </span>
 }
 
-export function PCList({ claimInitialRefresh, allowInitialRefresh = true, revisedHome, pairingHome, pressOnly = false, selectedPC, sessions, disabled, refreshOnEntry, onSelect, onEdit, onRemove, onTest, onFeedback, probeResults, onProbeResultsChange }: { claimInitialRefresh?: () => boolean; allowInitialRefresh?: boolean; revisedHome?: boolean; pairingHome?: boolean; pressOnly?: boolean; selectedPC?: string | null; sessions: SessionListItem[]; disabled?: boolean; refreshOnEntry?: boolean; onSelect: (key: string | null) => void; onEdit: (key: string) => void; onRemove: (pc: PCGroup<SessionListItem>) => Promise<void>; onTest: TestPC; onFeedback?: (feedback: PCFeedback | null) => void; probeResults?: PCProbeResults; onProbeResultsChange?: React.Dispatch<React.SetStateAction<PCProbeResults>> }) {
+interface CatalogComputer {
+  id: string
+  address: string
+  name?: string
+  directories: string[]
+  open(): void
+  edit?(): void
+  remove?(): Promise<void>
+  test(signal: AbortSignal): Promise<PCConnectionResult[]>
+}
+
+interface ProbeTarget {
+  key: string
+  label: string
+  ip: string
+  test(signal: AbortSignal): Promise<PCConnectionResult[]>
+}
+
+export function PCList({ catalogComputers = [], claimInitialRefresh, allowInitialRefresh = true, revisedHome, pairingHome, pressOnly = false, selectedPC, sessions, disabled, refreshOnEntry, onSelect, onEdit, onRemove, onTest, onFeedback, probeResults, onProbeResultsChange }: { catalogComputers?: CatalogComputer[]; claimInitialRefresh?: () => boolean; allowInitialRefresh?: boolean; revisedHome?: boolean; pairingHome?: boolean; pressOnly?: boolean; selectedPC?: string | null; sessions: SessionListItem[]; disabled?: boolean; refreshOnEntry?: boolean; onSelect: (key: string | null) => void; onEdit: (key: string) => void; onRemove: (pc: PCGroup<SessionListItem>) => Promise<void>; onTest: TestPC; onFeedback?: (feedback: PCFeedback | null) => void; probeResults?: PCProbeResults; onProbeResultsChange?: React.Dispatch<React.SetStateAction<PCProbeResults>> }) {
   const [collapsed, setCollapsed] = useState(false)
   const [testing, setTesting] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
@@ -107,48 +125,107 @@ export function PCList({ claimInitialRefresh, allowInitialRefresh = true, revise
   }, [onFeedback])
   useEffect(() => { if (disabled) { controller.current?.abort(); setTesting(null); setRefreshing(false); setFeedback(null); onFeedback?.(null) } }, [disabled, onFeedback])
   const pcs = groupPCs(sessions)
-  const refresh = useCallback(async (targets: typeof pcs, test: TestPC) => {
+  const legacyProbes = pcs.map(pc => ({
+    key: pc.key, label: pc.label, ip: pcIP(pc), test: (signal: AbortSignal) => onTest(pc, pcIP(pc), signal),
+  }))
+  const catalogProbes = catalogComputers.map(computer => ({
+    key: `catalog:${computer.id}`, label: computer.name || computer.address, ip: computer.address, test: computer.test,
+  }))
+  const probes = [...legacyProbes, ...catalogProbes]
+
+  const recordProbe = useCallback((target: ProbeTarget, results: PCConnectionResult[]) => {
+    setProbeResults(previous => ({ ...previous, [target.key]: { ip: target.ip, ok: results.length > 0 && results.every(result => result.ok) } }))
+  }, [setProbeResults])
+
+  const refresh = useCallback(async (targets: ProbeTarget[]) => {
     const current = new AbortController()
     controller.current?.abort()
     controller.current = current
     setRefreshing(true)
     try {
-      await Promise.all(targets.map(async pc => {
-        const ip = pcIP(pc)
-        const results = await test(pc, ip, current.signal).catch(() => [])
-        if (!current.signal.aborted) {
-          setProbeResults(previous => ({ ...previous, [pc.key]: { ip, ok: results.length > 0 && results.every(result => result.ok) } }))
-        }
+      await Promise.all(targets.map(async target => {
+        const results = await target.test(current.signal).catch(() => [])
+        if (!current.signal.aborted) recordProbe(target, results)
       }))
     } finally {
       if (!current.signal.aborted) setRefreshing(false)
     }
-  }, [setProbeResults])
+  }, [recordProbe])
+
+  async function test(target: ProbeTarget) {
+    const current = new AbortController()
+    controller.current?.abort()
+    controller.current = current
+    setTesting(target.key)
+    publishFeedback({ pcName: target.label, ip: target.ip, testing: true, results: [] })
+    const fallback: PCConnectionResult[] = [{ sessionId: '', ok: false, port: '', token: '', message: '测试未完成，请重试' }]
+    try {
+      const results = await target.test(current.signal).catch(() => fallback)
+      if (current.signal.aborted) return
+      const final = results.length ? results : fallback
+      recordProbe(target, final)
+      publishFeedback({ pcName: target.label, ip: target.ip, testing: false, results: final })
+    } finally {
+      if (!current.signal.aborted) setTesting(null)
+    }
+  }
+
+  function testButton(target: ProbeTarget) {
+    return <button type="button" className={pairingHome ? "pairing-pc-item__test mobile-icon-button" : "pairing-pc-item__test"}
+      aria-label={`测试连接 ${target.label}`} disabled={disabled || testing !== null || refreshing} onClick={() => void test(target)}>
+      {testing === target.key ? <span className="pc-testing"/> : <SessionIcon name={pairingHome ? "testConnectButton" : "testConnect"} size={pairingHome ? 22 : 40}/>}
+    </button>
+  }
+
   useEffect(() => {
     if (!refreshOnEntry || disabled || refreshedOnEntry.current || list.current?.closest('[inert]')) return
     if (claimInitialRefresh) {
       if (!allowInitialRefresh) return
       let mounted = true
-      // Wait for the active mount before consuming the app's one automatic refresh.
       queueMicrotask(() => {
-        if (mounted && claimInitialRefresh() && pcs.length > 0) void refresh(pcs, onTest)
+        if (mounted && claimInitialRefresh() && probes.length > 0) void refresh(probes)
       })
       return () => { mounted = false }
     }
-    if (pcs.length === 0) return
+    if (probes.length === 0) return
     refreshedOnEntry.current = true
-    void refresh(pcs, onTest)
-  }, [refreshOnEntry, disabled, pcs, onTest, refresh, claimInitialRefresh, allowInitialRefresh])
-  if (revisedHome && pcs.length === 0) return null
+    void refresh(probes)
+  }, [refreshOnEntry, disabled, probes, refresh, claimInitialRefresh, allowInitialRefresh])
+  if (revisedHome && pcs.length === 0 && catalogComputers.length === 0) return null
 
   return <div ref={list} className={`pairing-pc-list${refreshOnEntry ? ' pairing-pc-list--compact' : ''}${pairingHome ? ' pairing-pc-list--home' : ''}`} aria-label="已配对电脑">
-    {pcs.length > 0 && <div className="pairing-pc-list__header">
+    {(pcs.length > 0 || catalogComputers.length > 0) && <div className="pairing-pc-list__header">
       {pairingHome ? <button type="button" className="pairing-pc-list__all" aria-expanded={!collapsed} onClick={() => setCollapsed(value => !value)}>全部电脑{!revisedHome && <span aria-hidden="true"> {collapsed ? '▸' : '▾'}</span>}</button> : <button className="pairing-pc-list__all" disabled={disabled} onClick={() => onSelect(null)}>全部电脑</button>}
-      {(!revisedHome || !collapsed) && <button className="pairing-pc-list__refresh" type="button" aria-label="刷新电脑状态" disabled={disabled || testing !== null || refreshing} onClick={() => void refresh(pcs, onTest)}>
+      {probes.length > 0 && (!revisedHome || !collapsed) && <button className="pairing-pc-list__refresh" type="button" aria-label="刷新电脑状态" disabled={disabled || testing !== null || refreshing} onClick={() => void refresh(probes)}>
         {refreshing ? <span className="pc-testing"/> : refreshOnEntry ? '刷新' : <RedoOutline aria-hidden="true"/>}
       </button>}
     </div>}
-    {!collapsed && pcs.map(pc => {
+    {!collapsed && catalogComputers.map((computer, index) => {
+      const target = catalogProbes[index]
+      const probe = (probeResults ?? localProbeResults)[target.key]
+      const reachable = probe?.ip === target.ip && probe.ok
+      const actions = [
+        ...(computer.edit ? [{ key: 'edit', text: <span role="img" aria-label="编辑电脑" className="pairing-pc-action-icon"><MoreOutline aria-hidden="true"/></span>, color: '#ff8a30', onClick: computer.edit }] : []),
+        ...(computer.remove ? [{ key: 'delete', text: <span role="img" aria-label="删除" className="pairing-pc-action-icon"><DeleteOutline aria-hidden="true"/></span>, color: 'danger', onClick: async () => {
+          if (await Dialog.confirm({ content: `删除 ${target.label} 的本机配对？`, confirmText: '删除', cancelText: '取消' })) {
+            publishFeedback(null)
+            await computer.remove?.()
+          }
+        } }] : []),
+      ]
+      return <SwipeAction key={computer.id} className="pairing-pc-swipe" rightActions={disabled || refreshing || testing !== null ? [] : actions}>
+        <div className="pairing-pc-item">
+          <button type="button" className="pairing-pc-item__select" disabled={disabled} onClick={computer.open}>
+            <SessionIcon name="pcStatus" size={28} style={{ color: reachable ? '#31a577' : probe ? '#d7353e' : '#8e9cb0' }} />
+            <span><span className="pairing-pc-item__name"><strong>{target.label}</strong>{computer.name && <small>{computer.address}</small>}</span>
+              <DirectoryTags paths={computer.directories} />
+            </span>
+          </button>
+          {testButton(target)}
+        </div>
+      </SwipeAction>
+    })}
+    {!collapsed && pcs.map((pc, index) => {
       const status = pcConnectionStatus(pc, probeResults ?? localProbeResults)
       const connected = status === 'connected'
       const pending = status === 'connecting'
@@ -163,16 +240,7 @@ export function PCList({ claimInitialRefresh, allowInitialRefresh = true, revise
           <SessionIcon name={revisedHome ? "pcStatus" : "pc"} size={revisedHome ? 28 : 40} style={{ color: connected ? '#31a577' : pending ? '#e6a23c' : '#d7353e' }}/>
           <span><span className="pairing-pc-item__name"><strong>{pc.label}</strong> <small>{pcIP(pc)}</small></span>{pairingHome ? <DirectoryTags paths={projects} /> : <span className="pairing-pc-item__projects">{projects.map(cwd => <em key={cwd}>{projectDirectoryName(cwd)}</em>)}</span>}<span className="sr-only">{connected ? '可用' : pending ? '连接中' : '不可用'}</span></span>
         </button>
-        <button type="button" className={pairingHome ? "pairing-pc-item__test mobile-icon-button" : "pairing-pc-item__test"} aria-label={`测试连接 ${pc.label}`} disabled={disabled || testing !== null || refreshing} onClick={async () => {
-          const current = new AbortController(); controller.current?.abort(); controller.current = current; setTesting(pc.key); publishFeedback({ pcName: pc.label, ip: pcIP(pc), testing: true, results: [] })
-          const fallback: PCConnectionResult[] = [{ sessionId: '', ok: false, port: '', token: '', message: '测试未完成，请重试' }]
-          try {
-            const results = await onTest(pc, pcIP(pc), current.signal)
-            if (!current.signal.aborted) { const final = results.length ? results : fallback; setProbeResults(previous => ({ ...previous, [pc.key]: { ip: pcIP(pc), ok: final.every(result => result.ok) } })); publishFeedback({ pcName: pc.label, ip: pcIP(pc), testing: false, results: final }) }
-          } catch {
-            if (!current.signal.aborted) { setProbeResults(previous => ({ ...previous, [pc.key]: { ip: pcIP(pc), ok: false } })); publishFeedback({ pcName: pc.label, ip: pcIP(pc), testing: false, results: fallback }) }
-          } finally { if (!current.signal.aborted) setTesting(null) }
-        }}>{testing === pc.key ? <span className="pc-testing"/> : <SessionIcon name={pairingHome ? "testConnectButton" : "testConnect"} size={pairingHome ? 22 : 40}/>}</button>
+        {testButton(legacyProbes[index])}
       </div></SwipeAction>
     })}
     {!onFeedback && <PCConnectionFeedback feedback={feedback}/>}
