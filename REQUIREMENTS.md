@@ -1,5 +1,11 @@
 # Claude Mobile Remote 产品需求文档
 
+## 按任务查找
+
+- 新版 PC 服务及验收：查 [PC 级设计](docs/specs/2026-12-03-pc-wide-remote-service-design.md) 和 [P4 实施计划](docs/plans/2026-12-03-pc-wide-remote-service-plan.md)。
+- 旧版单 Session：查本文「核心流程」「首期范围」「首期验收标准」。移动端后续行为查对应专题及 [DECISIONS.md](DECISIONS.md) 的后续修订。
+- 当前进度和待验收：查 [HANDOFF.md](HANDOFF.md)。
+
 新版 PC 级服务遵循 D144、D145 及 docs/specs/2026-12-03-pc-wide-remote-service-design.md。下文单 Session 授权、列表及缓存约定适用于旧服务。
 
 

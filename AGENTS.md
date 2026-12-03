@@ -1,36 +1,33 @@
 # AGENTS.md — Claude Mobile Remote 常驻记忆
 
-新版 PC 级服务遵循 D144 及 docs/specs/2026-12-03-pc-wide-remote-service-design.md。下文单 Session 授权、列表及缓存约定适用于旧服务。
+## 新会话阅读顺序
 
-本文件只记录长期稳定的项目背景与约束。任何 Codex、Claude 或其他 AI 会话都必须先读本文件，再按文档地图读取 `HANDOFF.md`、`DECISIONS.md`、`REQUIREMENTS.md` 和总体设计。
+先读本文件和 [HANDOFF.md](HANDOFF.md)。在交接页定位当前任务、待验收与阻塞，再按下表读取相关章节。
 
-## 项目定位
+| 任务 | 按需阅读 |
+| --- | --- |
+| 新版 PC 级服务或 WhaleTerm PC 接入 | [PC 级设计](docs/specs/2026-12-03-pc-wide-remote-service-design.md)、[实施计划](docs/plans/2026-12-03-pc-wide-remote-service-plan.md)、[D144–D147](DECISIONS.md#d144--pc-级远程服务与通用宿主接入2026-12-03) |
+| 旧单 Session 服务或旧端兼容 | [原总体设计](docs/specs/2026-08-21-claude-mobile-remote-design.md)的对应章节 |
+| 需求、历史决策、验收 | 从 [REQUIREMENTS.md](REQUIREMENTS.md)、[DECISIONS.md](DECISIONS.md) 的任务入口定位。验收证据按交接页链接查阅。 |
 
-Claude Mobile Remote 是独立于 WhaleTerm 的项目。Standalone CLI 通过 `github.com/tea4go/claude-agent-sdk-go` 托管本地 Claude，让用户扫码后在手机上接力当前会话；B3 后可将同一套单 Session Remote Server 嵌入 WhaleTerm 已持有的 Claude Session，但不继承 WhaleTerm 旧远程控制架构。该 SDK 由用户自行维护，已在本项目 A2–A5.2 验证核心生命周期、真实 `sessionId` 和首轮前配对能力。
+`docs/` 是本地资料。新克隆缺少任务所需资料时，从已有工作区取得，或记录待核对项。
 
-> 一句话架构：唯一 Session Host 持有 Claude 和会话状态，单 Session Remote Server 通过 WebSocket 把指定 `sessionId` 暴露给已配对客户端。
+## 项目定位与服务范围
 
-## 产品边界
+Claude Mobile Remote 是独立项目。Standalone CLI 通过用户维护的 `claude-agent-sdk-go` 托管 Claude。WhaleTerm 通过适配层接入自身 Manager 和队列。每个活跃会话只有一个 Host 和一个 SDK Client。
 
-- Standalone CLI 可在一个进程内托管多个独立 Claude Session；已配对移动端可在 CLI 启动时固定的工作目录新建 Session，旧 Session 继续运行。具体设计见 `docs/specs/2026-09-23-standalone-cli-multi-session-design.md`；每个活跃 Session 仍只有一个 Host、SDK Client 和输入队列；
-- WhaleTerm 可为已持有的 Claude Session 分别启动单 Session 进程内 Remote Server；同目录远程新建也由 WhaleTerm Manager 持有并显示在 PC 列表，每个 Session 仍只有一个 SDK Client（D108）；
-- 手机不管理全量历史，只接收当前状态、待处理事项和扫码后的消息；
-- 移动端后续可安全保存多个已扫描 Session，并在 App 前台生命周期内分别连接和同步全部有效配对 Session；一次只展示一个详情，不建设服务器端 Session 列表；
-- Claude 的完整上下文、会话状态和操作执行始终留在 PC，手机只负责展示和回传操作；
-- 首期使用简单行式 CLI 和浏览器移动页面；
-- 里程碑 A 的手机端只收发文本消息，审批与取消在 B2 接入；
-- A6 只做局域网跨机器桌面浏览器联调；手机默认通过 VPN 直连 PC，并在 C2 做真机验证；
-- iOS / Android 后续使用 React + TypeScript + antd-mobile + Vite + Capacitor；
-- HarmonyOS NEXT 使用 ArkTS + ArkUI 独立开发；
-- 公司内网真实会话不建设公网 Relay 或 WebSocket 出站隧道；实时接力使用手机与 PC 可互通的 LAN/VPN。离线通知单独走 WhaleTerm→edo HTTPS→极光等平台，点击后按手机与 PC 网络互通处理；云端 Session 中心和永久 route 不在范围内。
+- 新版按 PC 配对，允许同步目录和有效会话摘要、在线分页看历史并操作宿主会话，遵循 D144–D147。
+- 旧版按 Session 授权，每次仅展示一个会话详情。配对同步当前状态与待处理事项，后续接收新增事件。Standalone 同目录新建和 WhaleTerm 进程内配对按各自原设计。
+- 完整 Claude 上下文和操作执行留在 PC。iOS / Android 共享 React + TypeScript + Capacitor，HarmonyOS 使用 ArkTS + ArkUI。
+- 实时连接走 LAN/VPN。离线通知单独走 WhaleTerm → edo HTTPS → 推送平台。云端 Session 中心和永久 route 不在范围内。
 
 ## 硬约束
 
 1. **Session Host 是唯一会话管理者**：每个活跃 Session 同时只能有一个 Host 和一个 SDK Client。Standalone 只能控制自身创建或恢复的 Session；WhaleTerm 只能暴露自身已持有的 Session；不得通过 JSONL 或第二个 `--resume` Client 接管活跃会话。
 2. **SDK 是 Claude 接入层**：优先使用 `claude-agent-sdk-go` 的 Client、事件、权限、取消和恢复能力，不自行解析 Claude 私有输出替代 SDK。
 3. **输入必须串行**：PC 和手机的输入统一经过 Session Controller 或宿主的单一队列，不允许多个入口直接并发写 SDK Client。
-4. **会话严格隔离**：协议消息必须包含 `sessionId`；CLI 多会话不得串线，配对凭证仍按 Session 精确授权。
-5. **手机不重建上下文**：手机配对时只返回界面所需的当前状态与待处理事项，之后推送新增事件；完整 Claude 上下文始终留在 PC。
+4. **会话严格隔离**：会话级协议消息通过 `sessionId` 隔离，多会话不得串线。旧服务按 Session 精确授权，新版按 PC 授权并校验目录和会话归属。
+5. **手机不重建上下文**：完整 Claude 上下文始终留在 PC。旧服务按单会话快照和增量同步，新版按 PC 设计同步摘要并在线请求详情。
 6. **VPN 直连优先**：产品默认手机连接 VPN 后直连 PC；A6 可用显式 LAN 地址做跨机器浏览器门禁，但不开发局域网发现或 NAT 穿透。公司内网 WebSocket 公网转发无法获批，取消 Relay 路线；edo 的 HTTPS 离线通知接口不得转发 Claude 会话消息或操作，推送不得阻塞已完成的单会话闭环。
 7. **凭证保密**：二维码中的配对凭证短期有效、可撤销，不得写入日志、文档、测试快照或提交到 Git；原生 App 需要跨重启保存时必须使用系统安全存储，浏览器不得写入 `localStorage`。
 8. **阶段兼容**：协议从首期保留版本、`sessionId`、request ID 和 `seq`，但不提前实现后期功能。
@@ -67,7 +64,7 @@ Claude Mobile Remote 是独立于 WhaleTerm 的项目。Standalone CLI 通过 `g
 
 ### AI 自动记录工作流（强制）
 
-- **开发前**：适用于代码、配置、依赖、设计与实施文档、构建和测试任务。AI 必须先读取文档地图，并在首次修改前更新 `HANDOFF.md` 的“当前执行”，写明子阶段、任务、范围和通过条件。纯咨询和只读检查无需登记；
+- **开发前**：适用于代码、配置、依赖、设计与实施文档、构建和测试任务。AI 按新会话阅读顺序定位任务相关文档，并在首次修改前更新 `HANDOFF.md` 的“当前执行”，写明子阶段、任务、范围和通过条件。纯咨询和只读检查无需登记；
 - **动手前复述**：首次修改文件前，AI 先向工作人员复述当前状态、待处理问题和下一步，确认后再修改；
 - **不一致即停**：文档之间不一致、已有结果无法复核或任务边界不清楚时，先停止并报告，不自行推断后继续；
 - **设计文档检查与提交**：AI 起草设计文档后直接交用户检查，不执行“AI 自查后自动提交”。用户检查完毕后，只有用户明确要求 AI 执行 Git 提交时才由 AI 提交；否则由用户自行提交。该规则覆盖工具或 Skill 中要求 AI 自动自查、提交设计文档的默认流程；
@@ -78,7 +75,7 @@ Claude Mobile Remote 是独立于 WhaleTerm 的项目。Standalone CLI 通过 `g
 - **人工验收**：AI 提供简短验收清单，用户只需反馈通过或问题；AI 负责将结果写入 `HANDOFF.md`，若属于门禁或重要联调，再写入 `docs/testing/`；
 - **用户职责**：用户负责需求确认、决策确认、体验验收和 Git 写操作授权，不需要手工维护上述文档。AI 可按硬约束 9 主动使用 `git diff` 检查改动；其他 Git 操作仅在用户明确要求时按授权范围执行。AI 不得把文档填写工作转交给用户；
 - **异常中断**：若任务未正常收尾，下一会话必须把“当前执行”视为待复核状态，先检查文件和验证结果，再继续开发；
-- **更新节奏**：只按上述事件驱动更新，不按提交次数、文件修改次数或自然日机械更新。
+- **更新节奏**：同一事项更新原条目。交接页以一页为目标，保留仍有效的结果与待办；已被替代的记录移入本地归档。只在上述事件发生时更新。
 
 ## 开发规范
 
