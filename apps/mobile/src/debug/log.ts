@@ -39,8 +39,16 @@ export function recordPCProbe(key: string, target: string, result: PCConnectionR
 }
 const listeners = new Set<() => void>()
 function publish() { listeners.forEach((listener) => listener()) }
+function safeLogTarget(raw: string): string {
+  try {
+    const url = new URL(raw)
+    if (!['http:', 'https:', 'ws:', 'wss:'].includes(url.protocol)) return '目标地址不可显示'
+    url.username = ''; url.password = ''; url.search = ''; url.hash = ''
+    return `${url.origin}${url.pathname}`
+  } catch { return '目标地址不可显示' }
+}
 function append(entry: Omit<DebugEntry, 'id' | 'time'>) {
-  snapshot = { ...snapshot, entries: [...snapshot.entries.slice(-199), { ...entry, id: ++sequence, time: Date.now() }] }
+  snapshot = { ...snapshot, entries: [...snapshot.entries.slice(-199), { ...entry, ...(entry.target ? { target: safeLogTarget(entry.target) } : {}), id: ++sequence, time: Date.now() }] }
   publish()
 }
 export const debugLog = {

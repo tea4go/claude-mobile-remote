@@ -21,19 +21,24 @@ export class DebugLog {
     const path = /^(?:wss?):\/\/[^/?#]+(\/ws|\/session\/v1)(?:[?#]|$)/.exec(raw)?.[1] ?? ''
     const route = path === '/session/v1' ? '7330 会话入口' : '会话直连'
     const metric = connectionMetric(code, value)
-    this.entries.push({ time: Date.now(), code, target: raw, sessionId,
+    this.entries.push({ time: Date.now(), code, target: this.safeLogTarget(raw), sessionId,
       detail: `连接 #${id} ${this.target(raw)}${path} | ${route} | 阶段=${stage} | 耗时=${elapsedMs}ms${metric.length > 0 ? ' | ' + metric : ''}${detail.length > 0 ? ' | ' + detail : ''}` })
     if (this.entries.length > 200) this.entries.shift()
     this.emit()
   }
   pcProbe(url: string, pcName: string, detail: string, ok: boolean): void {
-    this.entries.push({ time: Date.now(), code: ok ? 'pc_probe_ok' : 'pc_probe_failed', target: url, pcName, detail })
+    this.entries.push({ time: Date.now(), code: ok ? 'pc_probe_ok' : 'pc_probe_failed', target: this.safeLogTarget(url), pcName, detail })
     if (this.entries.length > 200) this.entries.shift()
     this.emit()
   }
   target(raw: string): string {
     const match = /^(wss?):\/\/([a-zA-Z0-9.\-]+|\[[a-fA-F0-9:]+\])(?::([0-9]+))?(?:\/|$)/.exec(raw)
     return match === null ? '目标地址不可显示' : `${match[1]}://${match[2]}:${match[3] ?? (match[1] === 'wss' ? '443' : '80')}`
+  }
+  private safeLogTarget(raw: string): string {
+    const match = /^(https?|wss?):\/\/(?:[^/?#@]*@)?(\[[a-fA-F0-9:.]+\]|[a-zA-Z0-9.\-]+)(?::([0-9]+))?(\/[^?#]*)?(?:[?#][\s\S]*)?$/.exec(raw)
+    if (match === null) return '目标地址不可显示'
+    return `${match[1]}://${match[2]}${match[3] ? ':' + match[3] : ''}${match[4] ?? '/'}`
   }
   host(diagnostic: SessionDiagnostic, sessionId: string = ''): void {
     // Only the decoder's closed enum and bounded numeric fields are serialized.

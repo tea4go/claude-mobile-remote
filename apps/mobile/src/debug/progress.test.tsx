@@ -68,7 +68,7 @@ test('runtime forwards host diagnostic and lifecycle failures to panel without o
  socket.onmessage?.({data:wire(event('turn_failed',2,{turnStatus:'failed',error:{code:'host_error',message:'RAW SECRET'}}))})
  const logs=debugLog.getSnapshot().entries.filter(e=>e.category==='host')
  expect(logs).toHaveLength(2)
- expect(logs[0]).toMatchObject({code:'api_retry',target:'ws://host:9000',level:'warn'})
+ expect(logs[0]).toMatchObject({code:'api_retry',target:'ws://host:9000/private',level:'warn'})
  expect(logs[1].code).toBe('turn_failed')
  expect(debugLog.exportText()).not.toMatch(/password|PRIVATE|SECRET|RAW/)
  runtime.closeAll()

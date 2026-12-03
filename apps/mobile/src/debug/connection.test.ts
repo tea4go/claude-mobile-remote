@@ -31,8 +31,8 @@ test('error and late close retain original connection/attempt, raw reason exclud
   expect(client.connectionState()).toBe('connecting')
   expect(close).toHaveBeenCalledTimes(1)
   expect(debugLog.exportText()).toContain('private-session')
-  expect(debugLog.exportText()).toContain('ws://host:9000/path?secret=token')
-  expect(debugLog.exportText()).not.toMatch(/hidden-token|never read/)
+  expect(debugLog.exportText()).toContain('ws://host:9000/path')
+  expect(debugLog.exportText()).not.toMatch(/secret=token|hidden-token|never read/)
   client.close()
 })
 test('timeout includes event code, stage, elapsed and deadline; local close recorded', () => {

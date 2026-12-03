@@ -1,6 +1,6 @@
 # HANDOFF.md — Claude Mobile Remote 交接文档
 
-更新于 2026-11-26。新会话先读 [AGENTS.md](AGENTS.md)，再按任务查阅 [DECISIONS.md](DECISIONS.md)、[REQUIREMENTS.md](REQUIREMENTS.md) 和[总体设计](docs/specs/2026-08-21-claude-mobile-remote-design.md)。
+更新于 2026-12-03。新会话先读 [AGENTS.md](AGENTS.md)，再按任务查阅 [DECISIONS.md](DECISIONS.md)、[REQUIREMENTS.md](REQUIREMENTS.md) 和[总体设计](docs/specs/2026-08-21-claude-mobile-remote-design.md)。
 
 ## 当前状态
 
@@ -20,7 +20,58 @@
 
 ## 当前执行
 
+- **1.1.6 Harmony / Android 测试发包（已归档，待验收）**：Harmony 日志同步保护 URL 用户信息、查询参数与片段，119 项测试和 23 文件逻辑检查通过；1.1.6（1000037）Release APP 编译、发布签名与验签、版本和 APP/HAP ZIP 检查通过。Android 共用端 741 项测试、生产构建、华为推送 Release 构建及签名验签通过，版本 1.1.6（13）。两包及 SHA256SUMS 归档 `.local-tools/releases/20261202-v1.1.6-test/run/`；均未上传后台或安装验收。iOS 22 已上传，TestFlight 处理状态待确认。
+
+- **日志 URL 凭证保护与 iOS TestFlight（已上传，待验收）**：用户确认保留地址路径和 session ID，隐藏 URL 凭证。iOS/Android 共用日志保存前移除 URL 用户信息、全部查询参数和片段；741 项测试、lint、生产构建、iOS Archive、签名及版本校验通过。1.1.6（22）Apple 返回 Upload succeeded / Uploaded package is processing，TestFlight 处理及安装待确认。IPA SHA-256：207f42572e4f446a875f00c7040b833332f405ea70090f4b82f76a0ab95058f3。Harmony 独立实现已同步并通过自动化，设备验收待完成。
+
+- **1.1.6 三端测试发包（iOS 已上传）**：iOS 22 的日志修复和上传已完成，更新列表位于 `.local-tools/releases/20261202-v1.1.6-test/run/更新列表.md`；Harmony 1000037 和 Android 13 已构建签名并归档，均待安装验收。
+
+- **HarmonyOS 上架演示视频（用户接受修订版）**：用户接受 `.local-tools/harmony-demo-videos-20261202-修订版/` 五段视频并将账号授权视频排在首位。已告知首段仍存在同步偏差，且配对 PC 原始 GIF 未包含启动服务操作。
+
+- **HarmonyOS 1.0.0 正式包 1000036（已交付）**：按用户要求以当前工作区隔离构建 MyPhone 发布签名 APP，本地最高构建号 1000035，后台最高号未核对；包含已验收的移动体验同步及未提交的 Harmony 宽屏授权页调整。119 项测试及 23 文件逻辑检查、API 24 Release 构建、华为验签、Profile/证书匹配、APP/HAP ZIP、包名版本和三设备类型核验通过。产物及更新列表在 `.local-tools/releases/20261202-harmony-v1.0.0-release-b1000036/`；未上传或安装正式包，后台接收待验证。详见 `docs/testing/2026-12-02-harmony-1.0.0-b1000036-release-build.md`。
+
+- **HarmonyOS 手机 1.0.0 重新装机（已安装，待用户验收）**：按用户要求以当前 Harmony 源码在隔离工程构建调试签名包 1.0.0（1000036），编译通过，手机覆盖安装和启动成功，设备信息核对版本及构建号一致；数据保留情况及真机体验待用户验证。
+
+- **HarmonyOS 手机 1.0.0 装机（已安装，待用户验收）**：用户已完成 PC/二合一截图，要求手机版本统一为 1.0.0。隔离工程使用既有调试签名构建 1.0.0（1000035），覆盖手机原 1.1.5（1000033）安装成功并启动，设备核对版本及构建号一致；截图页面和保留数据的实际表现待用户验收。
+
 - **12 月 2 日移动体验三端同步（用户验收通过）**：用户确认 iOS、Android 和 Harmony 验证通过。Android 定向 36 项测试、生产构建和 Debug APK 构建通过；Harmony 的 HTTP PC 探测、列表刷新和编辑、日志分级及缩放通过 119 项逻辑测试、23 文件逻辑检查和 API 24 未签名 HAP 构建及 ZIP 核验。Harmony 网络异常统一显示网络失败或超时，未细分系统原因。验收结论见 `docs/testing/2026-12-02-mobile-approve.md`。
+
+- **12 月 2 日 iOS 测试问题 6（用户验收通过）**：用户确认新版 WhaleTerm 的 PC 探测正常，并确认日志内容缩放真机验证通过。此前定向 10 项测试、生产构建和 iOS 资源同步通过。
+
+- **HarmonyOS PC/二合一模拟器截图准备（已安装，待用户截图）**：用户已完成平板截图；目标 127.0.0.1:5555 确认为 2in1，使用平板同一隔离工程及既有调试签名重新构建 1.0.0，构建、安装和启动成功。Account Kit 授权、配对及页面展示待用户在该设备验证；未操作平板。
+
+- **12 月 2 日 iOS 测试问题 5（已修复，待真机验收）**：首页及会话列表顶部 PC 状态只取共享 HTTP 探测；日志面板和导出按用户要求保留完整 HTTP / WS 地址及 session ID。用户日志含一次 7330 HTTP 404、其他地址 WS 超时和一台 7332 WS 成功心跳；首页刷新调用 HTTP，前台恢复和心跳可并行记录 WS。定向 97 项测试、生产构建及 iOS 资源同步通过；未做 iOS 原生构建或真机验收，404 原因仍需确认。详见 D143 和测试记录。
+
+- **HarmonyOS 平板模拟器签名验证（已安装，待验收）**：在隔离副本使用既有调试签名构建包含宽屏授权页修改的 1.0.0 HAP，JDK ZIP64 兼容参数下构建通过；目标 127.0.0.1:5557 确认为 tablet。原未签名包与签名包冲突，经用户确认后卸载旧包，签名 HAP 安装及启动成功，未新增模拟器 UDID 或重生成 Profile；Account Kit 和新布局待用户复验，另一台模拟器未操作。
+
+- **HarmonyOS 宽屏授权页（已修改，待设备复验）**：移除授权页内容 460 vp 限宽，保留两侧边距和授权逻辑；API 24 未签名 HAP 编译、压缩包完整性和 `git diff --check` 通过。尚未安装模拟器或验证宽屏视觉。此前模拟器安装未签名 HAP，Account Kit 失败原因尚无错误码确认；需用匹配应用的调试签名包复验并采集错误码，避免将签名问题当作确定结论。
+
+- **12 月 2 日 iOS 测试问题 4（已实施，待真机定位）**：日志统一字号、全屏和带标签的对象字段，PC 探测展示受控失败分类。首页单项与刷新共用 HTTP 7330 探测，但 PC 绿色状态也可来自已有 WebSocket，单项失败现说明探测结果及已有会话连接；实际失败原因尚待真机结果确认。定向 93 项测试、生产构建和 iOS 资源同步通过；未构建安装 iOS 包，验收后再同步 Android / Harmony。
+
+- **12 月 2 日 iOS 测试问题 3（已修复，待真机验收）**：日志面板区分电脑 HTTP 检测与会话心跳，连接、操作和宿主事件通过内存关联显示电脑名及会话列表标题；脱敏导出保留连接编号，不含会话标识。定向 75 项测试、生产构建及 iOS 资源同步通过；未构建安装原生包，iOS 验收后再同步 Android / Harmony。
+
+- **12 月 2 日刷新结果纠正（已修复，待复验）**：按用户纠正，等待当前列表会话连接尝试并提示当前已连接、未连接和连接中数量，最长等待 32 秒；电脑 HTTP 探测不参与会话结果统计。离开页面或开始新刷新取消等待；定向 65 项测试、生产构建和 iOS 资源同步通过，未构建安装及真机验收。详见 `docs/testing/2026-12-02-mobile-approve.md`。
+
+- **12 月 2 日 iOS 测试问题 2（已修复，待复验）**：刷新提示说明已请求刷新会话状态；电脑编辑页返回来源页面统一返回动画；日志行统一宽度，显示简短事件和地址，完整诊断仍可导出。定向 86 项测试、生产构建、iOS 资源同步及 `git diff --check` 通过；未构建安装或真机复验，Android / Harmony 待 iOS 验收。详见 `docs/testing/2026-12-02-mobile-approve.md`。
+
+- **12 月 2 日 iOS 验收反馈（已修复，待复验）**：刷新 Toast 不再把 HTTP 探测比例当作会话可用数；PC 左滑与会话卡使用相同圆角容器；日志标题区分筛选数量与缓存总数并说明完整导出。用户日志 200 条包含 41 条 ERROR，多会话重连引起，失败仍保留以便排查。定向 83 项测试、生产构建、iOS 资源同步及 lint（有既存警告）通过；未构建安装或真机复验。iOS 验收后再同步 Android / Harmony。详见 `docs/testing/2026-12-02-mobile-approve.md`。
+
+- **12 月 2 日移动体验优化（iOS 待验收）**：已实现 iOS 共用层首页每次进入 HTTP 探测、列表进入与下拉刷新、PC 左滑编辑、日志分级和横向滚动；WhaleTerm 7330 新增无凭证固定响应 HTTP 健康接口。PC quickpair Go 测试、共享端全量 732 项（随后新增原生 HTTP 定向测试通过）、生产构建、lint（有既存警告）和 iOS 资源同步通过，未做 iOS 真机或更新 PC 安装。旧 PC 无接口时检测不可用，但已有会话连接仍可用。需先重建 PC 与 iOS、用户验收后再同步 Android 和 Harmony，详见 `docs/testing/2026-12-02-mobile-approve.md`。
+
+- **HarmonyOS 1.0.0 正式包（已交付）**：用户授权自行决定构建号，按本地最高 1000033 递增为 1000034；华为后台最高构建号未核对。当前源码隔离构建 API 24 Release APP，MyPhone 发布签名及 Profile/证书核验通过，APP/HAP 完整性、包名、版本、Release 和 phone/tablet/2in1 声明核对通过；Harmony 118 项测试及 22 文件逻辑检查通过。产物与更新列表位于 `.local-tools/releases/20261202-harmony-v1.0.0-release-b1000034/`；未上传或安装，实际设备与后台接收待验证。消息顺序问题仍未解决。详见 `docs/testing/2026-12-02-harmony-1.0.0-b1000034-release-build.md`。
+
+- **问题记录 2 改造已暂停并回退**：按用户要求撤销本轮 PC 时间线分页、v17 协议和三端旧协议保序代码；保留原问题记录及历史验证证据。Go 全量测试、共享端协议与 reducer 253 项、HarmonyOS parity 95 项以及 `git diff --check` 通过，未做真机验证。移动端重连顺序问题仍未解决，恢复前须重新确认实施方案。
+
+
+
+- **HarmonyOS 多设备包声明（配置及编译验证通过）**：entry 模块已声明 `phone`、`tablet`、`2in1`；API 24 Debug 未签名 HAP 构建及 ZIP 完整性检查通过，包内 module.json 确认包含三种类型。尚未生成签名 Release APP 或在开发者后台验证勾选，平板和 PC/2in1 实际体验待验收；正式发包须按发包手册确认后台最高构建号。
+
+
+
+
+
+
+- **1.1.5 三端测试发包（已交付）**：用户确认统一版本 1.1.5，源码 8329ee4、上轮基线 09591a2。iOS 21 已获 Apple 接收并开始处理；HarmonyOS 1000033 邀请测试 APP、Android 12 华为推送 APK 已发布签名、验签和归档。共享端 730 项测试、HarmonyOS 118 项及 22 文件逻辑检查通过，三份 ZIP 与 SHA-256 复核通过。更新列表和产物位于 `.local-tools/releases/20261201-v1.1.5-test/run/`；后台分发及安装验收待用户处理。详见 `docs/testing/2026-12-01-mobile-1.1.5-test-release.md`。
 
 - **HarmonyOS 关于与离线演示真机验收（用户验收通过）**：用户确认 1.0.0（1000032）装机验证通过；关于页面和未授权离线演示的实现、构建及既有自动化验证见下方记录。
 

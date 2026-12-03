@@ -1249,7 +1249,7 @@ test('v16 steering wait survives snapshots and leaves only one input after proce
 })
 
 
-test('PC health validates the response and logs full targets and session identifiers', () => {
+test('PC health logs paths and session identifiers without URL credentials', () => {
   const { pcHealthMessage } = load('session/pcHealth')
   const { DebugLog } = load('debug/log')
   assert.equal(pcHealthMessage(200, '{"service":"claude-mobile-remote","version":1}'), 'PC 探测连接成功')
@@ -1258,8 +1258,11 @@ test('PC health validates the response and logs full targets and session identif
   assert.match(pcHealthMessage(200, 'bad'), /响应不兼容/)
   const log = new DebugLog()
   log.pcProbe('http://example:7330/healthz', 'PC', 'ok', true)
-  log.connection(1, 'ws://example/ws?key=value', 'ready', 0, 'pong', 0, '', 'session-a')
+  log.connection(1, 'ws://user:password@example/ws?token=secret#fragment', 'ready', 0, 'pong', 0, '', 'session-a')
   assert.match(log.text(), /http:\/\/example:7330\/healthz/)
-  assert.match(log.text(), /ws:\/\/example\/ws\?key=value/)
+  assert.match(log.text(), /ws:\/\/example\/ws/)
+  assert.doesNotMatch(log.text(), /user|password|secret|fragment/)
+  log.pcProbe('http://user:password@example:7330/healthz?token=secret', 'PC', 'ok', true)
+  assert.doesNotMatch(log.text(), /user|password|secret/)
   assert.match(log.text(), /\[session\]: session-a/)
 })
