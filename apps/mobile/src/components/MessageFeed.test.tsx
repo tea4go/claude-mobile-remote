@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { useRef } from 'react'
 import { describe, expect, test, vi } from 'vitest'
 import MessageFeed from './MessageFeed'
+import { mergePCHistory } from './pcHistoryTimeline'
 import type { Message } from '../session/reducer'
 
 function claude(overrides: Partial<Extract<Message, { kind: 'claude' }>> = {}): Message {
@@ -56,6 +57,32 @@ describe('MessageFeed', () => {
     rerender(<DetailFeed text="第一段第二段" />)
     expect(scrollIntoView).not.toHaveBeenCalled()
     expect(screen.getByTestId('message-feed').style.overflowY).toBe('')
+  })
+
+  test('历史首屏定位到底部，前插一页后保留原消息的屏幕位置', () => {
+    function Detail({ ids }: { ids: string[] }) {
+      const ref = useRef<HTMLDivElement>(null)
+      return <div ref={ref} data-message-scroll="" data-testid="scroll">
+        <MessageFeed historyIds={new Set(ids)} messages={ids.map(id => input({ requestId: id }))} scrollContainerRef={ref} />
+      </div>
+    }
+    const view = render(<Detail ids={[]} />)
+    const scroll = screen.getByTestId('scroll')
+    Object.defineProperties(scroll, { scrollHeight: { value: 900 }, clientHeight: { value: 300 } })
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const index = Array.from(scroll.querySelectorAll('[data-history-id]')).indexOf(this)
+      return { top: index < 0 ? 0 : index * 200 - scroll.scrollTop } as DOMRect
+    })
+    try {
+      view.rerender(<Detail ids={['a', 'b']} />)
+      expect(scroll.scrollTop).toBe(900) // jsdom does not clamp to scrollHeight - clientHeight
+      fireEvent.scroll(scroll, { target: { scrollTop: 580 } })
+      view.rerender(<Detail ids={['a', 'b']} />)
+      expect(scroll.scrollTop).toBe(580)
+      fireEvent.scroll(scroll, { target: { scrollTop: 10 } })
+      view.rerender(<Detail ids={['older', 'a', 'b']} />)
+      expect(scroll.scrollTop).toBe(210)
+    } finally { rect.mockRestore() }
   })
 
   test('流式文本变化时在底部自动滚动', () => {
@@ -521,4 +548,20 @@ test('iOS 思考详情使用消息 Markdown，并保留没有正文的工具结�
   fireEvent.click(screen.getByRole('button', { name: /AskUserQuestion/ }))
   expect(await screen.findByRole('heading', { name: '已提交的答案' })).toBeInTheDocument()
   expect(screen.queryByText('工具已返回，结果没有可显示的文本。')).not.toBeInTheDocument()
+})
+
+test('重新进入 PC 历史会话后可从步骤打开 Agent 详情和结果', () => {
+  const messages = mergePCHistory([
+    { id: 'a', role: 'assistant', text: '', blocks: [
+      { kind: 'tool_use', id: 'use:t', toolUseId: 't', toolClass: 'builtin', toolName: 'Agent',
+        mcpServer: '', titleSummary: '检查配置', preview: '核对配置文件' },
+    ] },
+    { id: 'b', role: 'user', text: '', blocks: [
+      { kind: 'tool_result', id: 'result:t', toolUseId: 't', isError: false, output: '配置正确' },
+    ] },
+  ], [])
+  render(<MessageFeed messages={messages} loadToolDetail={vi.fn()} />)
+  fireEvent.click(screen.getByTestId('activity-group-summary'))
+  fireEvent.click(screen.getByRole('button', { name: /检查配置/ }))
+  expect(screen.getByRole('dialog')).toHaveTextContent('配置正确')
 })

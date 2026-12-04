@@ -1,8 +1,23 @@
-import { useRef, type TouchEvent } from 'react'
+import { useEffect, useRef, type TouchEvent } from 'react'
 
 export default function useEdgeBack(onEdgeBack?: () => void) {
   const edgeTouch = useRef<{ x: number, y: number, cancelled: boolean } | null>(null)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const element = ref.current
+    if (!element || !onEdgeBack) return
+    const lockAxis = (event: globalThis.TouchEvent) => {
+      const start = edgeTouch.current
+      if (!start || start.cancelled || event.touches.length !== 1) return
+      const dx = event.touches[0].clientX - start.x
+      const dy = Math.abs(event.touches[0].clientY - start.y)
+      if (dx > 3 && dx > dy && event.cancelable) event.preventDefault()
+    }
+    element.addEventListener('touchmove', lockAxis, { passive: false })
+    return () => element.removeEventListener('touchmove', lockAxis)
+  }, [onEdgeBack])
   return {
+    ref,
     onTouchStart: (event: TouchEvent) => {
       edgeTouch.current = null
       if (onEdgeBack === undefined || event.touches.length !== 1) return

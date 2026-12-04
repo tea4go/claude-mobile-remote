@@ -105,7 +105,7 @@ export default function ToolDetailPage({ title, status, onBack, subtools, ...con
 
   useEffect(() => { backButton.current?.focus() }, [])
   return createPortal(
-    <section className={`tool-detail-page mobile-page--${leaving ? 'exit-back' : 'enter-forward'}`} role="dialog" aria-modal="true" aria-label={title}
+    <section ref={edgeBack.ref} className={`tool-detail-page mobile-page--${leaving ? 'exit-back' : 'enter-forward'}`} role="dialog" aria-modal="true" aria-label={title}
       onAnimationEnd={event => { if (leaving && event.target === event.currentTarget && event.animationName === 'mobile-page-exit-back') onBack() }}
       onTouchStart={event => { event.stopPropagation(); edgeBack.onTouchStart(event) }}
       onTouchMove={event => { event.stopPropagation(); edgeBack.onTouchMove(event) }}

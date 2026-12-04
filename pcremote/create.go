@@ -5,6 +5,7 @@ import (
 	"os"
 	"slices"
 	"sort"
+	"time"
 )
 
 // SessionCreator uses the desktop host's session manager to create a session.
@@ -21,6 +22,7 @@ type createResult struct {
 	SessionID string `json:"sessionId,omitempty"`
 	Error     string `json:"-"`
 	indexed   bool
+	createdAt int64
 }
 
 func (s *Service) createStatus(device, id string, r map[string]any) {
@@ -84,7 +86,7 @@ func (s *Service) create(ctx context.Context, device string, req request, catalo
 		return
 	}
 	id, err := s.creator.CreateSession(context.WithoutCancel(ctx), req.Directory)
-	result := createResult{Directory: req.Directory, SessionID: id}
+	result := createResult{Directory: req.Directory, SessionID: id, createdAt: time.Now().UnixMilli()}
 	if err != nil || id == "" {
 		result.Error = "create_failed"
 	}
@@ -98,7 +100,7 @@ func (s *Service) create(ctx context.Context, device string, req request, catalo
 func (s *Service) includeCreated(device string, catalog *Catalog) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	pending := make(map[string]string)
+	pending := make(map[string]createResult)
 	for key, result := range s.creations {
 		if key.device != device || result.Error != "" || result.SessionID == "" || result.indexed {
 			continue
@@ -108,13 +110,17 @@ func (s *Service) includeCreated(device string, catalog *Catalog) {
 			s.creations[key] = result
 			continue
 		}
-		pending[result.SessionID] = result.Directory
+		pending[result.SessionID] = result
 	}
 	unresolved := catalog.Unresolved[:0]
 	for _, id := range catalog.Unresolved {
-		path, ok := pending[id]
+		result, ok := pending[id]
+		path := result.Directory
 		if !ok {
 			unresolved = append(unresolved, id)
+			continue
+		}
+		if owner, ok := s.creator.(LiveOwnership); ok && !owner.OwnsLiveSession(path, id) {
 			continue
 		}
 		index := slices.IndexFunc(catalog.Directories, func(dir Directory) bool { return dir.Path == path })
@@ -123,7 +129,11 @@ func (s *Service) includeCreated(device string, catalog *Catalog) {
 			index = len(catalog.Directories) - 1
 		}
 		dir := &catalog.Directories[index]
-		dir.Sessions = append(dir.Sessions, Summary{SessionID: id})
+		dir.Sessions = append(dir.Sessions, Summary{SessionID: id, Title: "新会话", LastModified: result.createdAt})
+		if catalog.drafts == nil {
+			catalog.drafts = make(map[string]string)
+		}
+		catalog.drafts[id] = path
 	}
 	catalog.Unresolved = unresolved
 	sort.Slice(catalog.Directories, func(i, j int) bool { return catalog.Directories[i].Path < catalog.Directories[j].Path })

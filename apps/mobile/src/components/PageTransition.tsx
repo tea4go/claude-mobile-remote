@@ -12,6 +12,7 @@ interface PageTransitionProps {
 }
 
 interface OutgoingPage {
+  key: string
   content: ReactNode
 }
 
@@ -34,21 +35,20 @@ export default function PageTransition({ pageKey, direction, children, onEdgeBac
     sequence: 0,
   }))
 
-  useLayoutEffect(() => {
+  if (transition.activeKey !== pageKey) {
     const previous = latestPage.current
-    if (previous.key !== pageKey) {
-      const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? true
-      setTransition((current) => ({
-        activeKey: pageKey,
-        outgoing: previous.key === 'restoring' || reducedMotion
-          ? null
-          : { content: previous.content },
-        direction,
-        sequence: current.sequence + 1,
-      }))
-    }
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? true
+    setTransition({
+      activeKey: pageKey,
+      outgoing: previous.key === 'restoring' || reducedMotion ? null : previous,
+      direction,
+      sequence: transition.sequence + 1,
+    })
+  }
+
+  useLayoutEffect(() => {
     latestPage.current = { key: pageKey, content: children }
-  }, [pageKey, direction, children])
+  }, [pageKey, children])
 
   useEffect(() => {
     if (transition.outgoing === null) return
@@ -67,7 +67,7 @@ export default function PageTransition({ pageKey, direction, children, onEdgeBac
     {...edgeBack}
   >
     {transition.outgoing !== null && <div
-      key={`outgoing:${transition.sequence}`}
+      key={transition.outgoing.key}
       className={`mobile-page mobile-page--exit-${transition.direction}`}
       aria-hidden="true"
       inert
@@ -75,7 +75,7 @@ export default function PageTransition({ pageKey, direction, children, onEdgeBac
       {transition.outgoing.content}
     </div>}
     <div
-      key={`active:${pageKey}`}
+      key={pageKey}
       data-mobile-page-active="true"
       data-mobile-page={pageKey}
       className={`mobile-page${animating ? ` mobile-page--enter-${transition.direction}` : ''}`}

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { decodePCCatalog, mergePCCatalog } from './pcCatalogCache'
+import { decodePCCatalog, refreshedPCCache } from './pcCatalogCache'
 
 const session = (sessionId: string) => ({ sessionId, title: sessionId, lastModified: 1 })
 
@@ -17,25 +17,8 @@ it('stores only summary fields and deduplicates session IDs', () => {
   })
 })
 
-it('refreshes visible directories and retains unresolved created sessions and absent directories', () => {
-  expect(mergePCCatalog({
-    directories: [
-      { path: '/a', sessions: ['old', 'created', 'move'].map(session) },
-      { path: '/b', sessions: ['keep', 'other-move'].map(session) },
-    ],
-    unresolved: [],
-  }, {
-    directories: [
-      { path: '/a', sessions: [session('fresh')] },
-      { path: '/c', sessions: ['move', 'other-move'].map(session) },
-    ],
-    unresolved: ['created'],
-  })).toEqual({
-    directories: [
-      { path: '/a', sessions: ['fresh', 'created'].map(session) },
-      { path: '/b', sessions: [session('keep')] },
-      { path: '/c', sessions: ['move', 'other-move'].map(session) },
-    ],
-    unresolved: ['created'],
-  })
+it('drops missing sessions and creation IDs on a successful refresh', () => {
+  const catalog = { directories: [{ path: '/a', sessions: [session('live')] }], unresolved: ['gone'] }
+  const previous = { directories: [{ path: '/b', sessions: [session('gone')] }], unresolved: [] }
+  expect(refreshedPCCache({ catalog: previous, created: ['gone', 'live'] }, catalog)).toEqual({ catalog, created: ['live'] })
 })

@@ -10,7 +10,7 @@ vi.mock('@capacitor/preferences', () => ({ Preferences: { get: vi.fn(), set: vi.
 it('pages history on scroll, reuses it after remount, and refreshes on request', async () => {
   const request = vi.fn(async ({ type, before }: { type: string; before?: string }) => {
     switch (type) {
-      case 'catalog': return { directories: [{ path: '/project', sessions: [{ sessionId: 'session', title: '旧会话', lastModified: 1, status: 'needCheck' }] }] }
+      case 'catalog': return { directories: [{ path: '/project', sessions: [{ sessionId: 'session', title: '旧会话', lastModified: 1, status: 'needCheck' }, { sessionId: 'idle', title: '空闲会话', lastModified: 2 }] }] }
       case 'subscribe': throw new PCRemoteRequestError('session_read_only')
       case 'history': return before
         ? { messages: [{ id: 'earlier', role: 'user', text: '更早正文' }], before: '' }
@@ -27,7 +27,8 @@ it('pages history on scroll, reuses it after remount, and refreshes on request',
     const view = render(<PCRemotePage {...props} />)
     expect(await screen.findByLabelText('当前电脑 Test Mac')).toBeInTheDocument()
     expect(screen.getByText('ccPocket')).toBeInTheDocument()
-    const item = screen.getByTestId('session-list-item')
+    expect(screen.getByRole('img', { name: '已完成' })).toBeInTheDocument()
+    const item = screen.getByText('旧会话').closest('[data-session-id]')!
     expect(item.querySelectorAll('.project-session-list__row')).toHaveLength(1)
     expect(item.querySelector('.project-session-list__dot')).toBeNull()
     expect(screen.getByRole('img', { name: '等待处理' })).toBeInTheDocument()
@@ -62,6 +63,8 @@ it('opens the host-assigned session after creating it in a listed directory', as
       case 'create':
         expect(id).toMatch(/^[0-9a-f]{32}$/)
         return { directory: '/project', sessionId: 'host-session' }
+      case 'send_text': return { turnRequestId: 'turn-text' }
+      case 'send_attachments': return { turnRequestId: 'turn-image' }
       case 'subscribe': return {
         sessionId: 'host-session', seq: 0, sessionStatus: 'ready', sessionError: null,
         turn: { requestId: '', status: 'idle', pendingAction: null, message: '', error: null },
@@ -76,7 +79,10 @@ it('opens the host-assigned session after creating it in a listed directory', as
   })
   try {
     render(<PCRemotePage invitation={grant} native={false} onGrant={vi.fn()} onBack={vi.fn()} />)
-    fireEvent.click(await screen.findByRole('button', { name: '新建会话' }))
+    const create = await screen.findByRole('button', { name: '新建会话' })
+    await waitFor(() => expect(create).toBeEnabled())
+    expect(create.closest('.session-list-scroll')).toBeNull()
+    fireEvent.click(create)
     fireEvent.click(await screen.findByRole('button', { name: '/project' }))
     expect(await screen.findByTestId('attachment-toggle')).toBeEnabled()
     expect(screen.getByTestId('voice-input')).toBeEnabled()
@@ -89,13 +95,15 @@ it('opens the host-assigned session after creating it in a listed directory', as
     expect(request).toHaveBeenCalledWith({ type: 'send_text', directory: '/project', sessionId: 'host-session', text: '继续对话' })
     await waitFor(() => expect(screen.getByTestId('attachment-toggle')).toBeEnabled())
     fireEvent.change(screen.getByTestId('file-picker'), {
-      target: { files: [new File(['notes'], 'notes.txt', { type: 'text/plain' })] },
+      target: { files: [new File(['image'], 'photo.png', { type: 'image/png' })] },
     })
     fireEvent.click(screen.getByRole('button', { name: '发送' }))
     await waitFor(() => expect(request).toHaveBeenCalledWith({
       type: 'send_attachments', directory: '/project', sessionId: 'host-session', text: '',
-      attachments: [{ name: 'notes.txt', mediaType: 'text/plain', data: 'bm90ZXM=' }],
+      attachments: [{ name: 'photo.png', mediaType: 'image/png', data: 'aW1hZ2U=' }],
     }))
+    expect(await screen.findByRole('img', { name: 'photo.png' })).toHaveAttribute('src', 'data:image/png;base64,aW1hZ2U=')
+    expect(screen.getAllByText('等待处理').length).toBeGreaterThan(0)
     expect(request).toHaveBeenCalledWith({ type: 'catalog', created: ['host-session'] })
     expect(request).toHaveBeenCalledWith({ type: 'subscribe', directory: '/project', sessionId: 'host-session' })
     fireEvent.click(screen.getByLabelText('返回'))
@@ -119,6 +127,7 @@ it('keeps cached summaries usable offline and never restores message bodies', as
     await screen.findByText('无法连接电脑或读取目录')
     expect(screen.queryByRole('button', { name: '重新连接' })).toBeNull()
     expect(screen.getByLabelText('当前电脑 Offline Mac')).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: '状态待同步' })).toBeInTheDocument()
     fireEvent.click(screen.getByText('离线会话'))
     expect(screen.getByText('连接电脑后可读取会话详情')).toBeInTheDocument()
     expect(screen.queryByText('旧正文')).not.toBeInTheDocument()
@@ -339,5 +348,63 @@ it('animates list and detail in both directions and returns from an edge swipe',
   } finally {
     connect.mockRestore()
     vi.unstubAllGlobals()
+  }
+})
+
+it('opens a cached session while the directory refresh is pending and subscribes once', async () => {
+  const catalog = { directories: [{ path: '/project', sessions: [{ sessionId: 'slow', title: '缓存会话', lastModified: 1 }] }] }
+  vi.mocked(Preferences.get).mockResolvedValue({ value: JSON.stringify({ catalog, created: [] }) })
+  let finishRefresh!: (result: typeof catalog) => void
+  const pending = new Promise<typeof catalog>(resolve => { finishRefresh = resolve })
+  const request = vi.fn(async ({ type }: { type: string }) => {
+    if (type === 'catalog') return pending
+    if (type === 'history') return { messages: [{ id: '1', role: 'assistant', text: '会话正文' }] }
+    if (type === 'subscribe') throw new PCRemoteRequestError('session_read_only')
+  })
+  const grant = { pcId: 'slow', wsUrl: 'ws://192.0.2.1:8766/pc', deviceId: 'device', token: 'fixture' }
+  const connect = vi.spyOn(PCRemoteConnection, 'connect').mockResolvedValue({
+    grant, connection: { request, close: vi.fn(), onDisconnect: vi.fn() } as unknown as PCRemoteConnection,
+  })
+  try {
+    render(<PCRemotePage native invitation={grant} onGrant={vi.fn()} onBack={vi.fn()} />)
+    await waitFor(() => expect(request).toHaveBeenCalledWith({ type: 'catalog', created: [] }))
+    expect(screen.queryByText('正在加载…')).toBeNull()
+    fireEvent.click(screen.getByText('缓存会话'))
+    expect(await screen.findByText('会话正文')).toBeInTheDocument()
+    await act(async () => finishRefresh(catalog))
+    expect(request.mock.calls.filter(([msg]) => msg.type === 'subscribe')).toHaveLength(1)
+  } finally {
+    connect.mockRestore()
+    vi.mocked(Preferences.get).mockReset()
+  }
+})
+
+it('restores a visible detail after the new socket has synchronized its catalog', async () => {
+  const grant = { pcId: 'resume', wsUrl: 'ws://192.0.2.1:8766/pc', deviceId: 'device', token: 'fixture' }
+  const requests: string[][] = []
+  const connect = vi.spyOn(PCRemoteConnection, 'connect').mockImplementation(async () => {
+    const calls: string[] = []
+    requests.push(calls)
+    const request = async ({ type }: { type: string }) => {
+      calls.push(type)
+      if (type === 'catalog') return { directories: [{ path: '/dir', sessions: [{ sessionId: 'resume', title: '恢复测试', lastModified: 1 }] }] }
+      if (type === 'history') return { messages: [], before: '' }
+      if (type === 'subscribe' && calls.includes('catalog')) return {
+        sessionId: 'resume', seq: 1, sessionStatus: 'ready', sessionError: null,
+        turn: { status: 'idle', pendingAction: null }, queueDepth: 0, queuedRequests: [],
+      }
+      throw new PCRemoteRequestError('session_read_only')
+    }
+    return { grant, connection: { request, onDisconnect: vi.fn(), close: vi.fn() } as unknown as PCRemoteConnection }
+  })
+  try {
+    render(<PCRemotePage invitation={grant} native={false} onGrant={vi.fn()} onBack={vi.fn()} />)
+    fireEvent.click(await screen.findByText('恢复测试'))
+    await waitFor(() => expect(screen.getByTestId('attachment-toggle')).toBeEnabled())
+    fireEvent(document, new Event('visibilitychange'))
+    await waitFor(() => expect(requests[1]).toEqual(['catalog', 'subscribe', 'history']))
+    expect(screen.getByTestId('attachment-toggle')).toBeEnabled()
+  } finally {
+    connect.mockRestore()
   }
 })

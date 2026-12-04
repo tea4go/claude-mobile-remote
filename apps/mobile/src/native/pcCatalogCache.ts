@@ -33,21 +33,9 @@ export function decodePCCatalog(value: unknown): PCCatalog | undefined {
   return { directories: clean, unresolved: unresolved ?? [] }
 }
 
-export function mergePCCatalog(previous: PCCatalog | undefined, fresh: PCCatalog): PCCatalog {
-  const directories = new Map((fresh.directories ?? []).map(directory => [
-    directory.path, { path: directory.path, sessions: [...(directory.sessions ?? [])] },
-  ]))
-  const seen = new Set([...directories.values()].flatMap(directory => directory.sessions.map(session => session.sessionId)))
-  const unresolved = new Set(fresh.unresolved ?? [])
-  for (const cached of previous?.directories ?? []) {
-    const current = directories.get(cached.path)
-    // The SDK does not report scan completeness for directories missing from the result.
-    const sessions = (cached.sessions ?? []).filter(session => !seen.has(session.sessionId) &&
-      (!current || unresolved.has(session.sessionId)))
-    if (current) current.sessions.push(...sessions)
-    else if (sessions.length) directories.set(cached.path, { path: cached.path, sessions })
-  }
-  return { directories: [...directories.values()].sort((a, b) => a.path.localeCompare(b.path)), unresolved: fresh.unresolved }
+export function refreshedPCCache(previous: PCCatalogCache, catalog: PCCatalog): PCCatalogCache {
+  const ids = new Set((catalog.directories ?? []).flatMap(directory => (directory.sessions ?? []).map(session => session.sessionId)))
+  return { catalog, created: previous.created.filter(id => ids.has(id)) }
 }
 
 export async function readPCCatalogCache(pcId: string): Promise<PCCatalogCache> {

@@ -102,3 +102,9 @@
 .session-list-auto-refresh { animation: list-refresh-reveal 220ms ease-out; height: 44px; display: flex; align-items: center; justify-content: center; }
 
 @keyframes list-refresh-reveal { from { height: 0; opacity: 0; } to { height: 44px; opacity: 1; } }
+
+.pc-session-list__footer { position: static; flex-shrink: 0; }
+.session-list-page:has(> .pc-session-list__footer) .project-session-list { padding-bottom: 12px; }
+
+.pc-catalog-refresh .adm-pull-to-refresh-head-content { top: 0; bottom: auto; }
+.pc-catalog-refresh--active .adm-pull-to-refresh-head { min-height: 44px; }

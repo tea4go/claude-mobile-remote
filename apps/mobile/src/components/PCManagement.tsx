@@ -206,14 +206,14 @@ export function PCList({ catalogComputers = [], claimInitialRefresh, allowInitia
       const reachable = probe?.ip === target.ip && probe.ok
       const actions = [
         ...(computer.edit ? [{ key: 'edit', text: <span role="img" aria-label="编辑电脑" className="pairing-pc-action-icon"><MoreOutline aria-hidden="true"/></span>, color: '#ff8a30', onClick: computer.edit }] : []),
-        ...(computer.remove ? [{ key: 'delete', text: <span role="img" aria-label="删除" className="pairing-pc-action-icon"><DeleteOutline aria-hidden="true"/></span>, color: 'danger', onClick: async () => {
+        ...(computer.remove && !refreshing && testing === null ? [{ key: 'delete', text: <span role="img" aria-label="删除" className="pairing-pc-action-icon"><DeleteOutline aria-hidden="true"/></span>, color: 'danger', onClick: async () => {
           if (await Dialog.confirm({ content: `删除 ${target.label} 的本机配对？`, confirmText: '删除', cancelText: '取消' })) {
             publishFeedback(null)
             await computer.remove?.()
           }
         } }] : []),
       ]
-      return <SwipeAction key={computer.id} className="pairing-pc-swipe" rightActions={disabled || refreshing || testing !== null ? [] : actions}>
+      return <SwipeAction key={computer.id} className="pairing-pc-swipe" rightActions={disabled ? [] : actions}>
         <div className="pairing-pc-item">
           <button type="button" className="pairing-pc-item__select" disabled={disabled} onClick={computer.open}>
             <SessionIcon name="pcStatus" size={28} style={{ color: reachable ? '#31a577' : probe ? '#d7353e' : '#8e9cb0' }} />
@@ -246,9 +246,9 @@ export function PCList({ catalogComputers = [], claimInitialRefresh, allowInitia
     {!onFeedback && <PCConnectionFeedback feedback={feedback}/>}
   </div>
 }
-export function PCEditor({ pc, onBack, onSave, onTest, compactFeedback, homeButton }: { homeButton?: ReactNode; compactFeedback?: boolean; pc: PCGroup<SessionListItem>; onBack: () => void; onSave: (profile: PCProfile) => Promise<void>; onTest: TestPC }) {
+export function PCEditor({ pc, onBack, onSave, onTest, compactFeedback, homeButton, address }: { address?: { initial: string; validate: (value: string) => boolean }; homeButton?: ReactNode; compactFeedback?: boolean; pc: PCGroup<SessionListItem>; onBack: () => void; onSave: (profile: PCProfile) => Promise<void>; onTest: TestPC }) {
   const [name, setName] = useState(pc.label)
-  const [ip, setIP] = useState(pcIP(pc))
+  const [ip, setIP] = useState(address?.initial ?? pcIP(pc))
   const [busy, setBusy] = useState(false)
   const [testing, setTesting] = useState(false)
   const [error, setError] = useState('')
@@ -256,7 +256,24 @@ export function PCEditor({ pc, onBack, onSave, onTest, compactFeedback, homeButt
   const controller = useRef<AbortController | null>(null)
   useEffect(() => () => controller.current?.abort(), [])
   const edit = (setter: (value: string) => void) => (value: string) => { controller.current?.abort(); setter(value); setError(''); setResults([]); setBusy(false) }
-  function valid() { if (!name.trim()) { setError('请输入 PC 名称'); return false } try { replacePCIP('ws://127.0.0.1:7330/session/v1', ip.trim()); return true } catch { setError('请输入有效 IP，不含端口'); return false } }
+  function valid() {
+    if (!name.trim()) {
+      setError('请输入 PC 名称')
+      return false
+    }
+    if (address) {
+      if (address.validate(ip.trim())) return true
+      setError('请输入有效 IP，可附带端口')
+      return false
+    }
+    try {
+      replacePCIP('ws://127.0.0.1:7330/session/v1', ip.trim())
+      return true
+    } catch {
+      setError('请输入有效 IP，不含端口')
+      return false
+    }
+  }
   return <div className={`pc-editor mobile-settings-page${compactFeedback ? " native-mobile" : ""}`}>
     <div className="mobile-safe-area-header"><NavBar onBack={onBack} right={homeButton}>编辑连接</NavBar></div>
     <div className="pc-editor__body"><div className="pc-editor__fields">
@@ -265,7 +282,7 @@ export function PCEditor({ pc, onBack, onSave, onTest, compactFeedback, homeButt
     </div></div>
     <div className="pc-editor__footer" data-debug-bottom-actions>{error && <div role="alert" className="pairing-notice pairing-notice--error">{error}</div>}<Results results={results} ip={ip.trim()}/>
       <Button block color="primary" fill="outline" disabled={busy} onClick={async () => { if (!valid()) return; const current = new AbortController(); controller.current = current; setBusy(true); setTesting(true); setResults([]); const started = Date.now(); try { const result = await onTest(pc, ip.trim(), current.signal); if (result.every(item => item.ok)) await new Promise(resolve => setTimeout(resolve, Math.max(0, 600 - (Date.now() - started)))); if (!current.signal.aborted) setResults(result) } catch { if (!current.signal.aborted) setResults([{ sessionId: '', ok: false, port: '', token: '', message: '测试未完成，请重试' }]) } finally { if (!current.signal.aborted) { setBusy(false); setTesting(false) } } }}><SessionIcon name="testConnectButton" size={24}/> {busy ? '正在处理…' : '测试连接'}</Button>
-      <Button block color="primary" disabled={busy} onClick={async () => { if (!valid()) return; setBusy(true); try { await onSave({ name: name.trim(), ip: ip.trim() }) } catch { setError('保存失败，请重试'); setBusy(false) } }}>确认</Button>
+      <Button block color="primary" disabled={busy} onClick={async () => { if (!valid()) return; setBusy(true); try { await onSave({ name: name.trim(), ip: ip.trim() }) } catch (failure) { setError(failure instanceof Error ? failure.message : '保存失败，请重试'); setBusy(false) } }}>确认</Button>
     </div>
     {testing && <div className="pc-editor__loading" role="status" aria-label="正在测试连接"><span className="pc-testing"/></div>}
   </div>

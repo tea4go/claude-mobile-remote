@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import QuickPairForm, { quickPairUrl } from './QuickPairForm'
+import * as pcPairing from '../native/pcManualPairing'
 import * as history from '../native/recentPairingAddresses'
 class Socket {
  static OPEN=1;static last:Socket;readyState=1;sent:string[]=[]
@@ -162,4 +163,24 @@ test('six digit pairing distinguishes a dropped connection before and after open
  fireEvent.click(screen.getByText('连接'))
  act(() => { Socket.last.onopen?.(); Socket.last.onclose?.() })
  expect(await screen.findByRole('alert')).toHaveTextContent('已连接电脑，但未能获取验证码')
+})
+
+test('the main iOS connect button accepts the eight-digit PC invitation', async () => {
+  const address = { wsUrl: 'ws://192.0.2.3:9000/pc', pcId: 'qa' }
+  const find = vi.spyOn(pcPairing, 'findPCAddress').mockResolvedValue(address)
+  const onPCPair = vi.fn()
+  try {
+    render(<QuickPairForm iosDesign onPCPair={onPCPair} onPair={vi.fn()} />)
+    fireEvent.change(screen.getByRole('textbox', { name: 'PC IP' }), { target: { value: '192.0.2.3:9000' } })
+    fireEvent.click(screen.getByText('连接'))
+    const input = await screen.findByRole('textbox', { name: '八位验证码' })
+    expect(find).toHaveBeenCalledWith('192.0.2.3:9000', 'ws:')
+    fireEvent.change(input, { target: { value: '000123' } })
+    expect(screen.getByText('验证并连接').closest('button')).toBeDisabled()
+    fireEvent.change(input, { target: { value: '00012345' } })
+    fireEvent.click(screen.getByText('验证并连接'))
+    expect(onPCPair).toHaveBeenCalledWith({ ...address, code: '00012345' })
+  } finally {
+    find.mockRestore()
+  }
 })

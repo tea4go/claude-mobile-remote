@@ -26,8 +26,8 @@ func TestCatalogHistory(t *testing.T) {
 		id := fmt.Sprintf("00000000-0000-0000-0000-%012d", i+1)
 		ids = append(ids, id)
 		file := filepath.Join(dir, id+".jsonl")
-		data := fmt.Sprintf("{\"type\":\"user\",\"uuid\":\"a\",\"cwd\":%q,\"message\":{\"role\":\"user\",\"content\":\"one\"}}\n", cwd) +
-			"{\"type\":\"assistant\",\"parentUuid\":\"a\",\"uuid\":\"b\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"two\"}]}}\n"
+		data := fmt.Sprintf("{\"type\":\"user\",\"uuid\":\"a\",\"cwd\":%q,\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"one\"},{\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":\"image/gif\",\"data\":\"R0lGODlh\"}}]}}\n", cwd) +
+			"{\"type\":\"assistant\",\"parentUuid\":\"a\",\"uuid\":\"b\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"two\"},{\"type\":\"tool_use\",\"name\":\"Agent\",\"id\":\"agent-1\",\"input\":{\"description\":\"Inspect\"}}]}}\n"
 		if err := os.WriteFile(file, []byte(data), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -44,11 +44,11 @@ func TestCatalogHistory(t *testing.T) {
 		t.Fatalf("%+v", c)
 	}
 	p, err := c.History(cwd, ids[0], "", 1)
-	if err != nil || len(p.Messages) != 1 || p.Messages[0].Text != "two" || p.Before != "b" {
+	if err != nil || len(p.Messages) != 1 || len(p.Messages[0].Blocks) != 1 || p.Messages[0].Blocks[0].TitleSummary != "Inspect" || p.Messages[0].Text != "two" || p.Before != "b" {
 		t.Fatalf("%+v %v", p, err)
 	}
 	p, err = c.History(cwd, ids[0], p.Before, 1)
-	if err != nil || len(p.Messages) != 1 || p.Messages[0].Text != "one" || p.Before != "" {
+	if err != nil || len(p.Messages) != 1 || p.Messages[0].Text != "one" || len(p.Messages[0].Attachments) != 1 || p.Before != "" {
 		t.Fatalf("%+v %v", p, err)
 	}
 	if _, err = c.History(cwd, ids[1], "", 1); err == nil {

@@ -1,3 +1,4 @@
+import { debugLog } from '../debug/log'
 import { describe, expect, it, vi } from 'vitest'
 import { parsePCInvitation, PCRemoteConnection } from './pcRemote'
 
@@ -18,7 +19,7 @@ class FakeSocket extends EventTarget {
 }
 
 const address = { pcId: 'pc', wsUrl: 'ws://192.0.2.1:8766/pc' }
-const invitation = { ...address, code: '123456' }
+const invitation = { ...address, code: 'test-pairing-code' }
 const grant = { ...address, deviceId: 'device', token: 'fixture' }
 
 describe('PC remote protocol', () => {
@@ -39,7 +40,7 @@ describe('PC remote protocol', () => {
       socket.reply({ requestId: 'auth', data: null })
       const { connection } = await connecting
       const timedOut = expect(connection.request({ type: 'catalog' })).rejects.toThrow('电脑请求结果未知')
-      await vi.advanceTimersByTimeAsync(15000)
+      await vi.advanceTimersByTimeAsync(3000)
       await timedOut
       expect(socket.readyState).toBe(1)
       const next = connection.request({ type: 'catalog' })
@@ -53,6 +54,7 @@ describe('PC remote protocol', () => {
   })
 
   it('pairs once and authenticates a new connection with the device grant', async () => {
+    debugLog.clear()
     for (const credential of [invitation, grant]) {
       const socket = new FakeSocket()
       const onEvent = vi.fn()
@@ -75,6 +77,13 @@ describe('PC remote protocol', () => {
       const pending = connection.request({ type: 'catalog' })
       socket.close()
       await expect(pending).rejects.toThrow('电脑连接已断开')
+    }
+    const entries = debugLog.getSnapshot().entries
+    expect(entries.map(entry => entry.stage)).toEqual(expect.arrayContaining(['socket', 'pair', 'auth', 'catalog']))
+    expect(entries.map(entry => entry.code)).toContain('pc_request_closed')
+    const exported = debugLog.exportText()
+    for (const privateValue of [grant.token, invitation.code, '/example', 'Test Mac']) {
+      expect(exported).not.toContain(privateValue)
     }
   })
 })

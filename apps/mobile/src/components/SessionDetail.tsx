@@ -25,8 +25,11 @@ interface SessionDetailProps {
   textOnly?: boolean
   composerPlaceholder?: string
   hideComposer?: boolean
+  dynamicInputStatus?: boolean
+  historyIds?: ReadonlySet<string>
   historyControls?: ReactNode
   onRefreshHistory?: () => void
+  onReachFirst?: () => Promise<void>
   onLoadOlder?: () => void
   experience?: ExperiencePort | null
   record: SessionRecord
@@ -58,9 +61,12 @@ export default function SessionDetail({
   textOnly = false,
   composerPlaceholder,
   hideComposer = false,
+  dynamicInputStatus,
+  historyIds,
   historyControls,
   onRefreshHistory,
   onLoadOlder,
+  onReachFirst,
   experience,
   record,
   state,
@@ -98,7 +104,11 @@ export default function SessionDetail({
   useEffect(() => {
     const element = contentScrollRef.current
     if (!element) return
-    const update = () => setScrollEdges({ top: element.scrollTop <= 1, bottom: element.scrollHeight - element.clientHeight - element.scrollTop <= 1 })
+    const update = () => {
+      const top = element.scrollTop <= 1
+      const bottom = element.scrollHeight - element.clientHeight - element.scrollTop <= 1
+      setScrollEdges(previous => previous.top === top && previous.bottom === bottom ? previous : { top, bottom })
+    }
     element.addEventListener('scroll', update, { passive: true })
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update)
     observer?.observe(element)
@@ -173,7 +183,7 @@ export default function SessionDetail({
       <div className={`${topSafeArea ? 'mobile-safe-area-header' : ''} session-detail-header${onHome ? ' session-detail-header--home' : ''}`} style={GLASS_SURFACE_STYLE}>
         <NavBar back="" backIcon={<LeftOutline aria-label="返回" fontSize={24} />} onBack={onBack} right={<div className="session-detail-header-actions">
           {showReconnect && <Button size="mini" color="primary" onClick={onReconnect}>重新连接</Button>}
-          {onRefreshHistory && <Button size="mini" onClick={onRefreshHistory}>刷新历史</Button>}
+          {onRefreshHistory && <Button size="mini" disabled={managementBusy} onClick={onRefreshHistory}>刷新历史</Button>}
           {onHome && <HomeButton onClick={onHome} />}
         </div>}>
           <div className="session-detail-heading">
@@ -194,12 +204,12 @@ export default function SessionDetail({
       <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>
       <div
         ref={contentScrollRef}
-        data-testid="detail-scroll"
+        data-testid="detail-scroll" data-message-scroll=""
         onScroll={onLoadOlder ? event => {
           const element = event.currentTarget
           if (element.scrollHeight > element.clientHeight && element.scrollTop <= 24) onLoadOlder()
         } : undefined}
-        style={{ height: '100%', overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'contain', position: 'relative', isolation: 'isolate' }}
+        style={{ height: '100%', overflowY: 'auto', overflowX: 'hidden', overflowAnchor: 'none', overscrollBehavior: 'none', position: 'relative', isolation: 'isolate' }}
       >
       <div ref={contentRef}>
       {showDetailNotices && <div style={{ flexShrink: 0, padding: '8px 16px', display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -231,12 +241,16 @@ export default function SessionDetail({
       </div>}
       <div style={{ padding: '0 16px' }}>
         {historyControls}
-        <MessageFeed messages={state.messages} subagentTasks={state.subagentTasks} scrollContainerRef={contentScrollRef} loadToolDetail={loadToolDetail} connected={state.connection === 'connected'} />
+        <MessageFeed dynamicInputStatus={dynamicInputStatus} historyIds={historyIds} messages={state.messages} subagentTasks={state.subagentTasks} scrollContainerRef={contentScrollRef} loadToolDetail={loadToolDetail} connected={state.connection === 'connected'} />
       </div>
       </div>
       </div>
       {(!scrollEdges.top || !scrollEdges.bottom) && <div className="detail-scroll-navigation">
-        {!scrollEdges.top && <button type="button" className="composer-scroll-button" aria-label="到顶部" onClick={() => contentScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}>↑</button>}
+        {(!scrollEdges.top || onReachFirst) && <button type="button" className="composer-scroll-button" aria-label="到顶部" onClick={async () => {
+          const scroll = () => contentScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
+          if (onReachFirst) { await onReachFirst(); requestAnimationFrame(scroll) }
+          else scroll()
+        }}>↑</button>}
         {!scrollEdges.bottom && <button type="button" className="composer-scroll-button" aria-label="到底部" onClick={() => contentScrollRef.current?.scrollTo({ top: contentScrollRef.current.scrollHeight, behavior: 'smooth' })}>↓</button>}
       </div>}
       </div>

@@ -178,6 +178,10 @@ func (s *testActionSession) ResolveAction(_ context.Context, _ string, _ protoco
 	return nil
 }
 
+func (s *testActionSession) ToolDetail(turn, tool string) (protocol.ToolDetail, bool) {
+	return protocol.ToolDetail{Output: "complete"}, turn == "turn-a" && tool == "read"
+}
+
 func (s *testActionSession) SetPermissionMode(_ context.Context, mode protocol.PermissionMode) error {
 	if mode != protocol.PermissionModePlan {
 		return protocol.ErrInvalidInput
@@ -205,9 +209,35 @@ func (s *testActionSession) CancelTurn(_ context.Context, requestID string) erro
 	return nil
 }
 
+func (s *testActionSession) CancelQueued(_ context.Context, id string) error {
+	if id != "queued-cancel" {
+		return protocol.ErrInvalidInput
+	}
+	return nil
+}
+func (s *testActionSession) SteerQueued(_ context.Context, id string) error {
+	if id != "queued-steer" {
+		return protocol.ErrInvalidInput
+	}
+	return nil
+}
+
 type actionTestHost struct {
 	multiplexTestHost
 	action *testActionSession
+}
+
+func (h actionTestHost) RenameSession(dir, id, title string) error {
+	if dir != "dir" || id != "a" || title != "new title" {
+		return protocol.ErrSessionMismatch
+	}
+	return nil
+}
+func (h actionTestHost) DeleteSession(dir, id string) error {
+	if dir != "dir" || id != "b" {
+		return protocol.ErrSessionMismatch
+	}
+	return nil
 }
 
 func (h actionTestHost) ActionSession(dir, id string) (ActionSession, error) {
@@ -280,10 +310,17 @@ func TestPCMultiplexesSessions(t *testing.T) {
 			t.Fatalf("expected action rejection, got %v (%v)", frame, err)
 		}
 	}
+	send(request{Type: "rename_session", Directory: "dir", SessionID: "a", Text: "new title"})
+	send(request{Type: "delete_session", Directory: "dir", SessionID: "b"})
 	send(answer)
 
 	cancel := request{Type: "cancel_turn", Directory: "dir", SessionID: "a", TurnRequestID: "turn-a"}
+	if reply := send(request{Type: "tool_detail_get", Directory: "dir", SessionID: "a", TurnRequestID: "turn-a", ToolUseID: "read"}); reply["data"].(map[string]any)["output"] != "complete" {
+		t.Fatal(reply)
+	}
 	send(cancel)
+	send(request{Type: "cancel_queued", Directory: "dir", SessionID: "a", TurnRequestID: "queued-cancel"})
+	send(request{Type: "steer_queued", Directory: "dir", SessionID: "a", TurnRequestID: "queued-steer"})
 	for _, invalid := range []request{
 		{Type: "cancel_turn", Directory: "dir", SessionID: "b", TurnRequestID: "turn-a"},
 		{Type: "cancel_turn", Directory: "dir", SessionID: "a", TurnRequestID: "old-turn"},

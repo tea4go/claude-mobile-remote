@@ -4,7 +4,9 @@ import { parsePairingInput, parsePairingJson } from '../protocol/pairing'
 import { nativeExperience } from '../native/experience'
 import pasteIcon from '../assets/icons/svgs/session/paste_pari.svg'
 import SessionIcon from './SessionIcon'
-import { PairingCodeDialog, PairingLoading } from './PairingFeedback'
+import { findPCAddress } from '../native/pcManualPairing'
+import type { PCAddress, PCInvitation } from '../protocol/pcRemote'
+import { PairingCodeDialog, PairingLoading, PairingInputDialog } from './PairingFeedback'
 import { clearRecentPairingAddresses, readRecentPairingAddresses, rememberPairingAddress, validPairingAddress } from '../native/recentPairingAddresses'
 
 export function quickPairUrl(input: string): URL {
@@ -15,7 +17,7 @@ export function quickPairUrl(input: string): URL {
   url.pathname = '/quick-pair/v1'
   return url
 }
-export default function QuickPairForm({ onPair, disabled = false, iosDesign = false, revisedHome = false, onDismissPCFeedback, onScan, feedback, pcFeedback, onDismissFeedback, pcList, externalFeedbackKey }: { revisedHome?: boolean; onDismissPCFeedback?: () => void; externalFeedbackKey?: string | null; pcList?: ReactNode; pcFeedback?: ReactNode; onDismissFeedback?: () => void; feedback?: ReactNode; onPair: (text: string) => void; disabled?: boolean; iosDesign?: boolean; onScan?: () => void }) {
+export default function QuickPairForm({ onPCPair, onPair, disabled = false, iosDesign = false, revisedHome = false, onDismissPCFeedback, onScan, feedback, pcFeedback, onDismissFeedback, pcList, externalFeedbackKey }: { onPCPair?: (invitation: PCInvitation) => void; revisedHome?: boolean; onDismissPCFeedback?: () => void; externalFeedbackKey?: string | null; pcList?: ReactNode; pcFeedback?: ReactNode; onDismissFeedback?: () => void; feedback?: ReactNode; onPair: (text: string) => void; disabled?: boolean; iosDesign?: boolean; onScan?: () => void }) {
   const [ip,setIP]=useState(''), [code,setCode]=useState(''), [phase,setPhase]=useState('idle'), [error,setError]=useState('')
   const [toast, setToast] = useState('')
   const [latest, setLatest] = useState<'local' | 'pc' | 'external'>('external')
@@ -37,9 +39,11 @@ export default function QuickPairForm({ onPair, disabled = false, iosDesign = fa
     if (suppressRemember.current || legacy.current || !validPairingAddress(address)) return
     void rememberPairingAddress(address).then(() => readRecentPairingAddresses()).then(setRecent).catch(() => {})
   }
-  function stop() { clearTimeout(timer.current);const s=socket.current;socket.current=null;s?.close();request.current='';setPhase('idle') }
+  const discovery = useRef(0)
+  const pcAddress = useRef<PCAddress | undefined>(undefined)
+  function stop() { discovery.current++; pcAddress.current = undefined; clearTimeout(timer.current);const s=socket.current;socket.current=null;s?.close();request.current='';setPhase('idle') }
   useEffect(()=>{if(disabled)stop()},[disabled])
-  useEffect(()=>()=>{clearTimeout(timer.current);clearTimeout(blurTimer.current);socket.current?.close();socket.current=null},[])
+  useEffect(()=>()=>{discovery.current++;clearTimeout(timer.current);clearTimeout(blurTimer.current);socket.current?.close();socket.current=null},[])
   useEffect(() => { let active = true; void readRecentPairingAddresses().then((items) => { if (active) setRecent(items) }).catch(() => {}); return () => { active = false } }, [])
   useEffect(() => {
     if (!iosDesign || !focused || !validPairingAddress(ip.trim()) || legacy.current) return
@@ -69,10 +73,26 @@ export default function QuickPairForm({ onPair, disabled = false, iosDesign = fa
     try { const text = nativeExperience?.readPasteboard ? (await nativeExperience.readPasteboard()).text : await navigator.clipboard.readText(); acceptInput(text) }
     catch { setError('无法读取剪贴板，请使用系统粘贴') }
   }
-  function start() {
+  async function start() {
     stop();setError('');setCode('')
     if (iosDesign && legacy.current) { onPair(legacy.current); return }
     if (iosDesign && !validIP(ip)) { setLatest('local'); setToast('请输入有效的 IP 地址或配对信息'); return }
+    if (onPCPair) {
+      const attempt = discovery.current
+      setPhase('connecting')
+      try {
+        const address = await findPCAddress(ip, 'ws:')
+        if (discovery.current !== attempt) return
+        pcAddress.current = address
+        rememberAddress(ip)
+        setPhase('pc-code')
+        return
+      } catch {
+        if (discovery.current !== attempt) return
+        setPhase('idle')
+        // Older services use the six-digit quick-pair handshake.
+      }
+    }
     let url:URL;try{url=quickPairUrl(ip)}catch{setError('请输入有效 PC IP，可附带端口');return}
     const unavailable = `连接失败（${url.host}）。请核对电脑 IP、确认远程服务已开启，并检查手机网络`
     let s:WebSocket;try{s=new WebSocket(url)}catch{setError(unavailable);return}
@@ -156,6 +176,13 @@ export default function QuickPairForm({ onPair, disabled = false, iosDesign = fa
     {revisedHome && actions}
     <div className="quick-pair-ios__pc-scroll">{pcList}</div>
     </div>
+    {phase === 'pc-code' && <PairingInputDialog title="输入验证码" description="请输入 PC 上的八位验证码" submitText="验证并连接"
+      submitDisabled={code.length !== 8} onCancel={stop} onSubmit={() => {
+        const address = pcAddress.current
+        if (address && code.length === 8) { stop(); onPCPair?.({ ...address, code }); setCode('') }
+      }}>
+      <Input aria-label="八位验证码" type="tel" inputMode="numeric" maxLength={8} value={code} onChange={value => setCode(value.replace(/\D/g, ''))} />
+    </PairingInputDialog>}
     {phase === 'code' && <PairingCodeDialog code={code} error={error} onChange={setCode} onCancel={stop} onVerify={verify}/>}
     {(phase === 'connecting' || phase === 'verifying') && <PairingLoading message={phase === 'connecting' ? '正在连接…' : '正在验证…'} onCancel={stop}/>}
     {revisedHome ? !feedbackDismissed && visibleFeedback && !(latest === 'pc' && pcValue?.testing) && (

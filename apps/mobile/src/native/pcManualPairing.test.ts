@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { CapacitorHttp } from '@capacitor/core'
 import { PCRemoteConnection } from '../protocol/pcRemote'
-import { findPCInvitation, verifyPCGrantAddress } from './pcManualPairing'
+import { findPCAddress, verifyPCGrantAddress } from './pcManualPairing'
 
 vi.mock('@capacitor/core', async original => ({
   ...await original<typeof import('@capacitor/core')>(), CapacitorHttp: { get: vi.fn() },
@@ -14,20 +14,19 @@ beforeEach(() => {
 })
 
 it('discovers the default PC endpoint without sending the code over HTTP', async () => {
-  expect(await findPCInvitation('192.0.2.10', '01234567')).toEqual({
-    wsUrl: 'ws://192.0.2.10:8766/pc', pcId: 'pc', code: '01234567',
+  expect(await findPCAddress('192.0.2.10', 'ws:')).toEqual({
+    wsUrl: 'ws://192.0.2.10:8766/pc', pcId: 'pc',
   })
   expect(get).toHaveBeenCalledWith({
-    url: 'http://192.0.2.10:8766/pc', connectTimeout: 4000, readTimeout: 4000, disableRedirects: true,
+    url: 'http://192.0.2.10:8766/pc', connectTimeout: 3000, readTimeout: 3000, disableRedirects: true,
   })
 })
 
 it('rejects malformed input and responses from incompatible endpoints', async () => {
-  await expect(findPCInvitation('192.0.2.10/pc', '01234567')).rejects.toThrow('请输入')
-  await expect(findPCInvitation('192.0.2.10', '123456')).rejects.toThrow('请输入')
+  await expect(findPCAddress('192.0.2.10/pc', 'ws:')).rejects.toThrow('请输入')
   expect(get).not.toHaveBeenCalled()
   get.mockResolvedValue({ status: 200, data: { version: 2, pcId: 'pc' }, headers: {}, url: '' })
-  await expect(findPCInvitation('[2001:db8::1]:80', '01234567')).rejects.toThrow('未返回有效')
+  await expect(findPCAddress('[2001:db8::1]:80', 'ws:')).rejects.toThrow('未返回有效')
   expect(get).toHaveBeenCalledWith(expect.objectContaining({ url: 'http://[2001:db8::1]/pc' }))
 })
 

@@ -148,6 +148,22 @@ func (s *Service) cancelTurn(ctx context.Context, req request) error {
 	if err != nil {
 		return err
 	}
+	switch req.Type {
+	case "cancel_queued":
+		if target, ok := host.(interface {
+			CancelQueued(context.Context, string) error
+		}); ok {
+			return target.CancelQueued(ctx, req.TurnRequestID)
+		}
+		return protocol.ErrSessionUnavailable
+	case "steer_queued":
+		if target, ok := host.(interface {
+			SteerQueued(context.Context, string) error
+		}); ok {
+			return target.SteerQueued(ctx, req.TurnRequestID)
+		}
+		return protocol.ErrSessionUnavailable
+	}
 	target, ok := host.(CancellableSession)
 	if !ok {
 		return protocol.ErrSessionUnavailable
@@ -173,5 +189,13 @@ func (s *Service) applyCatalogLiveStatuses(catalog *Catalog) {
 				session.Status = status
 			}
 		}
+	}
+}
+
+func (s *Service) notifyInputAccepted(req request) {
+	if host, ok := s.creator.(interface {
+		InputAccepted(directory, sessionID string)
+	}); ok {
+		host.InputAccepted(req.Directory, req.SessionID)
 	}
 }

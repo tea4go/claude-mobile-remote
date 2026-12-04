@@ -39,7 +39,7 @@ func TestCreateDeduplicatesByDevice(t *testing.T) {
 	}
 	catalog := Catalog{Directories: []Directory{{Path: dir}}}
 	for _, device := range []string{"first", "first", "second"} {
-		if result := get(device, catalog); result["data"] != (createResult{Directory: dir, SessionID: "session"}) {
+		if result := get(device, catalog); result["data"].(createResult).SessionID != "session" {
 			t.Fatal(result)
 		}
 	}
@@ -48,7 +48,16 @@ func TestCreateDeduplicatesByDevice(t *testing.T) {
 	}
 	response := map[string]any{}
 	s.createStatus("first", "same", response)
-	if response["data"] != (createResult{Directory: dir, SessionID: "session"}) {
+	if response["data"].(createResult).Directory != dir {
 		t.Fatal(response)
+	}
+	fresh := Catalog{Unresolved: []string{"session"}}
+	s.includeCreated("first", &fresh)
+	row := fresh.Directories[0].Sessions[0]
+	if row.LastModified <= 0 || row.Title != "新会话" {
+		t.Fatal(row)
+	}
+	if _, err := fresh.History(dir, "session", "", 20); err != nil {
+		t.Fatal(err)
 	}
 }

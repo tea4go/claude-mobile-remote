@@ -1,21 +1,21 @@
 import { CapacitorHttp } from '@capacitor/core'
+import { recordConnection } from '../debug/log'
 import { validPairingAddress } from './recentPairingAddresses'
-import { PCRemoteConnection, type PCAddress, type PCGrant, type PCInvitation } from '../protocol/pcRemote'
+import { PCRemoteConnection, pcProbeTimeoutMs, type PCAddress, type PCGrant } from '../protocol/pcRemote'
 
-export async function findPCInvitation(address: string, code: string): Promise<PCInvitation> {
-  if (!validPairingAddress(address.trim()) || !/^\d{8}$/.test(code)) throw new Error('请输入有效的电脑 IP 和八位验证码')
-  return { ...await findPCAddress(address, 'ws:'), code }
-}
-
-async function findPCAddress(address: string, protocol: string): Promise<PCAddress> {
+export async function findPCAddress(address: string, protocol: string): Promise<PCAddress> {
   const target = address.trim()
   if (!validPairingAddress(target)) throw new Error('请输入有效的电脑 IP')
   const url = new URL(`${protocol === 'wss:' ? 'https:' : 'http:'}//${target}/pc`)
   if (!/\]:\d+$|^[^:]+:\d+$/.test(target)) url.port = '8766'
+  const started = Date.now()
+  const log = (code: string, message: string) => recordConnection(message, url.href, Date.now() - started, { code, stage: 'http' })
+  log('pc_lookup_started', '正在查询电脑服务')
   let response
   try {
-    response = await CapacitorHttp.get({ url: url.href, connectTimeout: 4000, readTimeout: 4000, disableRedirects: true })
+    response = await CapacitorHttp.get({ url: url.href, connectTimeout: pcProbeTimeoutMs, readTimeout: pcProbeTimeoutMs, disableRedirects: true })
   } catch {
+    log('pc_lookup_error', '电脑服务查询失败')
     throw new Error('无法连接电脑，请检查网络和 PC 级远程服务')
   }
   let data: unknown = response.data
@@ -24,8 +24,10 @@ async function findPCAddress(address: string, protocol: string): Promise<PCAddre
   }
   if (response.status !== 200 || !data || typeof data !== 'object' || !('version' in data) ||
       data.version !== 1 || !('pcId' in data) || typeof data.pcId !== 'string' || !data.pcId) {
+    log('pc_lookup_invalid', '电脑服务响应无效')
     throw new Error('电脑未返回有效的 PC 级服务信息')
   }
+  log('pc_lookup_ok', '已找到电脑服务')
   url.protocol = protocol
   return { pcId: data.pcId, wsUrl: url.href }
 }

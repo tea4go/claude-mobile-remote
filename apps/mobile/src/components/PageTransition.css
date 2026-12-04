@@ -20,7 +20,10 @@
 
 .mobile-page[data-mobile-page='list'],
 .mobile-page[data-mobile-page='settings'],
-.mobile-page[data-mobile-page='pcs'] {
+.mobile-page[data-mobile-page='pcs'],
+.mobile-page[data-mobile-page='pc-remote'],
+.mobile-page[data-mobile-page='pc-list'],
+.mobile-page[data-mobile-page^='pc-detail:'] {
   overflow: hidden;
 }
 

@@ -162,6 +162,7 @@ func (s *Service) Close() {
 }
 
 type request struct {
+	ToolUseID                                                                  string                    `json:"toolUseId,omitempty"`
 	TurnRequestID                                                              string                    `json:"turnRequestId,omitempty"`
 	PermissionMode                                                             protocol.PermissionMode   `json:"permissionMode,omitempty"`
 	Attachments                                                                []protocol.Attachment     `json:"attachments,omitempty"`
@@ -373,6 +374,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				if err != nil {
 					response["error"] = "input_rejected"
 				} else {
+					s.notifyInputAccepted(req)
 					response["data"] = map[string]string{"sessionId": req.SessionID, "turnRequestId": id}
 				}
 			case "send_attachments":
@@ -381,7 +383,21 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				} else if id, err := s.sendAttachments(r.Context(), req); err != nil {
 					response["error"] = "input_rejected"
 				} else {
+					s.notifyInputAccepted(req)
 					response["data"] = map[string]string{"sessionId": req.SessionID, "turnRequestId": id}
+				}
+			case "tool_detail_get":
+				response["error"] = "tool_detail_unavailable"
+				if resolver, ok := s.creator.(ActionHost); ok && s.maySubscribe(device, req, catalog) && protocol.ValidToolDetailID(req.ToolUseID) && protocol.ValidToolDetailID(req.TurnRequestID) {
+					host, err := resolver.ActionSession(req.Directory, req.SessionID)
+					if target, ok := host.(interface {
+						ToolDetail(string, string) (protocol.ToolDetail, bool)
+					}); err == nil && ok {
+						if detail, found := target.ToolDetail(req.TurnRequestID, req.ToolUseID); found {
+							delete(response, "error")
+							response["data"] = detail
+						}
+					}
 				}
 			case "set_permission_mode":
 				if !s.maySubscribe(device, req, catalog) {
@@ -389,7 +405,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				} else if err := s.setPermissionMode(r.Context(), req); err != nil {
 					response["error"] = "permission_mode_rejected"
 				}
-			case "cancel_turn":
+			case "cancel_turn", "cancel_queued", "steer_queued":
 				if !s.maySubscribe(device, req, catalog) {
 					response["error"] = "session_read_only"
 				} else if err := s.cancelTurn(r.Context(), req); err != nil {
@@ -400,6 +416,34 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					response["error"] = "session_read_only"
 				} else if err := s.resolveAction(r.Context(), req); err != nil {
 					response["error"] = "action_rejected"
+				}
+			case "rename_session", "delete_session":
+				host, ok := s.creator.(interface {
+					RenameSession(string, string, string) error
+					DeleteSession(string, string) error
+				})
+				if !ok || !s.maySubscribe(device, req, catalog) {
+					response["error"] = "session_unavailable"
+					break
+				}
+				if req.Type == "rename_session" {
+					title := strings.TrimSpace(req.Text)
+					if title == "" || len([]rune(title)) > 40 || host.RenameSession(req.Directory, req.SessionID, title) != nil {
+						response["error"] = "rename_failed"
+					}
+				} else if host.DeleteSession(req.Directory, req.SessionID) != nil {
+					response["error"] = "delete_failed"
+				} else {
+					stopWatch(req.SessionID)
+					delete(catalog.locations, req.SessionID)
+					s.mu.Lock()
+					for key, result := range s.creations {
+						if result.SessionID == req.SessionID && result.Directory == req.Directory {
+							result.Error = "session_deleted"
+							s.creations[key] = result
+						}
+					}
+					s.mu.Unlock()
 				}
 			case "create":
 				s.create(r.Context(), device, req, catalog, response)

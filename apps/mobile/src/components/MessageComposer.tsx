@@ -267,7 +267,7 @@ export default function MessageComposer({
       {(turnRunning || backgroundRunning) && <TurnLoading progress={progress} waiting={turnWaiting} backgroundOnly={!turnRunning} />}
       <div style={{ position: 'relative' }}>
         {blockedFeedback && !enabled && <div className="composer-disabled-feedback" role="status">{disabledReason}</div>}
-        <div style={{ ...SHELL_STYLE, ...(blockedFeedback && !enabled ? { borderColor: '#d97706', boxShadow: '0 0 0 3px rgba(217, 119, 6, 0.18)' } : {}) }}>
+        <div style={{ ...SHELL_STYLE, ...(!enabled ? { background: '#eceef1' } : {}), ...(blockedFeedback && !enabled ? { borderColor: '#d97706', boxShadow: '0 0 0 3px rgba(217, 119, 6, 0.18)' } : {}) }}>
           <div style={{ position: 'relative' }}>
             <TextArea
               ref={textAreaRef}

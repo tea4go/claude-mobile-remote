@@ -1054,3 +1054,11 @@ D145 WhaleTerm 历史续聊修订。已配对手机在线连接 WhaleTerm Remote
 ### D147 · 手机上的 WhaleTerm 会话删除范围
 
 用户确认手机可像 WhaleTerm 桌面端一样，终止目标运行中的会话并在 PC 上实际删除。会话改标题和删除作为「测试问题2」第 2.5 项降优先级。具体宿主接入和三端共用协议在实施前另行核对。
+
+D147 实施补充：测试问题5要求启用真实改名与删除。配对连接发送 rename_session（text 为新标题）或 delete_session，均携带 directory 与 sessionId，服务校验目录归属并委托宿主。三端可使用相同 JSON 请求和成功或错误回执。
+
+测试问题9按用户反馈以成功返回的 PC 目录替换本机摘要，离线或刷新失败时沿用上次缓存。PC 协议复用已有 cancel_queued、steer_queued 及会话队列能力标记，iOS、Android 和 HarmonyOS 均可按相同会话与请求标识实现，无平台依赖。
+
+测试问题10：PC 在线历史的用户消息可携带可选 attachments，沿用已校验的图片结构。工具详情按目录、会话、轮次和 toolUseId 在线读取，复用 ToolDetail。两者均为普通 JSON，iOS、Android 和 HarmonyOS 可实现，旧客户端可忽略新增字段。
+
+测试问题11：PC 历史消息增加可选 blocks，沿用三端已有工具调用与结果 JSON，旧端继续读取 text。使用 SDK 历史中的工具 ID 关联调用与结果。

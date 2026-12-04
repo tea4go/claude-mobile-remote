@@ -1,4 +1,4 @@
-import { recordHostDiagnostic } from '../debug/log'
+import { recordDomainDiagnostic } from '../debug/log'
 import {
   ProtocolClient,
   type ActionResolution,
@@ -385,9 +385,7 @@ export class SessionRuntimeManager {
         const state = this.store.getState().sessions[sessionId]
         const context = this.entries.get(sessionId)?.client.debugContext()
         if (state && domain.seq === state.seqBase + 1) {
-          if (domain.diagnostic) recordHostDiagnostic(domain.diagnostic, context)
-          else if (domain.kind === 'turn_failed' || domain.kind === 'session_failed') recordHostDiagnostic({ code: 'turn_failed' }, context)
-          else if (domain.kind === 'content_block' && domain.block?.kind === 'tool_result' && domain.block.isError) recordHostDiagnostic({ code: 'tool_failed' }, context)
+          recordDomainDiagnostic(domain, context)
         }
         const reminder = this.reminders.event(event.event, this.viewedSession())
         if (reminder !== null) this.onReminder?.(sessionId, event.event.seq, reminder)

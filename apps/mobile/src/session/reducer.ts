@@ -493,7 +493,7 @@ function applySnapshot(state: MobileState, snapshot: SessionSnapshot): MobileSta
     snapshotStartPending: turnActive && snapshot.turn.inputText ? snapshot.turn.requestId : '',
     progress: snapshot.turn.progress ?? null,
     progressRequestId: turnActive ? snapshot.turn.requestId : '',
-    subagentTasks: snapshot.subagentTasks,
+    subagentTasks: snapshot.subagentTasks?.map(task => task.status === 'running' && (snapshot.sessionStatus === 'stopped' || (snapshot.turn.status === 'cancelled' && snapshot.turn.requestId === task.requestId)) ? { ...task, status: 'cancelled' } : task),
     queueDepthHint: snapshot.queueDepth,
     queuedRequests: snapshot.queuedRequests,
     steeringRequests: snapshot.steeringRequests ?? [],
@@ -720,6 +720,7 @@ function applyEvent(state: MobileState, event: DomainEvent): MobileState {
       next.queueDepthHint = 0
       break
     case 'session_stopped':
+      next.subagentTasks = next.subagentTasks?.map(task => task.status === 'running' ? { ...task, status: 'cancelled' } : task)
       next.steeringRequests = []
       next.messages = markInputProcessing(next.messages, state.progressRequestId || event.requestId)
       if (next.turnStatus === 'running' || next.turnStatus === 'waiting') next.turnStatus = 'cancelled'
@@ -787,6 +788,7 @@ function applyEvent(state: MobileState, event: DomainEvent): MobileState {
     }
     case 'turn_completed':
     case 'turn_failed': {
+      if (event.turnStatus === 'cancelled') next.subagentTasks = next.subagentTasks?.map(task => task.requestId === event.requestId && task.status === 'running' ? { ...task, status: 'cancelled' } : task)
       next.steeringRequests = []
       next.messages = markInputProcessing(next.messages, event.requestId)
       next.turnStatus = event.kind === 'turn_failed' ? 'failed' : event.turnStatus === 'cancelled' ? 'cancelled' : 'completed'

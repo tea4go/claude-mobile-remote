@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/tea4go/claude-mobile-remote/protocol"
+
 	sdk "github.com/tea4go/claude-agent-sdk-go"
 )
 
@@ -23,6 +25,7 @@ type Catalog struct {
 	Directories []Directory `json:"directories"`
 	// Unresolved contains requested IDs absent from the readable catalog.
 	Unresolved []string `json:"unresolved"`
+	drafts     map[string]string
 	locations  map[string]string
 }
 
@@ -68,9 +71,11 @@ func ReadCatalog(created []string) (Catalog, error) {
 }
 
 type TextMessage struct {
-	ID   string `json:"id"`
-	Role string `json:"role"`
-	Text string `json:"text"`
+	Blocks      []protocol.ContentBlock `json:"blocks,omitempty"`
+	Attachments []protocol.Attachment   `json:"attachments,omitempty"`
+	ID          string                  `json:"id"`
+	Role        string                  `json:"role"`
+	Text        string                  `json:"text"`
 }
 type HistoryPage struct {
 	Messages []TextMessage `json:"messages"`
@@ -79,6 +84,9 @@ type HistoryPage struct {
 
 // History reads a page ending immediately before the cursor, or the latest page for an empty cursor.
 func (c Catalog) History(directory, id, before string, limit int) (HistoryPage, error) {
+	if path, ok := c.drafts[id]; ok && path == directory && before == "" && limit >= 1 && limit <= 100 {
+		return HistoryPage{}, nil
+	}
 	path, ok := c.locations[id]
 	if !ok || path != directory {
 		return HistoryPage{}, errors.New("session unavailable in directory")
@@ -96,17 +104,40 @@ func (c Catalog) History(directory, id, before string, limit int) (HistoryPage, 
 			continue
 		}
 		var parts []string
+		var images []protocol.Attachment
+		var blocks []protocol.ContentBlock
 		if m.Content.Kind == sdk.SessionContentTypeString {
 			parts = append(parts, m.Content.String)
 		} else {
 			for _, b := range m.Content.Blocks {
-				if b.Type == sdk.SessionBlockTypeText {
+				if b.Type == sdk.SessionBlockTypeToolUse && b.ID != "" && b.Name != "" {
+					block := protocol.ContentBlock{ID: "use:" + b.ID, Kind: protocol.BlockToolUse, ToolUseID: b.ID, ToolClass: protocol.ToolBuiltin, ToolName: b.Name, TitleSummary: protocol.ToolTitleSummary(b.Name, b.Input), Preview: protocol.ToolCallDetail(b.Name, b.Input).Input}
+					if pieces := strings.SplitN(b.Name, "__", 3); len(pieces) == 3 && pieces[0] == "mcp" {
+						block.ToolClass, block.MCPServer, block.ToolName = protocol.ToolMCP, pieces[1], pieces[2]
+					}
+					if m.ParentToolUseID != nil {
+						block.ParentToolUseID = *m.ParentToolUseID
+					}
+					blocks = append(blocks, block)
+				} else if b.Type == sdk.SessionBlockTypeToolResult && b.ToolUseID != "" {
+					failed := b.IsError != nil && *b.IsError
+					output, truncated := protocol.ToolOutput(b.Content)
+					block := protocol.ContentBlock{ID: "result:" + b.ToolUseID, Kind: protocol.BlockToolResult, ToolUseID: b.ToolUseID, IsError: &failed, Output: output, Truncated: truncated}
+					if m.ParentToolUseID != nil {
+						block.ParentToolUseID = *m.ParentToolUseID
+					}
+					blocks = append(blocks, block)
+				} else if b.Type == sdk.SessionBlockTypeText {
 					parts = append(parts, b.Text)
+				} else if m.Type == "user" && b.Type == sdk.SessionBlockTypeImage && b.Source["type"] == "base64" {
+					media, _ := b.Source["media_type"].(string)
+					data, _ := b.Source["data"].(string)
+					images = append(images, protocol.Attachment{MediaType: media, Data: data})
 				}
 			}
 		}
-		if body := strings.Join(parts, "\n"); body != "" {
-			visible = append(visible, TextMessage{m.UUID, m.Type, body})
+		if body := strings.Join(parts, "\n"); body != "" || len(images) > 0 || len(blocks) > 0 {
+			visible = append(visible, TextMessage{ID: m.UUID, Role: m.Type, Text: body, Attachments: images, Blocks: blocks})
 		}
 	}
 	end := len(visible)
@@ -120,6 +151,22 @@ func (c Catalog) History(directory, id, before string, limit int) (HistoryPage, 
 		end--
 	}
 	start := max(0, end-limit)
+	// Keep image-heavy pages within one upload-sized image budget. The
+	// preceding cursor includes every message deferred to the next read.
+	remaining := protocol.MaxAttachmentWireBytes
+	for i := end - 1; i >= start; i-- {
+		images, _ := protocol.DisplayImages(visible[i].Attachments)
+		size := 0
+		for _, image := range images {
+			size += len(image.Data)
+		}
+		if size > remaining {
+			start = i + 1
+			break
+		}
+		visible[i].Attachments = images
+		remaining -= size
+	}
 	page := HistoryPage{Messages: visible[start:end]}
 	if start > 0 {
 		page.Before = visible[start].ID

@@ -1,9 +1,8 @@
 import { PCAddressEditor } from './components/PCAddressEditor'
-import { PCManualPairing } from './components/PCManualPairing'
 import { PCRemotePage } from './components/PCRemotePage'
 import { pcGrants } from './native/pcGrants'
-import { decodePCCatalog, directoriesByActivity, mergePCCatalog, readPCCatalogCache, removePCCatalogCache, writePCCatalogCache } from './native/pcCatalogCache'
-import { parsePCInvitation, PCRemoteConnection, type PCGrant, type PCInvitation } from './protocol/pcRemote'
+import { decodePCCatalog, directoriesByActivity, refreshedPCCache, readPCCatalogCache, removePCCatalogCache, writePCCatalogCache } from './native/pcCatalogCache'
+import { pcProbeTimeoutMs, parsePCInvitation, PCRemoteConnection, type PCGrant, type PCInvitation } from './protocol/pcRemote'
 import { appDisplayName } from './appDisplayName'
 import HomeButton from './components/HomeButton'
 import appLogo from './assets/icons/app-logo.png'
@@ -124,6 +123,7 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
   async function probeComputer(grant: PCGrant, signal: AbortSignal) {
     const port = new URL(grant.wsUrl).port
     const result = { sessionId: '', port, token: '' }
+    const deadline = Date.now() + pcProbeTimeoutMs
     const socket = await PCRemoteConnection.connect(grant)
     const close = () => socket.connection.close()
     signal.addEventListener('abort', close, { once: true })
@@ -131,13 +131,13 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
       if (signal.aborted) return []
       const cache = isNativeMobile ? await readPCCatalogCache(grant.pcId) : { created: [] }
       if (signal.aborted) return []
-      const fresh = decodePCCatalog(await socket.connection.request({ type: 'catalog', created: cache.created }))
+      const fresh = decodePCCatalog(await socket.connection.request({ type: 'catalog', created: cache.created }, undefined, Math.max(0, deadline - Date.now())))
       if (!fresh) throw new Error('目录响应无效')
       if (signal.aborted) return []
-      const catalog = mergePCCatalog(cache.catalog, fresh)
-      if (isNativeMobile) await writePCCatalogCache(grant.pcId, { ...cache, catalog })
+      const refreshed = refreshedPCCache(cache, fresh)
+      if (isNativeMobile) await writePCCatalogCache(grant.pcId, refreshed)
       if (!signal.aborted) setPCDirectories(previous => ({
-        ...previous, [grant.pcId]: directoriesByActivity(catalog).map(directory => directory.path),
+        ...previous, [grant.pcId]: directoriesByActivity(fresh).map(directory => directory.path),
       }))
       return [{ ...result, ok: true, message: '电脑连接成功，目录已同步' }]
     } finally {
@@ -842,9 +842,9 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
         </div>
 
         {projectPairingCwd && !['ios', 'android'].includes(Capacitor.getPlatform()) && <p>请扫描目标电脑和目录下新会话的配对码：{projectPairingCwd}</p>}
-        <PairingForm revisedHome={isNativeMobile} onDismissPCFeedback={() => setPCFeedback(null)} compactPaths={pairingHome} pcFeedback={<PCConnectionFeedback feedback={pcFeedback} autoOpen={!isNativeMobile}/>} pcList={<PCList catalogComputers={pairedComputers.map(grant => ({
+        <PairingForm onPCPair={platform === 'ios' ? setPCRemote : undefined} revisedHome={isNativeMobile} onDismissPCFeedback={() => setPCFeedback(null)} compactPaths={pairingHome} pcFeedback={<PCConnectionFeedback feedback={pcFeedback} autoOpen={!isNativeMobile}/>} pcList={<PCList catalogComputers={pairedComputers.map(grant => ({
           id: grant.pcId,
-          name: grant.pcName,
+          name: grant.displayName || grant.pcName,
           address: new URL(grant.wsUrl).hostname,
           directories: pcDirectories[grant.pcId] ?? [],
           open: () => setPCRemote(grant),
@@ -881,7 +881,6 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
             appStore.getState().setPairingError('扫码暂不可用，请检查相机权限')
           })
         }} />
-        {platform === 'ios' && <PCManualPairing disabled={pairingProgress !== null || pairingSaving} onPair={setPCRemote} />}
         {buildInfo && <footer className="mobile-entry-page__build">{buildFooter}</footer>}
       </div>
     )
@@ -966,31 +965,41 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
     )
   }
 
+  const closeEditor = () => { setPairingDirection('back'); setEditingPCGrant(undefined) }
+  const closeRemote = () => { closeEditor(); setPCRemote(undefined) }
   const addressEditor = editingPCGrant && <PCAddressEditor grant={editingPCGrant}
-    onClose={() => setEditingPCGrant(undefined)}
+    onClose={closeEditor} onHome={closeRemote}
     onSave={async grant => {
       await pcGrants.save(grant)
       rememberComputer(grant)
       setPCRemote(current => current?.pcId === grant.pcId ? grant : current)
-      setEditingPCGrant(undefined)
+      closeEditor()
     }} />
 
+  let route = pageKey
+  let direction: 'forward' | 'back' = pageKey === 'list' ? listDirection : pageKey === 'pairing' ? pairingDirection : pageKey === 'settings' ? settingsDirection : 'forward'
   if (pcRemote) {
+    route = 'pc-remote'
+    direction = 'forward'
     const currentGrant = pairedComputers.find(grant => grant.pcId === pcRemote.pcId)
-    return <><div className="pc-address-background" inert={Boolean(addressEditor)}><PCRemotePage key={pcRemote.wsUrl} invitation={pcRemote} savedGrant={currentGrant} native={isNativeMobile} experience={experience}
-      onGrant={rememberComputer} onBack={() => setPCRemote(undefined)}
-      onEditAddress={isNativeMobile && currentGrant ? () => setEditingPCGrant(currentGrant) : undefined} /></div>{addressEditor}</>
+    pageContent = <PCRemotePage key={pcRemote.pcId} addressEditor={addressEditor} onCloseEditor={closeEditor} invitation={pcRemote} savedGrant={currentGrant} native={isNativeMobile} experience={experience}
+      onGrant={rememberComputer} onBack={closeRemote}
+      onEditAddress={isNativeMobile && currentGrant ? () => setEditingPCGrant(currentGrant) : undefined} />
+  } else if (addressEditor) {
+    route = 'pc-address'
+    direction = 'forward'
+    pageContent = addressEditor
   }
 
   if (demoOpen) return <DemoPage onHome={pairingHome ? goHome : undefined} onExit={() => setDemoOpen(false)} />
 
-  return <>{addressEditor}{toast && <div role="alert" style={{ position: 'fixed', zIndex: 3000, left: '50%', top: '45%', transform: 'translate(-50%, -50%)', maxWidth: '85%', padding: '10px 16px', borderRadius: 8, background: 'rgba(0,0,0,.8)', color: '#fff', textAlign: 'center', pointerEvents: 'none' }}>{toast.message}</div>}<DebugPanel pageKey={pageKey} sessions={sessions} /><div className="pc-address-background" inert={Boolean(addressEditor)}><PageTransition
-    pageKey={pageKey}
-    direction={pageKey === 'list' ? listDirection : pageKey === 'pairing' ? pairingDirection : pageKey === 'settings' ? settingsDirection : 'forward'}
-    onEdgeBack={editingPC ? closePCEditor : pageKey.startsWith('detail:') ? backToList : pageKey === 'list' && pairingHome ? goHome : pageKey === 'pairing' && canReturnFromPairing ? returnFromPairing : pageKey === 'settings' ? () => { setPairingDirection('back'); setSettingsPage(null) } : undefined}
+  return <>{toast && <div role="alert" style={{ position: 'fixed', zIndex: 3000, left: '50%', top: '45%', transform: 'translate(-50%, -50%)', maxWidth: '85%', padding: '10px 16px', borderRadius: 8, background: 'rgba(0,0,0,.8)', color: '#fff', textAlign: 'center', pointerEvents: 'none' }}>{toast.message}</div>}<DebugPanel pageKey={pageKey} sessions={sessions} /><PageTransition
+    pageKey={route}
+    direction={direction}
+    onEdgeBack={pcRemote ? undefined : addressEditor ? closeEditor : editingPC ? closePCEditor : pageKey.startsWith('detail:') ? backToList : pageKey === 'list' && pairingHome ? goHome : pageKey === 'pairing' && canReturnFromPairing ? returnFromPairing : pageKey === 'settings' ? () => { setPairingDirection('back'); setSettingsPage(null) } : undefined}
   >
     {pageContent}
-  </PageTransition></div></>
+  </PageTransition></>
 }
 
 export default App

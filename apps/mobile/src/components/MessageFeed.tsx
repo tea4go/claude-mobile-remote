@@ -1,7 +1,7 @@
 import './PendingActionCard.css'
 import SessionIcon from './SessionIcon'
-import { useEffect, useRef, useState, type RefObject } from 'react'
-import { Tag } from 'antd-mobile'
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { ImageViewer, Tag } from 'antd-mobile'
 import MessageMarkdown from './MessageMarkdown'
 import AiNotice from './AiNotice'
 import ActivityGroup, { ActivitySummary, type Activity } from './ActivityGroup'
@@ -15,6 +15,8 @@ import type { SubagentTask } from '../protocol/types'
 
 interface MessageFeedProps {
   messages: Message[]
+  dynamicInputStatus?: boolean
+  historyIds?: ReadonlySet<string>
   subagentTasks?: SubagentTask[]
   scrollContainerRef?: RefObject<HTMLDivElement | null>
   loadToolDetail?: LoadToolDetail
@@ -163,8 +165,10 @@ function ClaudeReply({ text }: { text: string }) {
   </div>
 }
 
-export default function MessageFeed({ messages, subagentTasks = [], scrollContainerRef, loadToolDetail, connected = true }: MessageFeedProps) {
+export default function MessageFeed({ messages, historyIds, subagentTasks = [], scrollContainerRef, loadToolDetail, dynamicInputStatus = Boolean(loadToolDetail), connected = true }: MessageFeedProps) {
   const feedRef = useRef<HTMLDivElement>(null)
+  const historyAnchor = useRef<{ id: string; offset: number } | null>(null)
+  const previousHeight = useRef<number | undefined>(undefined)
   const bottomRef = useRef<HTMLDivElement>(null)
   const nearBottomRef = useRef(true)
   const [expandedTurns, setExpandedTurns] = useState<Set<string>>(() => new Set())
@@ -182,12 +186,29 @@ export default function MessageFeed({ messages, subagentTasks = [], scrollContai
   }, [scrollContainerRef])
 
   // 用户接近底部时自动滚动；向上阅读时不强制拉回（§8）。
-  useEffect(() => {
-    if (nearBottomRef.current) {
-      bottomRef.current?.scrollIntoView?.({ block: 'end' })
+  useLayoutEffect(() => {
+    if (!scrollContainerRef) {
+      if (nearBottomRef.current) bottomRef.current?.scrollIntoView?.({ block: 'end' })
+      return
     }
-  }, [messages])
+    // On mount the ancestor ref may attach after this child's layout effect.
+    const container = scrollContainerRef.current ?? feedRef.current?.closest<HTMLElement>('[data-message-scroll]')
+    if (!container) return
+    const rows = feedRef.current?.querySelectorAll<HTMLElement>('[data-history-id]')
+    const first = rows?.[0]
+    const offset = (row: HTMLElement) => row.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop
+    const previous = historyAnchor.current
+    if (previous && rows && first?.dataset.historyId !== previous.id && !nearBottomRef.current) {
+      const anchor = Array.from(rows).find(row => row.dataset.historyId === previous.id)
+      if (anchor) container.scrollTop += offset(anchor) - previous.offset
+    } else if (nearBottomRef.current && previousHeight.current !== container.scrollHeight) {
+      container.scrollTop = container.scrollHeight
+    }
+    previousHeight.current = container.scrollHeight
+    historyAnchor.current = first ? { id: first.dataset.historyId!, offset: offset(first) } : null
+  })
 
+  const [preview, setPreview] = useState<string>()
   const displayItems = buildDisplayItems(messages, subagentTasks, loadToolDetail !== undefined)
   const drawerItem = drawer && (displayItems.find((item): item is ActivityItem =>
     item.kind === 'activities' && item.requestId === drawer.item.requestId &&
@@ -249,6 +270,7 @@ export default function MessageFeed({ messages, subagentTasks = [], scrollContai
           )
         }
         const message = item.message
+        const historyId = message.requestId && historyIds?.has(message.requestId) ? message.requestId : undefined
         if (message.kind === 'input') {
           // 输入消息（A5.1）：终端与其他手机输入无确认状态；本连接手机
           // 输入按 command_result 显示已接收/结果未知。
@@ -259,16 +281,16 @@ export default function MessageFeed({ messages, subagentTasks = [], scrollContai
               : message.status === 'unknown'
                 ? ' · 结果未知（连接已断开）'
                 : ''
-          const tip = loadToolDetail
+          const tip = dynamicInputStatus
             ? message.status === 'unknown' ? '结果未知（连接已断开）'
               : connected && message.status === 'accepted' && !message.processingStarted ? '等待处理' : ''
             : sourceLabel + statusLabel
           return (
-            <div key={index} style={{ alignSelf: 'flex-end', maxWidth: '80%' }}>
+            <div key={historyId ? `history-${historyId}` : index} data-history-id={historyId} style={{ alignSelf: 'flex-end', maxWidth: '80%' }}>
               <SelectableMessage selectionTone="inverse" style={{ background: '#3478f6', color: '#fff', borderRadius: 20, padding: '12px 16px' }}>
                 <MessageMarkdown text={inputDisplayText(message.text)} />
                 {message.attachments?.map((attachment, i) => <div key={i} style={{ marginTop: 6 }}>
-                  {attachment.data && /^image\/(jpeg|png|gif|webp)$/.test(attachment.mediaType) && <img alt={attachment.name} src={`data:${attachment.mediaType};base64,${attachment.data}`} style={{ display: 'block', maxWidth: '100%', maxHeight: 240, borderRadius: 8, objectFit: 'contain' }} />}
+                  {attachment.data && /^image\/(jpeg|png|gif|webp)$/.test(attachment.mediaType) && <button type="button" aria-label={`预览 ${attachment.name}`} className="composer-attachment-image" onClick={() => setPreview(`data:${attachment.mediaType};base64,${attachment.data}`)}><img alt={attachment.name} src={`data:${attachment.mediaType};base64,${attachment.data}`} style={{ display: 'block', maxWidth: '100%', maxHeight: 240, borderRadius: 8, objectFit: 'contain' }} /></button>}
                   <span style={{ fontSize: FONT_SIZE_COMPACT }}>{attachment.name}</span>
                 </div>)}
               </SelectableMessage>
@@ -294,7 +316,7 @@ export default function MessageFeed({ messages, subagentTasks = [], scrollContai
         }
         // Claude正文使用浅灰气泡，保留全宽Markdown和横向滚动空间。
         return (
-          <div key={`message-${index}`} style={{ alignSelf: 'stretch' }}>
+          <div key={historyId ? `history-${historyId}` : `message-${index}`} data-history-id={historyId} style={{ alignSelf: 'stretch' }}>
             <ClaudeTitle model={message.model} />
             {message.text !== '' && <ClaudeReply text={message.text} />}
             {/* 取消生效与“已请求取消”必须可区分（B2 §7）：此标记只在终态出现。 */}
@@ -307,6 +329,7 @@ export default function MessageFeed({ messages, subagentTasks = [], scrollContai
       })}
       {drawer && drawerItem && <ActivityGroup key={drawer.key} drawerOnly
         activities={drawerItem.activities} requestId={drawerItem.requestId} loadToolDetail={loadToolDetail} />}
+      {preview && <ImageViewer image={preview} visible getContainer={() => document.body} onClose={() => setPreview(undefined)} />}
       <div ref={bottomRef} />
     </div>
   )

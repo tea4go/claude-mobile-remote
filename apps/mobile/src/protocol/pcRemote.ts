@@ -1,6 +1,8 @@
+import { recordConnection, registerPCConnection } from '../debug/log'
 import type { Attachment, PermissionMode } from './types'
 import type { ActionResolution } from './client'
 const version = 1
+export const pcProbeTimeoutMs = 3000
 
 export interface PCAddress {
   pcId: string
@@ -12,6 +14,7 @@ export interface PCInvitation extends PCAddress {
 }
 
 export interface PCGrant extends PCAddress {
+  displayName?: string
   pcName?: string
   deviceId: string
   token: string
@@ -39,14 +42,17 @@ interface SessionTarget {
 type PCRequest =
   | { type: 'catalog'; created?: string[] }
   | ({ type: 'history'; before?: string; limit?: number } & SessionTarget)
+  | ({ type: 'rename_session'; text: string } & SessionTarget)
+  | ({ type: 'delete_session' } & SessionTarget)
   | { type: 'create'; directory: string }
   | { type: 'create_status'; createRequestId: string }
   | ({ type: 'subscribe' } & SessionTarget)
   | { type: 'unsubscribe'; sessionId: string }
   | ({ type: 'send_text'; text: string } & SessionTarget)
+  | ({ type: 'tool_detail_get'; turnRequestId: string; toolUseId: string } & SessionTarget)
   | ({ type: 'send_attachments'; text: string; attachments: Attachment[] } & SessionTarget)
   | ({ type: 'set_permission_mode'; permissionMode: PermissionMode } & SessionTarget)
-  | ({ type: 'cancel_turn'; turnRequestId: string } & SessionTarget)
+  | ({ type: 'cancel_turn' | 'cancel_queued' | 'steer_queued'; turnRequestId: string } & SessionTarget)
   | ({ type: 'resolve_action' } & SessionTarget & ActionResolution)
 
 function object(value: unknown): Record<string, unknown> | undefined {
@@ -77,7 +83,16 @@ export function parsePCInvitation(input: string, now = Date.now()): PCInvitation
   return { pcId, wsUrl: url.href, code }
 }
 
+const operationNames = {
+  auth: '验证授权', pair: '扫码配对', catalog: '同步目录', history: '读取历史', create: '新建会话',
+  create_status: '查询新建结果', subscribe: '订阅会话', unsubscribe: '取消订阅', rename_session: '重命名会话',
+  tool_detail_get: '读取工具详情', delete_session: '删除会话', send_text: '发送文本', send_attachments: '发送附件', set_permission_mode: '设置权限模式',
+  cancel_turn: '停止当前任务', cancel_queued: '取消排队', steer_queued: '优先处理排队消息', resolve_action: '处理待办',
+} satisfies Record<PCRequest['type'] | 'pair' | 'auth', string>
+
 interface Pending {
+  stage: keyof typeof operationNames
+  started: number
   resolve: (data: unknown) => void
   reject: (error: Error) => void
   timer: ReturnType<typeof setTimeout>
@@ -89,15 +104,30 @@ export class PCRemoteConnection {
   private readonly socket: WebSocket
   private readonly onEvent?: (sessionId: string, data: unknown) => void
 
+  private readonly target: string
+  private readonly connectionId: number
+
   private constructor(
     socket: WebSocket,
+    target: string,
+    connectionId: number,
     onEvent?: (sessionId: string, data: unknown) => void,
   ) {
+    this.target = target
+    this.connectionId = connectionId
     this.socket = socket
     this.onEvent = onEvent
     socket.addEventListener('message', this.receive)
-    socket.addEventListener('close', () => this.close())
-    socket.addEventListener('error', () => this.close())
+    socket.addEventListener('close', () => { this.log('socket_closed', 'socket', '电脑连接已断开'); this.close() })
+    socket.addEventListener('error', () => { this.log('socket_error', 'socket', '电脑连接错误'); this.close() })
+  }
+
+  debugContext() {
+    return { target: this.target, connectionId: this.connectionId }
+  }
+
+  private log(code: string, stage: string, message: string, started = Date.now()) {
+    recordConnection(message, this.target, Date.now() - started, { code, stage, connectionId: this.connectionId, protocolVersion: version })
   }
 
   static async connect(
@@ -105,17 +135,22 @@ export class PCRemoteConnection {
     onEvent?: (sessionId: string, data: unknown) => void,
     connectSocket = (url: string) => new WebSocket(url),
   ): Promise<{ connection: PCRemoteConnection; grant: PCGrant }> {
-    const socket = connectSocket(credential.wsUrl)
-    const connection = new PCRemoteConnection(socket, onEvent)
     const { pcId, wsUrl } = credential
+    const connectionId = registerPCConnection(`pc:${pcId}`)
+    recordConnection('正在连接电脑', wsUrl, 0, { code: 'started', stage: 'socket', connectionId })
+    let socket: WebSocket
+    try { socket = connectSocket(wsUrl) } catch (error) {
+      recordConnection('无法创建连接', wsUrl, 0, { code: 'constructor_error', stage: 'socket', connectionId })
+      throw error
+    }
+    const connection = new PCRemoteConnection(socket, wsUrl, connectionId, onEvent)
     try {
       const grant = await new Promise<PCGrant>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error('电脑连接超时')), 15000)
+        const timer = setTimeout(() => { connection.log('connect_timeout', 'connect', '电脑连接超时'); reject(new Error('电脑连接超时')) }, pcProbeTimeoutMs)
         const fail = () => { clearTimeout(timer); reject(new Error('电脑连接失败')) }
         socket.addEventListener('close', fail, { once: true })
         socket.addEventListener('open', () => {
-          clearTimeout(timer)
-          socket.removeEventListener('close', fail)
+          connection.log('socket_open', 'socket', '已连接电脑，正在验证')
           const auth = async () => {
             if ('token' in credential) {
               const reply = object(await connection.send({ type: 'auth', pcId, deviceId: credential.deviceId, token: credential.token }, 'auth'))
@@ -128,7 +163,10 @@ export class PCRemoteConnection {
             const pcName = readPCName(reply.pcName)
             return { pcId, wsUrl, deviceId: reply.deviceId, token: reply.token, ...(pcName ? { pcName } : {}) }
           }
-          void auth().then(resolve, reject)
+          void auth().then(resolve, reject).finally(() => {
+            clearTimeout(timer)
+            socket.removeEventListener('close', fail)
+          })
         }, { once: true })
       })
       return { connection, grant }
@@ -138,8 +176,8 @@ export class PCRemoteConnection {
     }
   }
 
-  request(request: PCRequest, requestId = String(++this.nextRequest)): Promise<unknown> {
-    return this.send(request, requestId)
+  request(request: PCRequest, requestId = String(++this.nextRequest), timeoutMs = request.type === 'catalog' ? pcProbeTimeoutMs : 15000): Promise<unknown> {
+    return this.send(request, requestId, timeoutMs)
   }
 
   onDisconnect(callback: () => void): void {
@@ -149,22 +187,29 @@ export class PCRemoteConnection {
   close(): void {
     for (const pending of this.pending.values()) {
       clearTimeout(pending.timer)
+      this.log('pc_request_closed', pending.stage, operationNames[pending.stage] + '：连接中断', pending.started)
       pending.reject(new Error('电脑连接已断开'))
     }
     this.pending.clear()
     if (this.socket.readyState < 2) this.socket.close()
   }
 
-  private send(request: object, requestId: string): Promise<unknown> {
+  private send<T extends { type: keyof typeof operationNames }>(request: T, requestId: string, timeoutMs = pcProbeTimeoutMs): Promise<unknown> {
+    const stage = request.type
+    const label = operationNames[stage]
     if (!requestId || this.socket.readyState !== 1 || this.pending.has(requestId)) {
+      this.log('pc_request_unavailable', stage, label + '：无法发送')
       return Promise.reject(new Error('电脑请求无法发送'))
     }
+    const started = Date.now()
+    this.log('pc_request_sent', stage, label + '：发起请求')
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
+        this.log('pc_request_timeout', stage, label + '：超时', started)
         this.pending.delete(requestId)
         reject(new Error('电脑请求结果未知'))
-      }, 15000)
-      this.pending.set(requestId, { resolve, reject, timer })
+      }, timeoutMs)
+      this.pending.set(requestId, { resolve, reject, timer, stage, started })
       try {
         this.socket.send(JSON.stringify({ ...request, version, requestId }))
       } catch {
@@ -187,6 +232,8 @@ export class PCRemoteConnection {
     if (!pending) return
     clearTimeout(pending.timer)
     this.pending.delete(reply.requestId)
+    const failed = typeof reply.error === 'string'
+    this.log(failed ? 'pc_request_error' : 'pc_request_ok', pending.stage, operationNames[pending.stage] + (failed ? '：电脑拒绝请求' : '：收到响应'), pending.started)
     if (typeof reply.error === 'string') pending.reject(new PCRemoteRequestError(reply.error))
     else pending.resolve(reply.data)
   }

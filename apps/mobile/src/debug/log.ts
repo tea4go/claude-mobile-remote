@@ -1,5 +1,5 @@
 import type { PCConnectionResult } from '../session/pcConnectionTest'
-import type { SessionDiagnostic } from '../protocol/types'
+import type { DomainEvent, SessionDiagnostic } from '../protocol/types'
 
 // Deliberately no API accepting arbitrary console arguments, errors or payloads.
 export const actionText = {
@@ -31,10 +31,14 @@ export function registerDebugObject(id: number, kind: 'session' | 'pc', key: str
   if (objects.size > 400) objects.delete(objects.keys().next().value!)
 }
 export function debugObject(id: number) { return objects.get(id) }
+export function registerPCConnection(key: string) {
+  const id = --pcSequence
+  registerDebugObject(id, 'pc', key)
+  return id
+}
 export function recordPCProbe(key: string, target: string, result: PCConnectionResult) {
   const ok = result.ok
-  const connectionId = --pcSequence
-  registerDebugObject(connectionId, 'pc', key)
+  const connectionId = registerPCConnection(key)
   append({ category: 'network', level: ok ? 'info' : 'warn', code: ok ? 'pc_probe_ok' : 'pc_probe_failed', stage: 'http', text: result.message, target, connectionId })
 }
 const listeners = new Set<() => void>()
@@ -93,4 +97,10 @@ export function recordHostDiagnostic(d: SessionDiagnostic, context?: { target: s
  if (Number.isInteger(d.attempt) && d.attempt! >= 0 && d.attempt! <= 1000000) facts.push(`重试 ${d.attempt}${Number.isInteger(d.maxAttempts) && d.maxAttempts! > 0 && d.maxAttempts! <= 1000000 ? '/' + d.maxAttempts : ''}`)
  if (Number.isInteger(d.retryDelayMs) && d.retryDelayMs! >= 0 && d.retryDelayMs! <= 86400000) facts.push(`等待 ${d.retryDelayMs}ms`)
  append({ ...(context ? { target: context.target, connectionId: context.connectionId, sessionId: context.sessionId } : {}), category: 'host', level: d.code === 'api_retry' ? 'warn' : 'error', code: d.code, text: [hostText[d.code], ...facts].join(' · ') })
+}
+
+export function recordDomainDiagnostic(domain: DomainEvent, context?: Parameters<typeof recordHostDiagnostic>[1]) {
+  if (domain.diagnostic) recordHostDiagnostic(domain.diagnostic, context)
+  else if (domain.kind === 'turn_failed' || domain.kind === 'session_failed') recordHostDiagnostic({ code: 'turn_failed' }, context)
+  else if (domain.kind === 'content_block' && domain.block?.kind === 'tool_result' && domain.block.isError) recordHostDiagnostic({ code: 'tool_failed' }, context)
 }
