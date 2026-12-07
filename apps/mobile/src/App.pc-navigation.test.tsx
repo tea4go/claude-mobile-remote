@@ -7,9 +7,9 @@ import { PCRemoteConnection } from './protocol/pcRemote'
 
 vi.mock('@capacitor/preferences', () => ({ Preferences: { get: async () => ({ value: null }), set: vi.fn() } }))
 
-it('animates all six PC routes and allows editing during a pending home refresh', async () => {
+it.each(['ios', 'android'])('animates PC routes and allows editing during a pending home refresh on %s', async (platform) => {
   vi.stubGlobal('matchMedia', () => ({ matches: false }))
-  vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('ios')
+  vi.spyOn(Capacitor, 'getPlatform').mockReturnValue(platform)
   const grant = { pcId: 'nav', pcName: '导航测试', wsUrl: 'ws://192.0.2.2:8766/pc', deviceId: 'device', token: 'fixture' }
   vi.spyOn(pcGrants, 'list').mockResolvedValue([grant])
   let release!: () => void

@@ -31,7 +31,7 @@ func TestCreateDeduplicatesByDevice(t *testing.T) {
 	req := request{RequestID: "same", Directory: dir}
 	get := func(device string, c Catalog) map[string]any {
 		response := map[string]any{}
-		s.create(context.Background(), device, req, c, response)
+		s.create(context.Background(), device, req, c, response, "")
 		return response
 	}
 	if result := get("first", Catalog{}); result["error"] != "directory_unavailable" {

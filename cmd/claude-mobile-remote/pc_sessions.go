@@ -21,6 +21,8 @@ type pcSessions struct {
 	directories map[string]string
 }
 
+func (*pcSessions) AllowDirectoryBrowsing() bool { return true }
+
 func (s *pcSessions) CreateSession(_ context.Context, dir string) (string, error) {
 	s.mu.Lock()
 	if s.closed {

@@ -385,6 +385,9 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}()
 	live, _ := s.creator.(LiveHost)
 	var catalog Catalog
+	var browsedDirectory string
+	browser, _ := s.creator.(DirectoryBrowsingHost)
+	canBrowse := browser != nil && browser.AllowDirectoryBrowsing()
 	authenticated := false
 	for {
 		var req request
@@ -408,7 +411,14 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			} else {
 				authenticated = true
 				c.SetReadLimit(int64(protocol.MaxAttachmentWireBytes))
-				response["data"] = credentials
+				data := make(map[string]any, len(credentials)+1)
+				for key, value := range credentials {
+					data[key] = value
+				}
+				if canBrowse {
+					data["directoryBrowsing"] = true
+				}
+				response["data"] = data
 				c.SetReadDeadline(time.Time{})
 			}
 		default:
@@ -530,8 +540,21 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					}
 					s.mu.Unlock()
 				}
+			case "browse_directory":
+				if !canBrowse {
+					response["error"] = "directory_browsing_unavailable"
+					break
+				}
+				browsedDirectory = ""
+				listing, err := browseDirectory(req.Directory)
+				if err != nil {
+					response["error"] = "directory_unavailable"
+					break
+				}
+				browsedDirectory = listing.CurrentPath
+				response["data"] = listing
 			case "create":
-				s.create(r.Context(), device, req, catalog, response)
+				s.create(r.Context(), device, req, catalog, response, browsedDirectory)
 			case "create_status":
 				s.createStatus(device, req.CreateRequestID, response)
 			case "catalog":

@@ -41,7 +41,7 @@ func (s *Service) createStatus(device, id string, r map[string]any) {
 	}
 }
 
-func (s *Service) create(ctx context.Context, device string, req request, catalog Catalog, r map[string]any) {
+func (s *Service) create(ctx context.Context, device string, req request, catalog Catalog, r map[string]any, browsedDirectory string) {
 	if s.creator == nil {
 		r["error"] = "create_unavailable"
 		return
@@ -61,7 +61,7 @@ func (s *Service) create(ctx context.Context, device string, req request, catalo
 			break
 		}
 	}
-	if !listed {
+	if !listed && (browsedDirectory == "" || browsedDirectory != req.Directory || !canCreateInBrowsedDirectory(req.Directory)) {
 		r["error"] = "directory_unavailable"
 		return
 	}

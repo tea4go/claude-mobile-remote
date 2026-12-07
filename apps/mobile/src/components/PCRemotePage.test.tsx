@@ -408,3 +408,45 @@ it('restores a visible detail after the new socket has synchronized its catalog'
     connect.mockRestore()
   }
 })
+
+it('browses and selects an unindexed workspace when the PC advertises directory browsing', async () => {
+  const request = vi.fn(async ({ type, directory }: { type: string; directory?: string }, _id?: string) => {
+    switch (type) {
+      case 'catalog': return { directories: [], unresolved: [] }
+      case 'browse_directory': return directory && directory !== '/home'
+        ? { currentPath: directory, parentPath: '/home', entries: [] }
+        : { currentPath: '/home', parentPath: '/', entries: [{ name: 'workspace', path: '/home/workspace' }] }
+      case 'create': return { directory, sessionId: 'new-workspace-session' }
+      case 'subscribe': return {
+        sessionId: 'new-workspace-session', seq: 0, sessionStatus: 'ready', sessionError: null,
+        turn: { requestId: '', status: 'idle', pendingAction: null, message: '', error: null },
+        queueDepth: 0, queuedRequests: null,
+      }
+    }
+  })
+  const grant = { pcId: 'browse-pc', wsUrl: 'ws://192.0.2.1:8766/pc', deviceId: 'device', token: 'fixture' }
+  const connect = vi.spyOn(PCRemoteConnection, 'connect').mockResolvedValue({
+    grant,
+    connection: { request, close: vi.fn(), onDisconnect: vi.fn(), canBrowseDirectories: true } as unknown as PCRemoteConnection,
+  })
+  try {
+    render(<PCRemotePage invitation={grant} native={false} onGrant={vi.fn()} onBack={vi.fn()} />)
+    const create = await screen.findByRole('button', { name: '新建会话' })
+    await waitFor(() => expect(create).toBeEnabled())
+    fireEvent.click(create)
+    fireEvent.click(await screen.findByRole('button', { name: /浏览电脑上的目录/ }))
+    fireEvent.click(await screen.findByText('workspace'))
+    await screen.findByText('/home/workspace')
+    fireEvent.click(screen.getByRole('button', { name: '上一级' }))
+    await screen.findByText('/home')
+    fireEvent.click(await screen.findByText('workspace'))
+    await screen.findByText('/home/workspace')
+    fireEvent.click(screen.getByRole('button', { name: '使用这个目录' }))
+    await waitFor(() => expect(request).toHaveBeenCalledWith(
+      { type: 'create', directory: '/home/workspace' }, expect.any(String),
+    ))
+    expect(await screen.findByTestId('attachment-toggle')).toBeEnabled()
+  } finally {
+    connect.mockRestore()
+  }
+})

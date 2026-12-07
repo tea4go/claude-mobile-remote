@@ -1,6 +1,6 @@
 import { recordDomainDiagnostic } from '../debug/log'
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
-import { Button, Dialog, NavBar, PullToRefresh, SpinLoading, Toast } from 'antd-mobile'
+import { Button, NavBar, PullToRefresh, SpinLoading, Toast } from 'antd-mobile'
 import { decodePCCatalog, refreshedPCCache, readPCCatalogCache, writePCCatalogCache, type PCCatalogCache } from '../native/pcCatalogCache'
 import type { ExperiencePort } from '../native/experience'
 import { pcGrants } from '../native/pcGrants'
@@ -12,6 +12,7 @@ import HomeButton from './HomeButton'
 import PageTransition from './PageTransition'
 import { appDisplayName } from '../appDisplayName'
 import { directoriesByActivity } from '../native/pcCatalogCache'
+import PCDirectoryBrowser from './PCDirectoryBrowser'
 import ProjectSessionList from './ProjectSessionList'
 import { queuedCancelSent, queuedSteerSent, commandSent, commandAccepted, commandRejected, commandUnknown, connectionFailed, createInitialState, eventReceived, reducer, reset, sessionOpened, sessionListStatus, snapshotReceived, type MobileState, type SessionListStatus } from '../session/reducer'
 
@@ -58,6 +59,7 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
   const [history, setHistory] = useState<HistoryPage>()
   const lastStatuses = useRef(new Map<string, SessionListStatus>())
   const [directoryPicker, setDirectoryPicker] = useState(false)
+  const [browsingDirectories, setBrowsingDirectories] = useState(false)
   const [historyBaseline, setHistoryBaseline] = useState<ReadonlySet<string>>()
   const [live, dispatch] = useReducer(reducer, undefined, createInitialState)
   const commandSequence = useRef(0)
@@ -356,14 +358,20 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
     }
     setPendingCreate(undefined)
     cache.current.created = [...new Set([...cache.current.created, result.sessionId])]
-    const previous = cache.current.catalog
-    if (previous) {
-      cache.current.catalog = { ...previous, directories: (previous.directories ?? []).map(dir =>
-        dir.path === result.directory && !dir.sessions?.some(session => session.sessionId === result.sessionId)
-          ? { ...dir, sessions: [{ sessionId: result.sessionId, title: '新会话', lastModified: Date.now() }, ...(dir.sessions ?? [])] }
-          : dir) }
-      setCatalog(cache.current.catalog)
+    const previous = cache.current.catalog ?? { directories: [], unresolved: [] }
+    const directories = [...(previous.directories ?? [])]
+    const summary = { sessionId: result.sessionId, title: '新会话', lastModified: Date.now() }
+    const index = directories.findIndex(dir => dir.path === result.directory)
+    if (index < 0) {
+      directories.push({ path: result.directory, sessions: [summary] })
+    } else {
+      const dir = directories[index]
+      if (!dir.sessions?.some(session => session.sessionId === result.sessionId)) {
+        directories[index] = { ...dir, sessions: [summary, ...(dir.sessions ?? [])] }
+      }
     }
+    cache.current.catalog = { ...previous, directories }
+    setCatalog(cache.current.catalog)
     await saveCache()
     await openSession(socket, { ...result, title: '新会话', draft: true })
     try {
@@ -544,6 +552,30 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
     />)
   }
 
+  if (directoryPicker && connection) {
+    const back = () => browsingDirectories ? setBrowsingDirectories(false) : setDirectoryPicker(false)
+    const choose = (path: string) => {
+      setDirectoryPicker(false)
+      void run(() => create(connection, path), '无法打开新会话')
+    }
+    const recent = (catalog ? directoriesByActivity(catalog) : []).filter(({ path }) => onlineDirectories.includes(path))
+    return <PageTransition pageKey={browsingDirectories ? 'directory-browser' : 'directory-location'} direction="forward" onEdgeBack={back}>
+      <div className="session-list-page pc-location">
+        <div className="mobile-safe-area-header"><NavBar onBack={back}>{browsingDirectories ? '选择目录' : '选择工作目录'}</NavBar></div>
+        {browsingDirectories ? <PCDirectoryBrowser connection={connection} onSelect={choose} /> :
+          <div className="session-list-scroll pc-location__body">
+            {connection.canBrowseDirectories
+              ? <button className="pc-location__row" onClick={() => setBrowsingDirectories(true)}>浏览电脑上的目录 <span>›</span></button>
+              : <p role="status">当前电脑服务仅支持最近目录。更新电脑端并重新连接后可浏览其他目录。</p>}
+            {recent.length > 0 && <h3>最近目录</h3>}
+            {recent.map(({ path }) => <button key={path} aria-label={path} className="pc-location__row" onClick={() => choose(path)}>
+              <div><strong>{path.split(/[\\/]/).filter(Boolean).pop() || path}</strong><small>{path}</small></div><span>›</span>
+            </button>)}
+          </div>}
+      </div>
+    </PageTransition>
+  }
+
   return renderPage(<div className="session-list-page">
     <div className="mobile-safe-area-header"><NavBar onBack={onBack} right={<HomeButton onClick={onBack} />}>{appDisplayName}</NavBar></div>
     <div className="session-list-scroll">
@@ -610,22 +642,14 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
               }
             }}
           />
-          <Dialog visible={directoryPicker} title="选择工作目录" destroyOnClose
-            closeOnAction onClose={() => setDirectoryPicker(false)}
-            content={directories.filter(directory => onlineDirectories.includes(directory.path)).map(({ path }) =>
-              <Button key={path} block disabled={!connection || busy || Boolean(pendingCreate)} onClick={() => {
-                setDirectoryPicker(false)
-                if (connection) void run(() => create(connection, path), '无法打开新会话')
-              }}>{path}</Button>)}
-            actions={[{ key: 'cancel', text: '取消' }]} />
         </>
       })()}
       </PullToRefresh>
       </div>
     </div>
     <div className="project-session-list__add pc-session-list__footer">
-      <Button block color="primary" aria-label="新建会话" disabled={!connection || busy || Boolean(pendingCreate) || onlineDirectories.length === 0}
-        onClick={() => setDirectoryPicker(true)}>＋ 新建会话</Button>
+      <Button block color="primary" aria-label="新建会话" disabled={!connection || busy || Boolean(pendingCreate)}
+        onClick={() => { setBrowsingDirectories(false); setDirectoryPicker(true) }}>＋ 新建会话</Button>
     </div>
   </div>)
 

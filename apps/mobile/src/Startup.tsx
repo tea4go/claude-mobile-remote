@@ -21,7 +21,7 @@ function startReset() {
 
 export default function Startup() {
   const [state, setState] = useState<'loading' | 'ready' | 'welcome' | 'error'>(
-    Capacitor.getPlatform() === 'ios' && nativeSessionCache ? 'loading' : 'ready',
+    Capacitor.isNativePlatform() && nativeSessionCache ? 'loading' : 'ready',
   )
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {

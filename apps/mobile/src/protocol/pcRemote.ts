@@ -41,6 +41,7 @@ interface SessionTarget {
 }
 
 type PCRequest =
+  | { type: 'browse_directory'; directory?: string }
   | { type: 'catalog'; created?: string[] }
   | ({ type: 'history'; before?: string; limit?: number } & SessionTarget)
   | ({ type: 'rename_session'; text: string } & SessionTarget)
@@ -85,6 +86,7 @@ export function parsePCInvitation(input: string, now = Date.now()): PCInvitation
 }
 
 const operationNames = {
+  browse_directory: '浏览电脑目录',
   auth: '验证授权', pair: '扫码配对', catalog: '同步目录', history: '读取历史', create: '新建会话',
   create_status: '查询新建结果', subscribe: '订阅会话', unsubscribe: '取消订阅', rename_session: '重命名会话',
   tool_detail_get: '读取工具详情', delete_session: '删除会话', send_text: '发送文本', send_attachments: '发送附件', set_permission_mode: '设置权限模式',
@@ -102,6 +104,9 @@ interface Pending {
 export class PCRemoteConnection {
   private readonly pending = new Map<string, Pending>()
   private nextRequest = 0
+  private directoryBrowsing = false
+
+  get canBrowseDirectories() { return this.directoryBrowsing }
   private readonly socket: WebSocket
   private readonly onEvent?: (sessionId: string, data: unknown) => void
 
@@ -155,6 +160,7 @@ export class PCRemoteConnection {
           const auth = async () => {
             if ('token' in credential) {
               const reply = object(await connection.send({ type: 'auth', pcId, deviceId: credential.deviceId, token: credential.token }, 'auth'))
+              connection.directoryBrowsing = reply?.directoryBrowsing === true
               const pcName = readPCName(reply?.pcName)
               return pcName ? { ...credential, pcName } : credential
             }
@@ -162,6 +168,7 @@ export class PCRemoteConnection {
             const reply = object(await connection.send({ type: 'pair', pcId, code: credential.code, deviceName }, 'pair'))
             if (typeof reply?.deviceId !== 'string' || !reply.deviceId ||
                 typeof reply.token !== 'string' || !reply.token) throw new Error('电脑授权响应无效')
+            connection.directoryBrowsing = reply.directoryBrowsing === true
             const pcName = readPCName(reply.pcName)
             return { pcId, wsUrl, deviceId: reply.deviceId, token: reply.token, ...(pcName ? { pcName } : {}) }
           }
