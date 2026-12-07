@@ -72,6 +72,11 @@ public class SessionExperiencePlugin extends Plugin {
         for (String key : new String[]{"remoteConfigured", "remoteEnabled", "remoteReady", "pushError", "vendorConfigured"}) state.put(key, remote.opt(key));
         return state;
     }
+    @PluginMethod public void deviceName(PluginCall call) {
+        JSObject result = new JSObject();
+        result.put("name", android.os.Build.MODEL);
+        call.resolve(result);
+    }
     @PluginMethod public void readPasteboard(PluginCall call) {
         main.post(() -> {
             ClipboardManager clipboard = (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);

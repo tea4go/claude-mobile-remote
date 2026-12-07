@@ -30,22 +30,27 @@ var denied = errors.New("unauthorized")
 // Service is an HTTP handler. Mount it on the PC service's dedicated listener.
 // Each store path belongs to one running Service and one stable PC identity.
 type Service struct {
-	creator     SessionCreator
-	creations   map[createKey]createResult
-	mu          sync.Mutex
-	pcID, path  string
-	pcName      string
-	grants      map[string]string
-	code        string
-	expires     time.Time
-	attempts    int
-	connections map[*websocket.Conn]string
-	closed      bool
+	creator         SessionCreator
+	creations       map[createKey]createResult
+	mu              sync.Mutex
+	pcID, path      string
+	pcName          string
+	grants          map[string]string
+	deviceNames     map[string]string
+	code            string
+	expires         time.Time
+	attempts        int
+	pairCount       uint64
+	connectionCount uint64
+	connections     map[*websocket.Conn]string
+	closed          bool
 }
 
 type grantFile struct {
-	PCID    string            `json:"pcId"`
-	Devices map[string]string `json:"devices"`
+	PCID        string            `json:"pcId"`
+	Devices     map[string]string `json:"devices"`
+	DeviceNames map[string]string `json:"deviceNames,omitempty"`
+	LegacyNames map[string]string `json:"names,omitempty"`
 }
 
 func NewService(pcID, path string) (*Service, error) {
@@ -58,7 +63,7 @@ func NewServiceWithCreator(pcID, path string, creator SessionCreator) (*Service,
 		return nil, errors.New("PC identity and device store path required")
 	}
 	hostname, _ := os.Hostname()
-	s := &Service{pcName: strings.TrimSpace(hostname), creator: creator, creations: make(map[createKey]createResult), pcID: pcID, path: path, grants: map[string]string{}, connections: map[*websocket.Conn]string{}}
+	s := &Service{pcName: strings.TrimSpace(hostname), creator: creator, creations: make(map[createKey]createResult), pcID: pcID, path: path, grants: map[string]string{}, deviceNames: map[string]string{}, connections: map[*websocket.Conn]string{}}
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return s, nil
@@ -71,6 +76,14 @@ func NewServiceWithCreator(pcID, path string, creator SessionCreator) (*Service,
 		return nil, errors.New("invalid PC device store")
 	}
 	s.grants = g.Devices
+	if g.DeviceNames != nil {
+		s.deviceNames = g.DeviceNames
+	}
+	for id, name := range g.LegacyNames {
+		if s.deviceNames[id] == "" {
+			s.deviceNames[id] = name
+		}
+	}
 	return s, nil
 }
 
@@ -96,7 +109,7 @@ func (s *Service) issuePairCodeLocked() (string, time.Time, error) {
 }
 
 func (s *Service) save() error {
-	data, err := json.Marshal(grantFile{s.pcID, s.grants})
+	data, err := json.Marshal(grantFile{PCID: s.pcID, Devices: s.grants, DeviceNames: s.deviceNames})
 	if err != nil {
 		return err
 	}
@@ -132,6 +145,38 @@ func (s *Service) DeviceIDs() []string {
 	return ids
 }
 
+// PairCount reports successful new pairings during this service's lifetime.
+func (s *Service) PairCount() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.pairCount
+}
+
+// ConnectionCount counts successful pairings and authenticated reconnects.
+func (s *Service) ConnectionCount() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.connectionCount
+}
+
+// Device describes a paired device. Name is client supplied and is not an identity.
+type Device struct {
+	ID   string `json:"id"`
+	Name string `json:"name,omitempty"`
+}
+
+// Devices lists paired devices and their optional display names.
+func (s *Service) Devices() []Device {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	devices := make([]Device, 0, len(s.grants))
+	for id := range s.grants {
+		devices = append(devices, Device{ID: id, Name: s.deviceNames[id]})
+	}
+	sort.Slice(devices, func(i, j int) bool { return devices[i].ID < devices[j].ID })
+	return devices
+}
+
 func (s *Service) Revoke(deviceID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -139,9 +184,14 @@ func (s *Service) Revoke(deviceID string) error {
 	if !ok {
 		return nil
 	}
+	name := s.deviceNames[deviceID]
 	delete(s.grants, deviceID)
+	delete(s.deviceNames, deviceID)
 	if err := s.save(); err != nil {
 		s.grants[deviceID] = old
+		if name != "" {
+			s.deviceNames[deviceID] = name
+		}
 		return err
 	}
 	for c, id := range s.connections {
@@ -172,6 +222,7 @@ type request struct {
 	Text                                                                       string
 	Version                                                                    int
 	RequestID, Type, PCID, Code, DeviceID, Token, Directory, SessionID, Before string
+	DeviceName                                                                 string `json:"deviceName,omitempty"`
 	CreateRequestID                                                            string
 	Created                                                                    []string
 	Limit                                                                      int
@@ -208,11 +259,18 @@ func (s *Service) authenticate(c *websocket.Conn, r request) (map[string]string,
 		id := hex.EncodeToString(raw[:16])
 		token := base64.RawURLEncoding.EncodeToString(raw[16:])
 		s.grants[id] = digest(token)
+		name := normalizeDeviceName(r.DeviceName)
+		if name != "" {
+			s.deviceNames[id] = name
+		}
 		if err := s.save(); err != nil {
 			delete(s.grants, id)
+			delete(s.deviceNames, id)
 			return nil, err
 		}
 		s.attempts = 0
+		s.pairCount++
+		s.connectionCount++
 		s.connections[c] = id
 		reply["deviceId"], reply["token"] = id, token
 		return reply, nil
@@ -220,10 +278,37 @@ func (s *Service) authenticate(c *websocket.Conn, r request) (map[string]string,
 		if subtle.ConstantTimeCompare([]byte(s.grants[r.DeviceID]), []byte(digest(r.Token))) != 1 {
 			return nil, denied
 		}
+		if name := normalizeDeviceName(r.DeviceName); name != "" && name != s.deviceNames[r.DeviceID] {
+			old, hadName := s.deviceNames[r.DeviceID]
+			s.deviceNames[r.DeviceID] = name
+			if err := s.save(); err != nil {
+				if hadName {
+					s.deviceNames[r.DeviceID] = old
+				} else {
+					delete(s.deviceNames, r.DeviceID)
+				}
+				return nil, err
+			}
+		}
 		s.connections[c] = r.DeviceID
+		s.connectionCount++
 		return reply, nil
 	}
 	return nil, denied
+}
+
+func normalizeDeviceName(name string) string {
+	name = strings.TrimSpace(name)
+	name = strings.Map(func(r rune) rune {
+		if r < 32 || r == 127 {
+			return -1
+		}
+		return r
+	}, name)
+	if runes := []rune(name); len(runes) > 128 {
+		name = string(runes[:128])
+	}
+	return name
 }
 
 func allowPCOrigin(r *http.Request) bool {

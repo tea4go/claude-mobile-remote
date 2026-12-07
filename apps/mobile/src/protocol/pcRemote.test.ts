@@ -63,7 +63,7 @@ describe('PC remote protocol', () => {
       const pairing = credential === invitation
       expect(JSON.parse(socket.send.mock.calls[0][0])).toEqual({
         version: 1, pcId: 'pc', requestId: pairing ? 'pair' : 'auth', type: pairing ? 'pair' : 'auth',
-        ...(pairing ? { code: invitation.code } : { deviceId: grant.deviceId, token: grant.token }),
+        ...(pairing ? { code: invitation.code, deviceName: '浏览器' } : { deviceId: grant.deviceId, token: grant.token }),
       })
       socket.reply({ requestId: pairing ? 'pair' : 'auth', data: pairing ? { ...grant, pcName: "Test Mac" } : { pcName: "Renamed Mac" } })
       const { connection, grant: received } = await connecting

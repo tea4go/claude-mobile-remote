@@ -10,6 +10,7 @@ public class SessionExperiencePlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "SessionExperiencePlugin"
     public let jsName = "SessionExperience"
     public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "deviceName", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "readPasteboard", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "copyText", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "selectionFeedback", returnType: CAPPluginReturnPromise),
@@ -28,6 +29,9 @@ public class SessionExperiencePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "notify", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "clearNotifications", returnType: CAPPluginReturnPromise)
     ]
+    @objc func deviceName(_ call: CAPPluginCall) {
+        DispatchQueue.main.async { call.resolve(["name": UIDevice.current.name]) }
+    }
     @objc func readPasteboard(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
             guard let text = UIPasteboard.general.string, text.utf8.count <= 1024 * 1024 else { call.reject("No text"); return }

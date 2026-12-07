@@ -63,7 +63,7 @@ func TestPCDeviceLifecycle(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		r := request{Type: "pair", Code: code}
+		r := request{Type: "pair", Code: code, DeviceName: "  测试手机  "}
 		v := send(dial(url), r)
 		if v.Error != "" {
 			t.Fatal(v.Error)
@@ -77,6 +77,9 @@ func TestPCDeviceLifecycle(t *testing.T) {
 		return v.Data["deviceId"].(string), v.Data["token"].(string)
 	}
 	a, tokenA := pair()
+	if devices := s.Devices(); len(devices) != 1 || devices[0].ID != a || devices[0].Name != "测试手机" {
+		t.Fatalf("device details = %+v", devices)
+	}
 	if ids := s.DeviceIDs(); len(ids) != 1 || ids[0] != a {
 		t.Fatalf("device list after one pairing = %v", ids)
 	}
@@ -89,6 +92,9 @@ func TestPCDeviceLifecycle(t *testing.T) {
 	b, tokenB := pair()
 	s.Close()
 	s, url = start()
+	if devices := s.Devices(); len(devices) != 2 || devices[0].Name != "测试手机" || devices[1].Name != "测试手机" {
+		t.Fatalf("device names lost after restart: %+v", devices)
+	}
 	ca, cb := dial(url), dial(url)
 	auth := request{Type: "auth", DeviceID: a, Token: tokenA}
 	if response := send(ca, auth); response.Error != "" || response.Data["pcName"] != "test-workstation" || send(cb, request{Type: "auth", DeviceID: b, Token: tokenB}).Error != "" {
@@ -374,5 +380,23 @@ func TestPCMultiplexesSessions(t *testing.T) {
 	reply := send(request{Type: "send_text", Directory: "dir", SessionID: "a", Text: "hi"})
 	if reply["data"].(map[string]any)["turnRequestId"] != "turn-a" {
 		t.Fatal(reply)
+	}
+}
+
+func TestLegacyDeviceStoreHasNoName(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "devices")
+	if err := os.WriteFile(path, []byte(`{"pcId":"pc","devices":{"legacy":"hash"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := NewService("pc", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	devices := s.Devices()
+	if len(devices) != 1 || devices[0].ID != "legacy" || devices[0].Name != "" {
+		t.Fatalf("legacy devices = %+v", devices)
+	}
+	if err := s.Revoke("legacy"); err != nil {
+		t.Fatal(err)
 	}
 }

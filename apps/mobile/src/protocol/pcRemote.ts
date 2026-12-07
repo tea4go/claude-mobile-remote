@@ -1,3 +1,4 @@
+import { nativeExperience } from '../native/experience'
 import { recordConnection, registerPCConnection } from '../debug/log'
 import type { Attachment, PermissionMode } from './types'
 import type { ActionResolution } from './client'
@@ -157,7 +158,8 @@ export class PCRemoteConnection {
               const pcName = readPCName(reply?.pcName)
               return pcName ? { ...credential, pcName } : credential
             }
-            const reply = object(await connection.send({ type: 'pair', pcId, code: credential.code }, 'pair'))
+            const deviceName = nativeExperience ? (await nativeExperience.deviceName?.().then(value => value.name).catch(() => '') || '移动设备') : '浏览器'
+            const reply = object(await connection.send({ type: 'pair', pcId, code: credential.code, deviceName }, 'pair'))
             if (typeof reply?.deviceId !== 'string' || !reply.deviceId ||
                 typeof reply.token !== 'string' || !reply.token) throw new Error('电脑授权响应无效')
             const pcName = readPCName(reply.pcName)
