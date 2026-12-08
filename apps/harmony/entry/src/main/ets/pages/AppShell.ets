@@ -125,6 +125,7 @@ export struct AppShell {
   onRequireAccount: (action: () => void) => void = () => {}
 
   private accountChanged(): void {
+    if (!this.accountAuthorized && this.pcPair !== null) this.pcPair = null
     if (!this.accountAuthorized && (this.view === 'list' || this.view === 'detail')) {
       this.openPairingPage(false)
     }
@@ -1223,6 +1224,7 @@ export struct AppShell {
     return groups
   }
   private async openComputer(pc: PCInvitation): Promise<void> {
+    if (!nativeLifecycle.foreground) { this.onRequireAccount(() => { void this.openComputer(pc) }); return }
     const profile = this.pcProfiles.find((item: PCProfile) => item.key === pc.pcId)
     let wsUrl = pc.wsUrl
     if (profile && profile.ip !== pc.wsUrl.split('/')[2]) {
@@ -1235,7 +1237,7 @@ export struct AppShell {
     const target: PCInvitation = { version: 1, scope: 'pc', code: '', expiresAt: '', pcId: pc.pcId,
       deviceId: pc.deviceId, token: pc.token, pcName: profile?.name || pc.pcName,
       wsUrl }
-    this.getUIContext().animateTo({ duration: 220 }, () => { this.pcPair = target })
+    if (this.alive && nativeLifecycle.foreground) this.getUIContext().animateTo({ duration: 220 }, () => { this.pcPair = target })
   }
   @Builder
   private buildPairingView(): void {
@@ -1401,7 +1403,7 @@ export struct AppShell {
       if (!this.nativeReady) { LoadingProgress().width(32).height(32) }
       Stack() {
       if (this.pcPair !== null) {
-        PCCatalogPage({ invitation: this.pcPair, savedComputers: this.pcComputers, debugEnabled: this.debugEnabled, onDebugOpen: () => { this.debugOpen = true }, storage: this.storage, onEdit: (key: string) => {
+        PCCatalogPage({ invitation: this.pcPair, onRequireAccount: this.onRequireAccount, savedComputers: this.pcComputers, debugEnabled: this.debugEnabled, onDebugOpen: () => { this.debugOpen = true }, storage: this.storage, onEdit: (key: string) => {
           this.editFromList = key
           this.pcPair = null
           this.view = 'pairing'

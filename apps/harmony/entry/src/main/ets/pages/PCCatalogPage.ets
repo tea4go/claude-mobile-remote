@@ -113,6 +113,7 @@ export struct PCCatalogPage {
   invitation: PCInvitation = { version: 1, scope: 'pc', pcId: '', wsUrl: '', code: '', expiresAt: '' }
   saveGrant: (grant: PCInvitation) => Promise<void> = async () => {}
   onExit: () => void = () => {}
+  onRequireAccount: (action: () => void) => void = () => {}
   @State private projects: Project[] = []
   @State private onlinePaths: string[] = []
   @State private expanded: string[] = []
@@ -498,6 +499,7 @@ export struct PCCatalogPage {
     } catch (_) { if (gen === this.generation) this.toast('读取会话历史失败') }
   }
   private open(path: string, id: string, title: string): void {
+    if (!nativeLifecycle.foreground) { this.onRequireAccount(() => this.open(path, id, title)); return }
     this.detailNotice = ''
     this.directory = path
     this.selected = id
@@ -684,6 +686,7 @@ export struct PCCatalogPage {
     if (!this.choosingDirectory && this.catalogDirty) { this.catalogDirty = false; void this.refresh(false) }
   }
   private async browse(path: string = ''): Promise<void> {
+    if (!nativeLifecycle.foreground) { this.onRequireAccount(() => { void this.browse(path) }); return }
     if (!this.ready || !this.browseEnabled) return
     const navigation = ++this.navigation
     if (!this.browsing) { this.browsing = true; this.routes.pushPathByName('browse', null) }
@@ -915,8 +918,10 @@ export struct PCCatalogPage {
           Button('查询新建结果').enabled(this.ready && !this.creating).onClick(() => { void this.create(this.pendingDirectory, true) })
         }
         Button('＋ 新建会话', { type: ButtonType.Normal }).height(48).borderRadius(14).backgroundColor($r('app.color.primary_fill')).width('100%').enabled(!this.creating && !this.pendingCreate).onClick(() => {
-          if (!this.ready) this.toast('请先连接电脑')
-          else { this.choosingDirectory = true; this.routes.pushPathByName('picker', null) }
+          this.onRequireAccount(() => {
+            if (!this.ready) this.toast('请先连接电脑')
+            else { this.choosingDirectory = true; this.routes.pushPathByName('picker', null) }
+          })
         })
       }.width('100%').height('100%').backgroundColor($r('app.color.page_bg')).padding(12)
         .parallelGesture(PanGesture({ direction: PanDirection.Right, distance: 12 })

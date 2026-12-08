@@ -39,7 +39,7 @@ struct Index {
       })
     nativeLifecycle.onDeviceActive = (active: boolean) => {
       if (active) void this.restoreLogin()
-      else this.generation += 1
+      else { this.generation += 1; this.authorized = false }
     }
     if (nativeLifecycle.deviceActive) void this.restoreLogin()
   }

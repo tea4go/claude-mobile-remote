@@ -467,12 +467,15 @@ function pcPageForTest() {
     return load(id.slice(3))
   }, module, module.exports, class {})
   const page = new module.exports.PCCatalogPage()
+  page.testLifecycle = load('native/lifecycle').nativeLifecycle
   page.getUIContext = () => ({ animateTo: (_options, update) => update() })
   return page
 }
 
 test('PC picker follows server parent paths, drops stale replies, and creates in a new sibling directory', async () => {
   const page = pcPageForTest()
+  page.testLifecycle.active(true)
+  page.testLifecycle.setAccountAuthorized(true)
   page.ready = page.browseEnabled = page.choosingDirectory = true
   page.invitation = { pcId: 'pc', deviceId: 'device' }
   const requests = []
@@ -597,4 +600,17 @@ test('refresh replaces sessions in an expanded PC directory after a desktop chan
   await page.refresh()
   assert.deepEqual(page.projects[0].sessions, [renamed, newer])
   assert.deepEqual(page.expanded, ['/work'])
+})
+
+
+test('PC detail and directory browsing require a current Account Kit authorization', async () => {
+  const page = pcPageForTest()
+  page.testLifecycle.active(true)
+  let requested = 0
+  page.onRequireAccount = () => { requested++ }
+  page.open('/work', 'session', 'title')
+  await page.browse()
+  assert.equal(requested, 2)
+  assert.equal(page.selected, '')
+  assert.equal(page.browsing, false)
 })
