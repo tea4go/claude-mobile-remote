@@ -1073,3 +1073,7 @@ D147 实施补充：测试问题5要求启用真实改名与删除。配对连�
 依据 2026-12-07 用户要求，已配对的 Standalone PC 可让手机在线浏览 CLI 进程有权读取的目录并从选中目录新建。宿主显式启用能力，认证回执可选布尔字段 `directoryBrowsing`。三端均可用原 PC WebSocket 发送 JSON `browse_directory`，可选 `directory` 为 PC 的绝对路径，省略时读取 PC 用户主目录。回执数据为 `currentPath`、`parentPath`（到根时为空字符串）及 `entries`（含 `name`、`path` 的目录数组）。路径由 PC 解析，三端只需传回字符串。浏览和新建前检查 PC 文件系统权限，新建限原目录索引或同一已认证连接最近一次成功浏览的目录。工作目录浏览从 iOS 验收，复用 iOS / Android 的 TypeScript 界面。Harmony 可沿用原目录选择，旧 PC 和未启用的宿主继续使用历史目录。
 
 2026-12-07 目录选择验收修订：WhaleTerm 的实际 sessions 适配器也启用 D149，沿用三端契约。iOS 使用独立位置页和目录浏览页，显示当前路径、上一级与固定确认按钮。旧服务显示升级提示。
+
+## D150 · PC 在线目录变化通知
+
+按用户决定，PC 在目录摘要或执行状态变化后向已认证连接发送 version 1 的 catalog_changed 消息。通知不含会话内容，客户端按需重读授权目录。iOS、Android 与 HarmonyOS 均可解析普通 JSON，旧客户端可忽略无 requestId 的通知。首次连接与恢复仍读取完整目录。

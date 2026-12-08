@@ -28,7 +28,6 @@ interface SessionDetailProps {
   dynamicInputStatus?: boolean
   historyIds?: ReadonlySet<string>
   historyControls?: ReactNode
-  onRefreshHistory?: () => void
   onReachFirst?: () => Promise<void>
   onLoadOlder?: () => void
   experience?: ExperiencePort | null
@@ -64,7 +63,6 @@ export default function SessionDetail({
   dynamicInputStatus,
   historyIds,
   historyControls,
-  onRefreshHistory,
   onLoadOlder,
   onReachFirst,
   experience,
@@ -183,7 +181,6 @@ export default function SessionDetail({
       <div className={`${topSafeArea ? 'mobile-safe-area-header' : ''} session-detail-header${onHome ? ' session-detail-header--home' : ''}`} style={GLASS_SURFACE_STYLE}>
         <NavBar back="" backIcon={<LeftOutline aria-label="返回" fontSize={24} />} onBack={onBack} right={<div className="session-detail-header-actions">
           {showReconnect && <Button size="mini" color="primary" onClick={onReconnect}>重新连接</Button>}
-          {onRefreshHistory && <Button size="mini" disabled={managementBusy} onClick={onRefreshHistory}>刷新历史</Button>}
           {onHome && <HomeButton onClick={onHome} />}
         </div>}>
           <div className="session-detail-heading">

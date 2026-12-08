@@ -58,11 +58,12 @@ describe('PC remote protocol', () => {
     for (const credential of [invitation, grant]) {
       const socket = new FakeSocket()
       const onEvent = vi.fn()
-      const connecting = PCRemoteConnection.connect(credential, onEvent, () => socket as unknown as WebSocket)
+      const changed = vi.fn()
+      const connecting = PCRemoteConnection.connect(credential, onEvent, () => socket as unknown as WebSocket, changed)
       socket.open()
       const pairing = credential === invitation
       expect(JSON.parse(socket.send.mock.calls[0][0])).toEqual({
-        version: 1, pcId: 'pc', requestId: pairing ? 'pair' : 'auth', type: pairing ? 'pair' : 'auth',
+        version: 1, pcId: 'pc', watchCatalog: true, requestId: pairing ? 'pair' : 'auth', type: pairing ? 'pair' : 'auth',
         ...(pairing ? { code: invitation.code, deviceName: '浏览器' } : { deviceId: grant.deviceId, token: grant.token }),
       })
       socket.reply({ requestId: pairing ? 'pair' : 'auth', data: pairing ? { ...grant, pcName: "Test Mac" } : { pcName: "Renamed Mac" } })
@@ -70,6 +71,8 @@ describe('PC remote protocol', () => {
       expect(received).toEqual({ ...grant, pcName: pairing ? "Test Mac" : "Renamed Mac" })
       const catalog = connection.request({ type: 'catalog' })
       const directories = [{ path: '/example', sessions: [] }]
+      socket.reply({ type: 'catalog_changed' })
+      expect(changed).toHaveBeenCalledOnce()
       socket.reply({ type: 'event', sessionId: 'sid', data: { seq: 12 } })
       socket.reply({ requestId: '1', data: { directories } })
       await expect(catalog).resolves.toEqual({ directories })

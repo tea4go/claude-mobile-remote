@@ -103,6 +103,7 @@ interface Pending {
 
 export class PCRemoteConnection {
   private readonly pending = new Map<string, Pending>()
+  private onCatalogChanged?: () => void
   private nextRequest = 0
   private directoryBrowsing = false
 
@@ -140,6 +141,7 @@ export class PCRemoteConnection {
     credential: PCInvitation | PCGrant,
     onEvent?: (sessionId: string, data: unknown) => void,
     connectSocket = (url: string) => new WebSocket(url),
+    onCatalogChanged?: () => void,
   ): Promise<{ connection: PCRemoteConnection; grant: PCGrant }> {
     const { pcId, wsUrl } = credential
     const connectionId = registerPCConnection(`pc:${pcId}`)
@@ -150,6 +152,7 @@ export class PCRemoteConnection {
       throw error
     }
     const connection = new PCRemoteConnection(socket, wsUrl, connectionId, onEvent)
+    connection.onCatalogChanged = onCatalogChanged
     try {
       const grant = await new Promise<PCGrant>((resolve, reject) => {
         const timer = setTimeout(() => { connection.log('connect_timeout', 'connect', '电脑连接超时'); reject(new Error('电脑连接超时')) }, pcProbeTimeoutMs)
@@ -159,13 +162,13 @@ export class PCRemoteConnection {
           connection.log('socket_open', 'socket', '已连接电脑，正在验证')
           const auth = async () => {
             if ('token' in credential) {
-              const reply = object(await connection.send({ type: 'auth', pcId, deviceId: credential.deviceId, token: credential.token }, 'auth'))
+              const reply = object(await connection.send({ type: 'auth', pcId, watchCatalog: onCatalogChanged ? true : undefined, deviceId: credential.deviceId, token: credential.token }, 'auth'))
               connection.directoryBrowsing = reply?.directoryBrowsing === true
               const pcName = readPCName(reply?.pcName)
               return pcName ? { ...credential, pcName } : credential
             }
             const deviceName = nativeExperience ? (await nativeExperience.deviceName?.().then(value => value.name).catch(() => '') || '移动设备') : '浏览器'
-            const reply = object(await connection.send({ type: 'pair', pcId, code: credential.code, deviceName }, 'pair'))
+            const reply = object(await connection.send({ type: 'pair', pcId, watchCatalog: onCatalogChanged ? true : undefined, code: credential.code, deviceName }, 'pair'))
             if (typeof reply?.deviceId !== 'string' || !reply.deviceId ||
                 typeof reply.token !== 'string' || !reply.token) throw new Error('电脑授权响应无效')
             connection.directoryBrowsing = reply.directoryBrowsing === true
@@ -232,6 +235,10 @@ export class PCRemoteConnection {
     let reply: Record<string, unknown> | undefined
     try { reply = object(JSON.parse(event.data)) } catch { return }
     if (reply?.version !== version) return
+    if (reply.type === 'catalog_changed') {
+      this.onCatalogChanged?.()
+      return
+    }
     if (reply.type === 'event' && typeof reply.sessionId === 'string') {
       this.onEvent?.(reply.sessionId, reply.data)
       return

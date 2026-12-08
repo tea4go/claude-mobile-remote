@@ -212,6 +212,7 @@ func (s *Service) Close() {
 }
 
 type request struct {
+	WatchCatalog                                                               bool                      `json:"watchCatalog,omitempty"`
 	ToolUseID                                                                  string                    `json:"toolUseId,omitempty"`
 	TurnRequestID                                                              string                    `json:"turnRequestId,omitempty"`
 	PermissionMode                                                             protocol.PermissionMode   `json:"permissionMode,omitempty"`
@@ -410,6 +411,18 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				terminate = true
 			} else {
 				authenticated = true
+				if host, ok := s.creator.(interface{ CatalogChanges() *CatalogChanges }); ok && req.WatchCatalog {
+					changes, stop := host.CatalogChanges().subscribe()
+					defer stop()
+					go func() {
+						for range changes {
+							if write(map[string]any{"version": 1, "type": "catalog_changed"}) != nil {
+								c.Close()
+								return
+							}
+						}
+					}()
+				}
 				c.SetReadLimit(int64(protocol.MaxAttachmentWireBytes))
 				data := make(map[string]any, len(credentials)+1)
 				for key, value := range credentials {

@@ -229,9 +229,12 @@ func (s *testActionSession) SteerQueued(_ context.Context, id string) error {
 }
 
 type actionTestHost struct {
+	changes *CatalogChanges
 	multiplexTestHost
 	action *testActionSession
 }
+
+func (h actionTestHost) CatalogChanges() *CatalogChanges { return h.changes }
 
 func (h actionTestHost) RenameSession(dir, id, title string) error {
 	if dir != "dir" || id != "a" || title != "new title" {
@@ -258,7 +261,7 @@ func TestPCMultiplexesSessions(t *testing.T) {
 		"a": make(chan protocol.Event, 1),
 		"b": make(chan protocol.Event, 1),
 	}}
-	host := actionTestHost{multiplexTestHost: live, action: &testActionSession{snapshot: protocol.Snapshot{
+	host := actionTestHost{changes: &CatalogChanges{}, multiplexTestHost: live, action: &testActionSession{snapshot: protocol.Snapshot{
 		SessionID: "a",
 		Turn: protocol.TurnSnapshot{PendingAction: &protocol.PendingAction{
 			ActionID: "question", Kind: protocol.ActionAskUserQuestion,
@@ -301,7 +304,11 @@ func TestPCMultiplexesSessions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	send(request{Type: "pair", Code: code})
+	send(request{Type: "pair", Code: code, WatchCatalog: true})
+	host.changes.Notify()
+	if frame := read(); frame["type"] != "catalog_changed" || len(frame) != 2 {
+		t.Fatalf("unexpected notification %v", frame)
+	}
 	answer := request{Type: "resolve_action", Directory: "dir", SessionID: "a", ActionID: "question",
 		Answers: []protocol.QuestionAnswer{{QuestionID: "scope", Values: []string{"chosen"}}}}
 	bad := answer

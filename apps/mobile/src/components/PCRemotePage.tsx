@@ -1,3 +1,5 @@
+import { RightOutline } from 'antd-mobile-icons'
+import MiddleEllipsisPath from './MiddleEllipsisPath'
 import { recordDomainDiagnostic } from '../debug/log'
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { Button, NavBar, PullToRefresh, SpinLoading, Toast } from 'antd-mobile'
@@ -13,7 +15,7 @@ import PageTransition from './PageTransition'
 import { appDisplayName } from '../appDisplayName'
 import { directoriesByActivity } from '../native/pcCatalogCache'
 import PCDirectoryBrowser from './PCDirectoryBrowser'
-import ProjectSessionList from './ProjectSessionList'
+import ProjectSessionList, { type DirectoryExpansion } from './ProjectSessionList'
 import { queuedCancelSent, queuedSteerSent, commandSent, commandAccepted, commandRejected, commandUnknown, connectionFailed, createInitialState, eventReceived, reducer, reset, sessionOpened, sessionListStatus, snapshotReceived, type MobileState, type SessionListStatus } from '../session/reducer'
 
 interface DetailCache {
@@ -54,10 +56,18 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
   onEditAddress?: () => void
 }) {
   const [connection, setConnection] = useState<PCRemoteConnection>()
+  const catalogDirty = useRef(false)
+  const wakeCatalog = useRef<(() => void) | undefined>(undefined)
   const [catalog, setCatalog] = useState<PCCatalog>()
   const [target, setTarget] = useState<Target>()
   const [history, setHistory] = useState<HistoryPage>()
   const lastStatuses = useRef(new Map<string, SessionListStatus>())
+  const [pickerDirection, setPickerDirection] = useState<'forward' | 'back'>('forward')
+  const [expansion, setExpansion] = useState<DirectoryExpansion>({ overrides: {} })
+  const listOffset = useRef(0)
+  const restoreListOffset = useCallback((node: HTMLDivElement | null) => {
+    if (node) node.scrollTop = listOffset.current
+  }, [])
   const [directoryPicker, setDirectoryPicker] = useState(false)
   const [browsingDirectories, setBrowsingDirectories] = useState(false)
   const [historyBaseline, setHistoryBaseline] = useState<ReadonlySet<string>>()
@@ -73,6 +83,7 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
   const [pendingCreate, setPendingCreate] = useState<{ id: string; directory: string }>()
   const [readOnly, setReadOnly] = useState(false)
   const [refreshing, setRefreshing] = useState(true)
+  const [loadingOlder, setLoadingOlder] = useState(false)
   const [busy, setBusy] = useState(false)
   const operationInFlight = useRef(false)
   const [error, setError] = useState('')
@@ -140,6 +151,11 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
             dispatch(eventReceived(event))
           }
         }
+        const onCatalogChanged = () => {
+          if (disposed) return
+          catalogDirty.current = true
+          wakeCatalog.current?.()
+        }
         const current = credential.current
         const original = 'deviceId' in current && savedGrant?.deviceId === current.deviceId && savedGrant.wsUrl === current.wsUrl
           ? savedGrant : current
@@ -149,10 +165,10 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
         const candidate = 'code' in original && existing
           ? { ...existing, wsUrl: original.wsUrl }
           : original
-        const { connection, grant } = await PCRemoteConnection.connect(candidate, onEvent).catch(cause => {
+        const { connection, grant } = await PCRemoteConnection.connect(candidate, onEvent, undefined, onCatalogChanged).catch(cause => {
           if (disposed || candidate === original ||
               !(cause instanceof PCRemoteRequestError) || cause.code !== 'authorization_failed') throw cause
-          return PCRemoteConnection.connect(original, onEvent)
+          return PCRemoteConnection.connect(original, onEvent, undefined, onCatalogChanged)
         })
         open = connection
         if (disposed) { open.close(); return }
@@ -163,7 +179,6 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
           watch.current = null
           setConnection(undefined)
           setOnlineDirectories([])
-          setDirectoryPicker(false)
           dispatch(connectionFailed({ kind: 'disconnected' }))
           if (!autoRetryUsed.current) {
             autoRetryUsed.current = true
@@ -206,6 +221,11 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
       } catch (cause) {
         if (disposed) return
         open?.close()
+        if ('code' in invitation && !open) {
+          Toast.show('配对失败，请检查电脑连接或重新扫码')
+          onBack()
+          return
+        }
         setError(cause instanceof PCRemoteRequestError && cause.code === 'authorization_failed'
           ? '电脑授权失败，请检查验证码或重新配对'
           : '无法连接电脑或读取目录')
@@ -219,14 +239,47 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
 
   useEffect(() => {
     const resume = () => {
-      if (document.visibilityState === 'visible' && 'deviceId' in credential.current) reconnect()
+      if (document.visibilityState !== 'visible' || !('deviceId' in credential.current)) return
+      if ((!target && !directoryPicker && !addressEditor) || (!connection && !refreshing)) reconnect()
     }
     document.addEventListener('visibilitychange', resume)
     return () => document.removeEventListener('visibilitychange', resume)
-  }, [])
+  }, [target, directoryPicker, addressEditor, connection, refreshing])
+
+  useEffect(() => {
+    if (!connection || target || refreshing || busy) return
+    const socket = connection
+    let active = true
+    let running = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    function schedule() {
+      if (active && catalogDirty.current && !running && timer === undefined) timer = setTimeout(refresh, 100)
+    }
+    async function refresh() {
+      timer = undefined
+      running = true
+      catalogDirty.current = false
+      try {
+        const result = await fetchCatalog(socket)
+        if (active && !currentTarget.current && !operationInFlight.current) await applyCatalog(result)
+      } catch { /* Reconnect and manual refresh also reconcile the catalog. */ }
+      finally {
+        running = false
+        schedule()
+      }
+    }
+    wakeCatalog.current = schedule
+    schedule()
+    return () => {
+      active = false
+      clearTimeout(timer)
+      if (running) catalogDirty.current = true
+      wakeCatalog.current = undefined
+    }
+  }, [connection, target, refreshing, busy])
 
   async function fetchCatalog(socket: PCRemoteConnection): Promise<PCCatalog> {
-    const result = decodePCCatalog(await socket.request({ type: 'catalog', created: cache.current.created }))
+    const result = decodePCCatalog(await socket.request({ type: 'catalog', created: cache.current.created }, undefined, 15000))
     if (!result) throw new Error('Invalid catalog response')
     return result
   }
@@ -272,7 +325,8 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
       if (!page || (!Array.isArray(page.messages) && page.messages !== null)) throw new Error('Invalid history response')
       pages.push(page)
       cursor = page.before
-    } while (reachFirst && cursor && currentTarget.current === next)
+     } while (cursor && currentTarget.current === next && (reachFirst ||
+      (before && !pages.some(page => page.messages?.some(message => message.text || message.attachments?.length)))))
     const cached = detailCache.get(key)?.history
     const latest = pages.reverse().flatMap(page => page.messages ?? [])
     const stored = cached?.messages ?? []
@@ -490,6 +544,7 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
     return detail as ToolDetail
   }, [connection, target])
 
+  if ('code' in invitation && 'code' in credential.current) return <div role="status" aria-label="正在配对"><SpinLoading color="primary" /></div>
   if (target) {
     const subscribed = live.sessionId === target.sessionId
     const cancelTarget = connection && subscribed ? live.progressRequestId || null : null
@@ -528,12 +583,11 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
       }}
       onSendAttachments={sendInput}
       onSend={text => { void sendInput(text) }}
-      onRefreshHistory={connection ? () => void run(
-        () => read(connection, target), '无法刷新会话历史',
-      ) : undefined}
       onLoadOlder={history?.before && connection && !busy ? () => {
         const before = history.before
-        void run(() => read(connection, target, before), '无法读取会话历史')
+        if (operationInFlight.current) return
+        setLoadingOlder(true)
+        void run(() => read(connection, target, before), '无法读取会话历史').finally(() => setLoadingOlder(false))
       } : undefined}
       onReachFirst={connection && !busy && history?.before ? async () => {
         await run(() => read(connection, target, history.before, false, true), '无法读取完整会话历史')
@@ -544,41 +598,45 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
         {error && <p role="alert">{error}</p>}
         {!connection && <p>连接电脑后可读取会话详情</p>}
         {readOnly && <p role="status">当前电脑服务未持有此会话，只能查看历史。</p>}
-        {history?.before && <Button disabled={busy || !connection} onClick={() => connection && void run(
-          () => read(connection, target, history.before), '无法读取会话历史',
-        )}>加载更早消息</Button>}
+        {loadingOlder && <div className="pc-history-loading" role="status" aria-label="加载更早消息"><SpinLoading color="primary" /></div>}
         {readOnly && history?.messages?.length === 0 && <p>暂无历史消息</p>}
       </>}
     />)
   }
 
-  if (directoryPicker && connection) {
-    const back = () => browsingDirectories ? setBrowsingDirectories(false) : setDirectoryPicker(false)
+  if (directoryPicker) {
+    const back = () => {
+      setPickerDirection('back')
+      if (browsingDirectories) setBrowsingDirectories(false)
+      else setDirectoryPicker(false)
+    }
     const choose = (path: string) => {
-      setDirectoryPicker(false)
-      void run(() => create(connection, path), '无法打开新会话')
+      if (!connection || operationInFlight.current) return
+      void run(() => create(connection, path), '无法打开新会话').finally(() => setDirectoryPicker(false))
     }
     const recent = (catalog ? directoriesByActivity(catalog) : []).filter(({ path }) => onlineDirectories.includes(path))
-    return <PageTransition pageKey={browsingDirectories ? 'directory-browser' : 'directory-location'} direction="forward" onEdgeBack={back}>
+    return <PageTransition pageKey={browsingDirectories ? 'directory-browser' : 'directory-location'} direction={pickerDirection} onEdgeBack={back}>
       <div className="session-list-page pc-location">
         <div className="mobile-safe-area-header"><NavBar onBack={back}>{browsingDirectories ? '选择目录' : '选择工作目录'}</NavBar></div>
+        {!connection && (error ? <Button onClick={reconnect}>重新连接电脑</Button> : <p role="status">正在连接电脑</p>)}
         {browsingDirectories ? <PCDirectoryBrowser connection={connection} onSelect={choose} /> :
           <div className="session-list-scroll pc-location__body">
-            {connection.canBrowseDirectories
-              ? <button className="pc-location__row" onClick={() => setBrowsingDirectories(true)}>浏览电脑上的目录 <span>›</span></button>
-              : <p role="status">当前电脑服务仅支持最近目录。更新电脑端并重新连接后可浏览其他目录。</p>}
+            {connection?.canBrowseDirectories
+              ? <button className="pc-location__row" onClick={() => { setPickerDirection('forward'); setBrowsingDirectories(true) }}>浏览电脑上的目录 <RightOutline aria-hidden="true" /></button>
+              : connection && <p role="status">当前电脑服务仅支持最近目录。更新电脑端并重新连接后可浏览其他目录。</p>}
             {recent.length > 0 && <h3>最近目录</h3>}
             {recent.map(({ path }) => <button key={path} aria-label={path} className="pc-location__row" onClick={() => choose(path)}>
-              <div><strong>{path.split(/[\\/]/).filter(Boolean).pop() || path}</strong><small>{path}</small></div><span>›</span>
+              <div><strong>{path.split(/[\\/]/).filter(Boolean).pop() || path}</strong><MiddleEllipsisPath path={path} /></div><RightOutline aria-hidden="true" />
             </button>)}
           </div>}
+        {busy && <div className="pc-location__loading" role="status" aria-label="正在新建会话"><SpinLoading color="primary" /></div>}
       </div>
     </PageTransition>
   }
 
   return renderPage(<div className="session-list-page">
     <div className="mobile-safe-area-header"><NavBar onBack={onBack} right={<HomeButton onClick={onBack} />}>{appDisplayName}</NavBar></div>
-    <div className="session-list-scroll">
+    <div className="session-list-scroll" ref={restoreListOffset} onScroll={event => { listOffset.current = event.currentTarget.scrollTop }}>
       <div className={refreshing ? 'pc-catalog-refresh pc-catalog-refresh--active' : 'pc-catalog-refresh'}>
       <PullToRefresh disabled={refreshing} headHeight={44} renderText={() => <span role="status" aria-label="刷新连接状态"><SpinLoading color="primary" /></span>} onRefresh={async () => {
         if (refreshing) return
@@ -603,7 +661,7 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
         })))
         return <>
           {directories.length === 0 && <p>电脑上没有可同步的目录</p>}
-          <ProjectSessionList revisedLayout compactPCHeader hideHeadingArrow
+          <ProjectSessionList expansion={expansion} onExpansionChange={setExpansion} revisedLayout compactPCHeader hideHeadingArrow
             onRename={manageSession} onRemove={id => manageSession(id)}
             onEditPC={onEditAddress}
             catalogPC={{ key, address, name, directories: directories.map(directory => directory.path) }}
@@ -649,7 +707,7 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
     </div>
     <div className="project-session-list__add pc-session-list__footer">
       <Button block color="primary" aria-label="新建会话" disabled={!connection || busy || Boolean(pendingCreate)}
-        onClick={() => { setBrowsingDirectories(false); setDirectoryPicker(true) }}>＋ 新建会话</Button>
+        onClick={() => { setPickerDirection('forward'); setBrowsingDirectories(false); setDirectoryPicker(true) }}>＋ 新建会话</Button>
     </div>
   </div>)
 

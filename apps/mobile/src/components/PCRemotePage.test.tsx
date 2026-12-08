@@ -7,7 +7,7 @@ import { pcGrants } from '../native/pcGrants'
 
 vi.mock('@capacitor/preferences', () => ({ Preferences: { get: vi.fn(), set: vi.fn() } }))
 
-it('pages history on scroll, reuses it after remount, and refreshes on request', async () => {
+it('pages history on scroll, reuses it after remount, without a manual refresh control', async () => {
   const request = vi.fn(async ({ type, before }: { type: string; before?: string }) => {
     switch (type) {
       case 'catalog': return { directories: [{ path: '/project', sessions: [{ sessionId: 'session', title: '旧会话', lastModified: 1, status: 'needCheck' }, { sessionId: 'idle', title: '空闲会话', lastModified: 2 }] }] }
@@ -48,9 +48,7 @@ it('pages history on scroll, reuses it after remount, and refreshes on request',
     fireEvent.click(await screen.findByText('旧会话'))
     expect(await screen.findByText('更早正文')).toBeInTheDocument()
     expect(request.mock.calls.filter(([message]) => message.type === 'history')).toHaveLength(2)
-    fireEvent.click(screen.getByRole('button', { name: '刷新历史' }))
-    await waitFor(() => expect(screen.queryByText('更早正文')).toBeNull())
-    expect(request.mock.calls.filter(([message]) => message.type === 'history')).toHaveLength(3)
+    expect(screen.queryByRole('button', { name: '刷新历史' })).toBeNull()
   } finally {
     connect.mockRestore()
   }
@@ -104,7 +102,7 @@ it('opens the host-assigned session after creating it in a listed directory', as
     }))
     expect(await screen.findByRole('img', { name: 'photo.png' })).toHaveAttribute('src', 'data:image/png;base64,aW1hZ2U=')
     expect(screen.getAllByText('等待处理').length).toBeGreaterThan(0)
-    expect(request).toHaveBeenCalledWith({ type: 'catalog', created: ['host-session'] })
+    expect(request).toHaveBeenCalledWith({ type: 'catalog', created: ['host-session'] }, undefined, 15000)
     expect(request).toHaveBeenCalledWith({ type: 'subscribe', directory: '/project', sessionId: 'host-session' })
     fireEvent.click(screen.getByLabelText('返回'))
     expect(request).toHaveBeenCalledWith({ type: 'unsubscribe', sessionId: 'host-session' })
@@ -241,11 +239,13 @@ it('keeps old history alongside a live turn and collapses the persisted overlap 
     const props = { invitation: grant, native: false, onGrant: vi.fn(), onBack: vi.fn() }
     const view = render(<PCRemotePage {...props} />)
     fireEvent.click(await screen.findByText('实时与历史'))
-    await waitFor(() => expect(screen.getByRole('button', { name: '加载更早消息' })).toBeEnabled())
+    await waitFor(() => expect(screen.getByTestId('attachment-toggle')).toBeEnabled())
     expect(screen.getByText('较早回复')).toBeInTheDocument()
     expect(screen.getAllByText('新问题')).toHaveLength(1)
     expect(screen.getAllByText('新回复')).toHaveLength(1)
-    fireEvent.click(screen.getByRole('button', { name: '加载更早消息' }))
+    const scroll = screen.getByTestId('detail-scroll')
+    Object.defineProperty(scroll, 'scrollHeight', { value: 800 })
+    fireEvent.scroll(scroll)
     expect(await screen.findByText('更早问题')).toBeInTheDocument()
     expect(screen.getAllByText('新回复')).toHaveLength(1)
     view.unmount()
@@ -273,7 +273,7 @@ it('reuses the existing device authorization when scanning the same PC at a new 
     const onGrant = vi.fn()
     render(<PCRemotePage invitation={invitation} savedGrant={savedGrant} native={false} onGrant={onGrant} onBack={vi.fn()} />)
     await waitFor(() => expect(onGrant).toHaveBeenCalledWith(grant))
-    expect(connect).toHaveBeenCalledExactlyOnceWith(grant, expect.any(Function))
+    expect(connect).toHaveBeenCalledExactlyOnceWith(grant, expect.any(Function), undefined, expect.any(Function))
   } finally {
     connect.mockRestore()
   }
@@ -294,7 +294,7 @@ it('automatically reauthenticates and reloads the directory after a socket disco
     expect(screen.getByRole('button', { name: '新建会话' })).toBeDisabled()
     await waitFor(() => expect(screen.getByRole('button', { name: '新建会话' })).toBeEnabled(), { timeout: 3000 })
     expect(connect).toHaveBeenCalledTimes(2)
-    expect(connect).toHaveBeenLastCalledWith(grant, expect.any(Function))
+    expect(connect).toHaveBeenLastCalledWith(grant, expect.any(Function), undefined, expect.any(Function))
     expect(request.mock.calls.filter(([message]) => message.type === 'catalog')).toHaveLength(2)
     expect(screen.queryByRole('button', { name: '重新连接' })).toBeNull()
   } finally {
@@ -317,7 +317,7 @@ it('reads the saved authorization when the home list has not loaded before a sca
     render(<PCRemotePage invitation={invitation} native onGrant={onGrant} onBack={vi.fn()} />)
     await waitFor(() => expect(onGrant).toHaveBeenCalledWith(grant))
     expect(get).toHaveBeenCalledWith(saved.pcId)
-    expect(connect).toHaveBeenCalledExactlyOnceWith(grant, expect.any(Function))
+    expect(connect).toHaveBeenCalledExactlyOnceWith(grant, expect.any(Function), undefined, expect.any(Function))
     expect(save).toHaveBeenCalledWith(grant)
   } finally {
     get.mockRestore()
@@ -367,7 +367,7 @@ it('opens a cached session while the directory refresh is pending and subscribes
   })
   try {
     render(<PCRemotePage native invitation={grant} onGrant={vi.fn()} onBack={vi.fn()} />)
-    await waitFor(() => expect(request).toHaveBeenCalledWith({ type: 'catalog', created: [] }))
+    await waitFor(() => expect(request).toHaveBeenCalledWith({ type: 'catalog', created: [] }, undefined, 15000))
     expect(screen.queryByText('正在加载…')).toBeNull()
     fireEvent.click(screen.getByText('缓存会话'))
     expect(await screen.findByText('会话正文')).toBeInTheDocument()
@@ -379,7 +379,7 @@ it('opens a cached session while the directory refresh is pending and subscribes
   }
 })
 
-it('restores a visible detail after the new socket has synchronized its catalog', async () => {
+it('refreshes on foreground in the list and preserves the detail connection and list position', async () => {
   const grant = { pcId: 'resume', wsUrl: 'ws://192.0.2.1:8766/pc', deviceId: 'device', token: 'fixture' }
   const requests: string[][] = []
   const connect = vi.spyOn(PCRemoteConnection, 'connect').mockImplementation(async () => {
@@ -387,7 +387,7 @@ it('restores a visible detail after the new socket has synchronized its catalog'
     requests.push(calls)
     const request = async ({ type }: { type: string }) => {
       calls.push(type)
-      if (type === 'catalog') return { directories: [{ path: '/dir', sessions: [{ sessionId: 'resume', title: '恢复测试', lastModified: 1 }] }] }
+      if (type === 'catalog') return { directories: [{ path: '/first', sessions: [{ sessionId: 'first', title: '首项目会话', lastModified: 2 }] }, { path: '/dir', sessions: [{ sessionId: 'resume', title: '恢复测试', lastModified: 1 }] }] }
       if (type === 'history') return { messages: [], before: '' }
       if (type === 'subscribe' && calls.includes('catalog')) return {
         sessionId: 'resume', seq: 1, sessionStatus: 'ready', sessionError: null,
@@ -399,11 +399,21 @@ it('restores a visible detail after the new socket has synchronized its catalog'
   })
   try {
     render(<PCRemotePage invitation={grant} native={false} onGrant={vi.fn()} onBack={vi.fn()} />)
-    fireEvent.click(await screen.findByText('恢复测试'))
+    const directory = await screen.findByRole('button', { name: /dir.*\/dir/ })
+    expect(directory).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(directory)
+    await screen.findByText('恢复测试')
+    fireEvent(document, new Event('visibilitychange'))
+    await waitFor(() => expect(requests[1]).toEqual(['catalog']))
+    fireEvent.scroll(document.querySelector('.session-list-scroll')!, { target: { scrollTop: 128 } })
+    fireEvent.click(screen.getByText('恢复测试'))
     await waitFor(() => expect(screen.getByTestId('attachment-toggle')).toBeEnabled())
     fireEvent(document, new Event('visibilitychange'))
-    await waitFor(() => expect(requests[1]).toEqual(['catalog', 'subscribe', 'history']))
+    expect(connect).toHaveBeenCalledTimes(2)
     expect(screen.getByTestId('attachment-toggle')).toBeEnabled()
+    fireEvent.click(document.querySelector('.adm-nav-bar-back')!)
+    await screen.findByText('恢复测试')
+    expect(document.querySelector('.session-list-scroll')?.scrollTop).toBe(128)
   } finally {
     connect.mockRestore()
   }
@@ -415,7 +425,7 @@ it('browses and selects an unindexed workspace when the PC advertises directory 
       case 'catalog': return { directories: [], unresolved: [] }
       case 'browse_directory': return directory && directory !== '/home'
         ? { currentPath: directory, parentPath: '/home', entries: [] }
-        : { currentPath: '/home', parentPath: '/', entries: [{ name: 'workspace', path: '/home/workspace' }] }
+        : { currentPath: '/home', parentPath: '/', entries: [{ name: 'workspace', path: '/home/workspace' }, { name: '.config', path: '/home/.config' }] }
       case 'create': return { directory, sessionId: 'new-workspace-session' }
       case 'subscribe': return {
         sessionId: 'new-workspace-session', seq: 0, sessionStatus: 'ready', sessionError: null,
@@ -435,7 +445,15 @@ it('browses and selects an unindexed workspace when the PC advertises directory 
     await waitFor(() => expect(create).toBeEnabled())
     fireEvent.click(create)
     fireEvent.click(await screen.findByRole('button', { name: /浏览电脑上的目录/ }))
-    fireEvent.click(await screen.findByText('workspace'))
+    await screen.findByText('workspace')
+    expect(screen.queryByText('.config')).toBeNull()
+    fireEvent.click(screen.getByLabelText('显示隐藏目录'))
+    expect(screen.getByText('.config')).toBeVisible()
+    fireEvent.click(screen.getByText('workspace'))
+    await screen.findByText('/home/workspace')
+    fireEvent(document, new Event('visibilitychange'))
+    expect(screen.queryByRole('button', { name: '新建会话' })).toBeNull()
+    expect(connect).toHaveBeenCalledTimes(1)
     await screen.findByText('/home/workspace')
     fireEvent.click(screen.getByRole('button', { name: '上一级' }))
     await screen.findByText('/home')
@@ -446,6 +464,30 @@ it('browses and selects an unindexed workspace when the PC advertises directory 
       { type: 'create', directory: '/home/workspace' }, expect.any(String),
     ))
     expect(await screen.findByTestId('attachment-toggle')).toBeEnabled()
+  } finally {
+    connect.mockRestore()
+  }
+})
+
+it('applies desktop renames and removals while the session list stays open', async () => {
+  const grant = { pcId: 'poll-pc', wsUrl: 'ws://192.0.2.1:8766/pc', deviceId: 'device', token: 'fixture' }
+  let sessions = [
+    { sessionId: 'keep', title: '原名称', lastModified: 1, status: 'complete' },
+    { sessionId: 'remove', title: '待删除', lastModified: 2 },
+  ]
+  const request = async () => ({ directories: [{ path: '/project', sessions }] })
+  const connect = vi.spyOn(PCRemoteConnection, 'connect').mockResolvedValue({
+    grant, connection: { request, close: vi.fn(), onDisconnect: vi.fn() } as unknown as PCRemoteConnection,
+  })
+  try {
+    render(<PCRemotePage invitation={grant} native={false} onGrant={vi.fn()} onBack={vi.fn()} />)
+    await screen.findByText('待删除')
+    sessions = [{ sessionId: 'keep', title: '新名称', lastModified: 1, status: 'processing' }]
+    act(() => connect.mock.calls[0][3]?.())
+    await screen.findByText('新名称', {}, { timeout: 4000 })
+    expect(screen.getByRole('img', { name: '进行中' })).toBeInTheDocument()
+    expect(screen.queryByText('原名称')).toBeNull()
+    expect(screen.queryByText('待删除')).toBeNull()
   } finally {
     connect.mockRestore()
   }

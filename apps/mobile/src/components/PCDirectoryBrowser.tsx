@@ -10,13 +10,15 @@ interface DirectoryListing {
 }
 
 export default function PCDirectoryBrowser({ connection, onSelect }: {
-  connection: PCRemoteConnection
+  connection?: PCRemoteConnection
   onSelect(path: string): void
 }) {
   const [navigation, setNavigation] = useState<{ path?: string }>({})
   const [result, setResult] = useState<{ navigation: typeof navigation; listing?: DirectoryListing; previousPath?: string }>()
+  const [showHidden, setShowHidden] = useState(false)
   const [pathInput, setPathInput] = useState('')
   useEffect(() => {
+    if (!connection) return
     let active = true
     void connection.request({ type: 'browse_directory', directory: navigation.path }).then(data => {
       if (active) setResult({ navigation, listing: data as DirectoryListing })
@@ -26,8 +28,9 @@ export default function PCDirectoryBrowser({ connection, onSelect }: {
     return () => { active = false }
   }, [connection, navigation])
 
-  const loading = result?.navigation !== navigation
+  const loading = !connection || result?.navigation !== navigation
   const listing = loading ? undefined : result.listing
+  const entries = listing?.entries.filter(entry => showHidden || !entry.name.startsWith('.')) ?? []
   const open = (path?: string) => setNavigation({ path })
   return <div className="pc-directory-browser">
     <div className="pc-directory-browser__navigation">
@@ -42,7 +45,8 @@ export default function PCDirectoryBrowser({ connection, onSelect }: {
         value={pathInput} onChange={event => setPathInput(event.target.value)} />
       <Button type="submit" size="small" disabled={!pathInput || loading}>前往</Button>
     </form>
-    {loading && <div role="status" aria-label="正在读取电脑目录"><SpinLoading /></div>}
+    <label><input type="checkbox" checked={showHidden} onChange={event => setShowHidden(event.target.checked)} />显示隐藏目录</label>
+    {loading && <div className="pc-directory-browser__loading" role="status" aria-label="正在读取电脑目录"><SpinLoading /></div>}
     {!loading && !listing && <div role="alert">
       无法读取此目录
       <Button size="small" fill="none" onClick={() => open(navigation.path)}>重试</Button>
@@ -51,11 +55,11 @@ export default function PCDirectoryBrowser({ connection, onSelect }: {
     {listing && <>
       <p className="pc-directory-browser__path">{listing.currentPath}</p>
       <div className="pc-directory-browser__entries">
-        {listing.entries.length ? <List>{listing.entries.map(entry =>
+        {entries.length ? <List>{entries.map(entry =>
           <List.Item key={entry.path} onClick={() => open(entry.path)}>{entry.name}</List.Item>,
-        )}</List> : <p>这个目录没有子目录。</p>}
+        )}</List> : <p>没有可显示的子目录。</p>}
       </div>
     </>}
-    <Button block color="primary" disabled={!listing} onClick={() => listing && onSelect(listing.currentPath)}>使用这个目录</Button>
+    <div className="project-session-list__add pc-session-list__footer"><Button block color="primary" disabled={!listing} onClick={() => listing && onSelect(listing.currentPath)}>使用这个目录</Button></div>
   </div>
 }

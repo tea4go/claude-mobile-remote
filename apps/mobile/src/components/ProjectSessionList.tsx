@@ -16,7 +16,14 @@ export interface SessionListItem extends SessionRecord {
   unread?: boolean
 }
 
+export interface DirectoryExpansion {
+  defaultCollapsed?: boolean
+  overrides: Record<string, boolean>
+}
+
 interface Props {
+  expansion?: DirectoryExpansion
+  onExpansionChange?(next: DirectoryExpansion): void
   sessions: SessionListItem[]
   catalogPC?: { key: string; address: string; name?: string; directories: string[] }
   onCreateInDirectory?(cwd: string): void
@@ -106,7 +113,7 @@ function activityTime(session: SessionListItem, pcCatalog: boolean): string {
   return pcCatalog ? formatPCActivityTime(value) : formatActivityTime(value)
 }
 
-export default function ProjectSessionList({ sessions, catalogPC, onCreateInDirectory, pcProbeResults = {}, compactPCHeader, revisedLayout, hideHeadingArrow, recentlyViewedId, selectedPC = null, managementBusy = {}, managementFeedback = {}, onEditPC, onCreate, onPairProject, onError, onAdd, onOpen, onRemove, onRename }: Props) {
+export default function ProjectSessionList({ expansion, onExpansionChange, sessions, catalogPC, onCreateInDirectory, pcProbeResults = {}, compactPCHeader, revisedLayout, hideHeadingArrow, recentlyViewedId, selectedPC = null, managementBusy = {}, managementFeedback = {}, onEditPC, onCreate, onPairProject, onError, onAdd, onOpen, onRemove, onRename }: Props) {
   // Keep the initial display order while the list is visible; add newly paired sessions at the end.
   const [initialOrder] = useState(() => revisedLayout
     ? groupPCs(sessions).flatMap(pc => projectGroups(pc.sessions).flatMap(group => group.ids))
@@ -122,8 +129,9 @@ export default function ProjectSessionList({ sessions, catalogPC, onCreateInDire
   const [removingId, setRemovingId] = useState<string | null>(null)
   const [name, setName] = useState('')
   const [menuId, setMenuId] = useState<string | null>(null)
-  const [collapseByDefault, setCollapseByDefault] = useState<boolean | undefined>(undefined)
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
+  const [localExpansion, setLocalExpansion] = useState<DirectoryExpansion>({ overrides: {} })
+  const { defaultCollapsed: collapseByDefault, overrides: collapsed } = expansion ?? localExpansion
+  const changeExpansion = onExpansionChange ?? setLocalExpansion
 
   const trimmedName = name.trim()
   const renameInput = useRef<InputRef>(null)
@@ -168,8 +176,7 @@ export default function ProjectSessionList({ sessions, catalogPC, onCreateInDire
       }}
     />}
     <div className="project-session-list__heading-row"><h2 className="project-session-list__title">{revisedLayout && projectKeys.length > 0 ? <button type="button" aria-expanded={hasExpandedDirectory} onClick={() => {
-      setCollapseByDefault(hasExpandedDirectory)
-      setCollapsed({})
+      changeExpansion({ defaultCollapsed: hasExpandedDirectory, overrides: {} })
     }}>会话列表{!hideHeadingArrow && <span aria-hidden="true"> {hasExpandedDirectory ? '▾' : '▸'}</span>}</button> : '会话列表'}</h2><span className="project-session-list__count">{count} 个会话</span></div>
     {sessions.length === 0 && !catalogPC && <p>还没有已配对的会话，请扫描或粘贴配对信息。</p>}
     {visible.map((pc) => {
@@ -203,7 +210,7 @@ export default function ProjectSessionList({ sessions, catalogPC, onCreateInDire
           const canCreate = group.cwd !== null && sources.length > 0 && !busy && onCreate !== undefined
           const hasConnection = members.some((session) => session.status !== 'needsPairing' && session.runtimeState?.connection === 'connected')
           return <section className="project-session-list__project" key={key}>
-            <div className="project-session-list__project-heading"><button className="project-session-list__project-toggle" aria-expanded={!isCollapsed} onClick={() => setCollapsed((current) => ({ ...current, [key]: !isCollapsed }))}><strong><SessionIcon name={revisedLayout ? (isCollapsed ? "collapse" : "expand") : (isCollapsed ? "folderClosed" : "folder")} size={16} style={{ color: "#8e9cb0", marginRight: 6 }} />{group.title}</strong>{revisedLayout && group.cwd ? <MiddleEllipsisPath path={group.cwd} /> : <span title={group.cwd ?? undefined}>{group.cwd ?? '工作目录未知'}</span>}</button>
+            <div className="project-session-list__project-heading"><button className="project-session-list__project-toggle" aria-expanded={!isCollapsed} onClick={() => changeExpansion({ defaultCollapsed: collapseByDefault, overrides: { ...collapsed, [key]: !isCollapsed } })}><strong><SessionIcon name={revisedLayout ? (isCollapsed ? "collapse" : "expand") : (isCollapsed ? "folderClosed" : "folder")} size={16} style={{ color: "#8e9cb0", marginRight: 6 }} />{group.title}</strong>{revisedLayout && group.cwd ? <MiddleEllipsisPath path={group.cwd} /> : <span title={group.cwd ?? undefined}>{group.cwd ?? '工作目录未知'}</span>}</button>
               {(!compactPCHeader || revisedLayout) && <button type="button" className={revisedLayout ? "project-session-list__project-add mobile-icon-button" : "project-session-list__project-add"} aria-label={`在 ${group.title} 新建会话`} disabled={catalogPC ? !onCreateInDirectory : undefined} onClick={() => {
                 if (catalogPC && group.cwd !== null) { onCreateInDirectory?.(group.cwd); return }
                 if (group.cwd === null) { onError?.('工作目录未知，无法验证'); return }
