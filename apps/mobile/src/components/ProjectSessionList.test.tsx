@@ -251,3 +251,26 @@ test('新版会话列表标题去掉箭头后仍可统一折叠和展开', () =>
   fireEvent.click(title)
   expect(screen.getByTestId('session-list-item')).toBeInTheDocument()
 })
+
+test('PC 会话列表在加载及刷新后按最新活动时间排序', () => {
+  const old = { ...item('old', '/work/alpha', '2026-12-01T00:00:00Z'), pcId: 'mac' }
+  const recent = { ...item('recent', '/work/alpha', '2026-12-03T00:00:00Z'), pcId: 'mac' }
+  const props = { revisedLayout: true, compactPCHeader: true, catalogPC: { key: 'pc:mac', address: 'host', directories: ['/work/alpha'] }, onOpen: vi.fn() }
+  const view = render(<ProjectSessionList sessions={[old, recent]} {...props} />)
+  const titles = () => screen.getAllByTestId('session-list-item').map(el => el.textContent)
+  expect(titles()[0]).toContain('会话 recent')
+  view.rerender(<ProjectSessionList sessions={[{ ...old, runtimeState: { ...old.runtimeState!, lastActivityAt: '2026-12-04T00:00:00Z' } }, recent]} {...props} />)
+  expect(titles()[0]).toContain('会话 old')
+})
+
+
+test('PC 会话状态待同步时保留图标位置，收到状态后显示对应图标', () => {
+  const session = { ...item('pending', '/work/alpha', null), pcId: 'mac' }
+  const props = { revisedLayout: true, compactPCHeader: true, catalogPC: { key: 'pc:mac', address: 'host', directories: ['/work/alpha'] }, onOpen: vi.fn() }
+  const view = render(<ProjectSessionList sessions={[session]} {...props} />)
+  expect(screen.getByLabelText('状态待同步')).toHaveClass('project-session-list__status-placeholder')
+  expect(screen.queryByText('◷')).not.toBeInTheDocument()
+  view.rerender(<ProjectSessionList sessions={[{ ...session, runtimeState: { ...session.runtimeState!, connection: 'connected', turnStatus: 'completed' } }]} {...props} />)
+  expect(screen.queryByLabelText('状态待同步')).not.toBeInTheDocument()
+  expect(screen.getByRole('img', { name: '已完成' })).toBeInTheDocument()
+})

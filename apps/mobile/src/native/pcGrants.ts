@@ -9,7 +9,7 @@ async function readGrant(key: string): Promise<PCGrant | null> {
   const grant = value as Partial<PCGrant>
   if (typeof grant.pcId !== 'string' || typeof grant.wsUrl !== 'string' ||
       typeof grant.deviceId !== 'string' || typeof grant.token !== 'string') return null
-  return { pcId: grant.pcId, wsUrl: grant.wsUrl, deviceId: grant.deviceId, token: grant.token, displayName: readPCName(grant.displayName), pcName: readPCName(grant.pcName) }
+  return { pcId: grant.pcId, wsUrl: grant.wsUrl, deviceId: grant.deviceId, token: grant.token, displayName: readPCName(grant.displayName), pcOS: typeof grant.pcOS === "string" ? grant.pcOS : undefined, pcName: readPCName(grant.pcName) }
 }
 
 export const pcGrants = {

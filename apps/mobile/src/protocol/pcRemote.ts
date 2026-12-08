@@ -16,6 +16,7 @@ export interface PCInvitation extends PCAddress {
 
 export interface PCGrant extends PCAddress {
   displayName?: string
+  pcOS?: string
   pcName?: string
   deviceId: string
   token: string
@@ -45,7 +46,7 @@ type PCRequest =
   | { type: 'catalog'; created?: string[] }
   | ({ type: 'history'; before?: string; limit?: number } & SessionTarget)
   | ({ type: 'rename_session'; text: string } & SessionTarget)
-  | ({ type: 'delete_session' } & SessionTarget)
+  | ({ type: 'delete_session' | 'suggest_title' } & SessionTarget)
   | { type: 'create'; directory: string }
   | { type: 'create_status'; createRequestId: string }
   | ({ type: 'subscribe' } & SessionTarget)
@@ -89,11 +90,12 @@ const operationNames = {
   browse_directory: '浏览电脑目录',
   auth: '验证授权', pair: '扫码配对', catalog: '同步目录', history: '读取历史', create: '新建会话',
   create_status: '查询新建结果', subscribe: '订阅会话', unsubscribe: '取消订阅', rename_session: '重命名会话',
-  tool_detail_get: '读取工具详情', delete_session: '删除会话', send_text: '发送文本', send_attachments: '发送附件', set_permission_mode: '设置权限模式',
+  suggest_title: '生成会话标题', tool_detail_get: '读取工具详情', delete_session: '删除会话', send_text: '发送文本', send_attachments: '发送附件', set_permission_mode: '设置权限模式',
   cancel_turn: '停止当前任务', cancel_queued: '取消排队', steer_queued: '优先处理排队消息', resolve_action: '处理待办',
 } satisfies Record<PCRequest['type'] | 'pair' | 'auth', string>
 
 interface Pending {
+  sessionId?: string
   stage: keyof typeof operationNames
   started: number
   resolve: (data: unknown) => void
@@ -165,7 +167,7 @@ export class PCRemoteConnection {
               const reply = object(await connection.send({ type: 'auth', pcId, watchCatalog: onCatalogChanged ? true : undefined, deviceId: credential.deviceId, token: credential.token }, 'auth'))
               connection.directoryBrowsing = reply?.directoryBrowsing === true
               const pcName = readPCName(reply?.pcName)
-              return pcName ? { ...credential, pcName } : credential
+              return { ...credential, ...(pcName ? { pcName } : {}), ...(typeof reply?.pcOS === "string" ? { pcOS: reply.pcOS } : {}) }
             }
             const deviceName = nativeExperience ? (await nativeExperience.deviceName?.().then(value => value.name).catch(() => '') || '移动设备') : '浏览器'
             const reply = object(await connection.send({ type: 'pair', pcId, watchCatalog: onCatalogChanged ? true : undefined, code: credential.code, deviceName }, 'pair'))
@@ -173,7 +175,7 @@ export class PCRemoteConnection {
                 typeof reply.token !== 'string' || !reply.token) throw new Error('电脑授权响应无效')
             connection.directoryBrowsing = reply.directoryBrowsing === true
             const pcName = readPCName(reply.pcName)
-            return { pcId, wsUrl, deviceId: reply.deviceId, token: reply.token, ...(pcName ? { pcName } : {}) }
+            return { pcId, wsUrl, deviceId: reply.deviceId, token: reply.token, ...(typeof reply.pcOS === "string" ? { pcOS: reply.pcOS } : {}), ...(pcName ? { pcName } : {}) }
           }
           void auth().then(resolve, reject).finally(() => {
             clearTimeout(timer)
@@ -188,7 +190,7 @@ export class PCRemoteConnection {
     }
   }
 
-  request(request: PCRequest, requestId = String(++this.nextRequest), timeoutMs = request.type === 'catalog' ? pcProbeTimeoutMs : 15000): Promise<unknown> {
+  request(request: PCRequest, requestId = String(++this.nextRequest), timeoutMs = request.type === 'catalog' ? pcProbeTimeoutMs : request.type === 'suggest_title' ? 50000 : 15000): Promise<unknown> {
     return this.send(request, requestId, timeoutMs)
   }
 
@@ -221,7 +223,7 @@ export class PCRemoteConnection {
         this.pending.delete(requestId)
         reject(new Error('电脑请求结果未知'))
       }, timeoutMs)
-      this.pending.set(requestId, { resolve, reject, timer, stage, started })
+      this.pending.set(requestId, { sessionId: "sessionId" in request && typeof request.sessionId === "string" ? request.sessionId : undefined, resolve, reject, timer, stage, started })
       try {
         this.socket.send(JSON.stringify({ ...request, version, requestId }))
       } catch {
@@ -246,11 +248,21 @@ export class PCRemoteConnection {
     if (typeof reply.requestId !== 'string') return
     const pending = this.pending.get(reply.requestId)
     if (!pending) return
+    if (reply.type === 'title_suggested' && (pending.stage !== 'suggest_title' || pending.sessionId !== reply.sessionId)) return
     clearTimeout(pending.timer)
     this.pending.delete(reply.requestId)
     const failed = typeof reply.error === 'string'
-    this.log(failed ? 'pc_request_error' : 'pc_request_ok', pending.stage, operationNames[pending.stage] + (failed ? '：电脑拒绝请求' : '：收到响应'), pending.started)
-    if (typeof reply.error === 'string') pending.reject(new PCRemoteRequestError(reply.error))
+    const titleErrors: Record<string, string> = {
+      unknown_request: '请更新并重新启动电脑端 WhaleTerm 后再生成标题',
+      history_unavailable: '无法读取会话历史，请刷新列表后重试',
+      title_auth_failed: 'Claude 鉴权失败，请检查电脑端账号及企业客户端授权',
+      title_busy: '正在生成标题，请稍候',
+      title_unavailable: '电脑端 Claude 生成失败，请检查 Claude 是否可用',
+    }
+    const reason = pending.stage === 'suggest_title' && typeof reply.error === 'string'
+      ? titleErrors[reply.error] : undefined
+    this.log(failed ? 'pc_request_error' : 'pc_request_ok', pending.stage, operationNames[pending.stage] + (failed ? '：' + (reason ?? '电脑拒绝请求') : '：收到响应'), pending.started)
+    if (typeof reply.error === 'string') pending.reject(new PCRemoteRequestError(reply.error, reason))
     else pending.resolve(reply.data)
   }
 }
@@ -258,8 +270,8 @@ export class PCRemoteConnection {
 export class PCRemoteRequestError extends Error {
   readonly code: string
 
-  constructor(code: string) {
-    super('电脑拒绝了请求')
+  constructor(code: string, message = '电脑拒绝了请求') {
+    super(message)
     this.code = code
   }
 }

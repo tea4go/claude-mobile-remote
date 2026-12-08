@@ -1,3 +1,5 @@
+import { findPairingPC, lookupPC, PCAddress } from '../native/pcLookup'
+import { pcInvitation, PCInvitation } from '../protocol/pcInvitation'
 import { HomeButton } from '../components/HomeButton'
 import { DirectoryTags } from '../components/DirectoryTags'
 import { PairingInputDialog } from '../components/PairingInputDialog'
@@ -85,7 +87,7 @@ export struct QuickPairForm {
   }
 
   @Prop profiles: Array<PCProfile> = []
-  onSaveComputer: (profile: PCProfile) => void = () => {}
+  onSaveComputer: (profile: PCProfile) => Promise<void> = async () => {}
   onRemoveComputer: (key: string) => void = () => {}
   @Link editTesting: boolean
   @State private editResult: string = ''
@@ -123,7 +125,7 @@ export struct QuickPairForm {
 
   private showProjectNotice(): void { this.projectNoticeDismissed = false }
   onSelectPC: (key: string) => void = () => {}
-  onPair: (text: string) => void = () => {}
+  onPair: (text: string, manual?: boolean) => void = () => {}
   onScan: () => void = () => {}
   onDebugActionsTop: (top: number) => void = () => {}
   @Prop @Watch('disabledChanged') disabled: boolean = false
@@ -223,7 +225,12 @@ export struct QuickPairForm {
       this.testResult = result
       this.testResultOK = reachable
     }
-    const url = `http://${host}:7330/healthz`
+    if (computer.address) {
+      void lookupPC(host, computer.secure).then((pc: PCAddress) => finish(pc.pcId === computer.key ? 'PC 探测连接成功' : '该地址属于另一台电脑', pc.pcId === computer.key))
+        .catch(() => finish('电脑服务查询失败'))
+      return
+    }
+    const url = 'http://' + (/^\[.*\]:\d+$|^[^:]+:\d+$/.test(host) ? host : host + ':7330') + '/healthz'
     socket.request(url, { method: http.RequestMethod.GET, connectTimeout: 3000, readTimeout: 3000, maxRedirects: 0 })
       .then((response: http.HttpResponse) => {
         if (this.probe !== socket) return
@@ -234,6 +241,19 @@ export struct QuickPairForm {
       }).catch(() => { if (this.probe === socket) { debugLog.pcProbe(url, this.computerName(computer), 'PC 探测连接失败：网络请求失败或超时', false); finish('PC 探测连接失败：网络请求失败或超时') } })
   }
 
+  private discovery: number = 0
+  private pcAddress: PCAddress | null = null
+  @State private pcDigits: number = 6
+  private pcCodeDialog = new CustomDialogController({
+    builder: PairingInputDialog({ digits: this.pcDigits, value: $code, error: $error, onCancel: () => this.stop(), onVerify: () => {
+      const pc = this.pcAddress
+      if (!pc || this.code.length !== this.pcDigits) return
+      const invitation: PCInvitation = { version: 1, scope: 'pc', pcId: pc.pcId, wsUrl: pc.wsUrl,
+        code: this.code, expiresAt: new Date(Date.now() + 120000).toISOString() }
+      this.stop()
+      this.onPair(JSON.stringify(invitation), true)
+    } }), autoCancel: false, customStyle: true
+  })
   private legacy: string = ''
   private verifyDialog: CustomDialogController = new CustomDialogController({
     builder: PairingInputDialog({ value: $code, error: $error, onCancel: () => { this.error = ''; this.stop() }, onVerify: () => { this.error = ''; this.verifyDialog.close(); this.phase = 'verifying'; this.loadingDialog.open(); this.send('verify') } }),
@@ -265,6 +285,9 @@ export struct QuickPairForm {
     this.refreshing = false
   }
   private stop(): void {
+    this.discovery++
+    this.pcAddress = null
+    this.pcCodeDialog.close()
     if (this.timer >= 0) clearTimeout(this.timer)
     this.timer = -1
     const socket = this.socket
@@ -291,13 +314,27 @@ export struct QuickPairForm {
       if (this.socket === socket) this.fail(kind === 'verify' ? '验证码配对连接已断开，请重新获取验证码' : '已连接电脑，但未能获取验证码。请检查电脑端配对窗口后重试')
     })
   }
-  private start(): void {
+  private async start(): Promise<void> {
     if (!nativeLifecycle.foreground) return
     this.rememberAddress(); this.dismissAddressInput(); this.clearTestResult()
     this.stop(); this.error = ''; this.code = ''
     if (this.legacy.length > 0) { this.onPair(this.legacy); return }
     const match = /^(\[[0-9a-fA-F:]+\]|(?:\d{1,3}\.){3}\d{1,3})(?::([0-9]{1,5}))?$/.exec(this.ip.trim())
     if (match === null || (!match[1].startsWith('[') && !match[1].split('.').every((v: string) => Number(v) <= 255)) || (match[2] && (Number(match[2]) < 1 || Number(match[2]) > 65535))) { this.fail('请输入有效的 IP 地址或配对信息'); return }
+    const attempt = this.discovery
+    this.phase = 'connecting'
+    this.loadingDialog.open()
+    try {
+      const pc = await findPairingPC(this.ip.trim())
+      if (attempt !== this.discovery) return
+      this.pcDigits = 6
+      this.pcAddress = pc
+      this.phase = 'code'
+      this.loadingDialog.close()
+      this.pcCodeDialog.open()
+      return
+    } catch (_) { if (attempt !== this.discovery) return }
+    this.loadingDialog.close()
     this.host = match[1]
     const socket = webSocket.createWebSocket()
     this.socket = socket; this.phase = 'connecting'; this.loadingDialog.open()
@@ -354,6 +391,10 @@ export struct QuickPairForm {
   }
   private acceptInput(text: string): void {
       const value = text.trim()
+      try {
+        const pc = pcInvitation(value)
+        if (pc) { this.legacy = value; this.ip = pc.wsUrl.split('/')[2]; return }
+      } catch (_) { this.fail('电脑配对码无效或已过期'); return }
       const parsed = decodePairingPayload(value)
       if (parsed.ok && parsed.payload !== null) {
         const match = /^wss?:\/\/(\[[^\]]+\]|[^/:]+)/.exec(parsed.payload.wsUrl)
@@ -369,14 +410,26 @@ export struct QuickPairForm {
     this.dismissAddressInput()
     this.cancelProbe()
     const input = this.editIP.trim()
-    if (!validComputerIP(input)) return
-    const host = input.includes(':') && !input.startsWith('[') ? '[' + input + ']' : input
+    if (!validPairAddress(input) && !validComputerIP(input)) return
+    const host = validComputerIP(input) && input.includes(':') && !input.startsWith('[') ? '[' + input + ']' : input
     const socket = http.createHttp()
     this.probe = socket
     this.editTesting = true
     this.editResult = ''
     this.copyFeedback = ''
-    const url = `http://${host}:7330/healthz`
+    const computer = this.computers.find((item: PCGroup) => item.key === this.editKey)
+    if (computer?.address) {
+      const done = (ok: boolean): void => {
+        if (this.probe !== socket) return
+        this.cancelProbe()
+        this.editedHost = host
+        this.editResultOK = ok
+        this.editResult = ok ? 'PC 探测连接成功' : '未找到已配对的电脑'
+      }
+      void lookupPC(host, computer.secure).then((pc: PCAddress) => done(pc.pcId === computer.key)).catch(() => done(false))
+      return
+    }
+    const url = 'http://' + (/^\[.*\]:\d+$|^[^:]+:\d+$/.test(host) ? host : host + ':7330') + '/healthz'
     const finish = (message: string, ok: boolean): void => {
       if (this.probe !== socket) return
       debugLog.pcProbe(url, this.editName, message, ok)
@@ -442,16 +495,18 @@ export struct QuickPairForm {
             Text('测试连接').fontSize(14).fontWeight(FontWeight.Medium).fontColor(PRIMARY)
           }
         }.width('100%').height(48).border({ width: 1, color: PRIMARY, radius: ACTION_BUTTON_RADIUS })
-          .backgroundColor($r('app.color.surface')).enabled(!this.refreshing && !this.editTesting && validComputerIP(this.editIP.trim()))
+          .backgroundColor($r('app.color.surface')).enabled(!this.refreshing && !this.editTesting && (validPairAddress(this.editIP.trim()) || validComputerIP(this.editIP.trim())))
           .onClick(() => this.onRequireAccount(() => this.testEditedAddress()))
           .onAreaChange((_previous: Area, current: Area) => this.onDebugActionsTop(Number(current.globalPosition.y)))
         Button('确认', { type: ButtonType.Normal }).width('100%').height(48).borderRadius(ACTION_BUTTON_RADIUS).fontSize(14)
           .backgroundColor($r('app.color.primary_fill')).fontColor(Color.White)
-          .enabled(!this.editTesting && this.editName.trim().length > 0 && validComputerIP(this.editIP.trim())).onClick(() => {
+          .enabled(!this.editTesting && this.editName.trim().length > 0 && (validPairAddress(this.editIP.trim()) || validComputerIP(this.editIP.trim()))).onClick(() => {
             const ip = this.editIP.trim()
-            this.onSaveComputer({ key: this.editKey, name: this.editName.trim(),
-              ip: ip.includes(':') && !ip.startsWith('[') ? '[' + ip + ']' : ip })
-            this.closeEditor()
+            this.editTesting = true
+            void this.onSaveComputer({ key: this.editKey, name: this.editName.trim(),
+              ip: validComputerIP(ip) && ip.includes(':') && !ip.startsWith('[') ? '[' + ip + ']' : ip }).then(() => this.closeEditor()).catch(() => {
+              this.editedHost = ip; this.editResultOK = false; this.editResult = '保存失败，请检查电脑地址和设备授权'
+            }).finally(() => { this.editTesting = false })
           })
       }.width('100%').layoutWeight(1).padding({ left: 20, right: 20, bottom: 16 })
     }.width('100%').height('100%').backgroundColor(PAGE_BACKGROUND).transition(pageSlide())
@@ -503,7 +558,7 @@ export struct QuickPairForm {
           .onClick(() => this.copyIP(host))
         if (this.copyFeedback.length > 0) Text(this.copyFeedback).fontSize(12).fontColor(SECONDARY)
       }.width('100%')
-      Text('端口：7330').width('100%').fontSize(14).fontColor(ok ? '#247443' : '#a42c26')
+      Text('端口：' + (/:(\d+)$/.exec(host)?.[1] ?? (this.computers.some((pc: PCGroup) => !!pc.address && (pc.key === this.editKey || this.computerHost(pc) === host)) ? '8766' : '7330'))).width('100%').fontSize(14).fontColor(ok ? '#247443' : '#a42c26')
     }.width('100%').padding({ left: 16, right: 16, top: 12, bottom: 12 }).borderRadius(15)
       .backgroundColor(ok ? '#effaf2' : '#fff4f3').border({ width: 1, color: ok ? '#c8e9d1' : '#ffd2cf' })
   }
@@ -673,7 +728,7 @@ export struct QuickPairForm {
                         Row({ space: 6 }) {
                           Text(this.computerName(computer)).fontSize(14).fontWeight(FontWeight.Bold)
                             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
-                          Text(this.computerHost(computer)).fontSize(12).fontColor(SECONDARY)
+                          Text(this.computerHost(computer).replace(/^(\[[^\]]+\]|[^:]+):\d+$/, '$1')).fontSize(12).fontColor(SECONDARY)
                             .maxLines(1).flexShrink(0)
                         }.width('100%').height(20)
                         if (computer.projects.length > 0) {

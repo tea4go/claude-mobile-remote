@@ -1077,3 +1077,23 @@ D147 实施补充：测试问题5要求启用真实改名与删除。配对连�
 ## D150 · PC 在线目录变化通知
 
 按用户决定，PC 在目录摘要或执行状态变化后向已认证连接发送 version 1 的 catalog_changed 消息。通知不含会话内容，客户端按需重读授权目录。iOS、Android 与 HarmonyOS 均可解析普通 JSON，旧客户端可忽略无 requestId 的通知。首次连接与恢复仍读取完整目录。
+
+## D151 · 手动配对通过 PC WebSocket 查询电脑标识
+
+问题16沿用扫码的八位码和认证流程。实施选择是在已有 HTTP 查询失败时，允许客户端在 /pc 连接上发送 version 1、带 requestId 的 identify 请求。服务只返回 HTTP 已公开的 pcId，随后关闭连接。查询不签发授权、不消耗验证码，也不提供目录。iOS、Android 和 HarmonyOS 都可使用普通 WebSocket JSON，已有 HTTP 查询和旧版单会话服务保持兼容。
+
+## D152 — IP 配对主动请求六位验证码
+
+根据问题17，支持弹窗的宿主接收匿名 WebSocket 请求 `request_pair_code`，仅在电脑本地展示短时六位码，回复 pcId，不返回验证码。三端均可通过原有 pair 请求换取 PC 授权。二维码邀请与手输码独立，旧服务及无弹窗宿主继续支持现有邀请码。
+
+## D153 — 主机系统信息
+
+问题18要求显示 PC 操作系统。配对及重连认证成功时附带可选 pcOS 字符串，取 Go 运行平台。iOS、Android、Harmony 均可读取或忽略此字段，旧服务缺省显示通用图标。
+
+## D154 — 手动生成会话标题
+
+用户确定由机器人按钮触发。PC 按目录和 sessionId 读取历史，通过独立 Claude 查询返回候选，空会话使用预制字符串。iOS、Android、Harmony 均可通过相同 JSON 请求 suggest_title 取得字符串，沿用 rename_session 保存。
+
+问题20调整：标题改由 PC 本地从近期会话中提取主题句，免除单独的 Claude 鉴权。三端继续使用原请求及回复。
+
+WhaleTerm 后台复用用户选择的 AI 翻译模型总结近期 Claude 对话，空会话使用预制标题，模型失败时沿用摘句规则。完成事件 title_suggested 仅发送给请求连接，包含 requestId、sessionId 和字符串 data；三端可复用原请求关联逻辑。

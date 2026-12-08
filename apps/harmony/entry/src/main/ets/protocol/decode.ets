@@ -844,7 +844,7 @@ function decodeProgress(value: Object | null): TurnProgress {
   if (c.toolName !== undefined) { p.toolName = readString(c.toolName, 'toolName'); if (phase !== 'tool' || !/^[a-zA-Z0-9_:.@\/-]{1,128}$/.test(p.toolName)) fail('tool name too long') }
   return p
 }
-function decodeDiagnostic(value: Object | null): SessionDiagnostic {
+export function decodeDiagnostic(value: Object | null): SessionDiagnostic {
   const c = requireAllowedObject(value, 'diagnostic', ['code','httpStatus','attempt','maxAttempts','retryDelayMs']) as DiagnosticCandidate
   const code = readString(c.code, 'code')
   if (['api_retry','query_failed','receive_failed','response_incomplete','assistant_error','result_error','turn_failed','tool_failed'].indexOf(code) < 0) fail('invalid diagnostic code')
@@ -931,6 +931,10 @@ function messageTimestamp(value: string | undefined, version: number, allowed: b
 function permissionMode(value: string | undefined): PermissionMode {
   if (value === undefined || PERMISSION_MODE_VALUES.indexOf(value) < 0) fail('invalid permission mode')
   return value as PermissionMode
+}
+
+export function decodePCSnapshot(value: Object): SessionSnapshot {
+  return decodeSessionSnapshot(value, PREFERRED_PROTOCOL_VERSION)
 }
 
 function decodeSessionSnapshot(value: Object | null, version: number): SessionSnapshot {

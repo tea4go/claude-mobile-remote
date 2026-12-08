@@ -1,3 +1,4 @@
+import { PCInvitation } from '../protocol/pcInvitation'
 import { common } from '@kit.AbilityKit'
 import { BusinessError } from '@kit.BasicServicesKit'
 import legacyFileIo from '@ohos.fileio'
@@ -107,6 +108,57 @@ export class NativeStorage implements PairingRecordStorage {
       await huks.abortSession(handle.handle, { properties: [] }).catch(() => {})
       throw new Error('secure storage failed')
     }
+  }
+  migrateLegacySessions(): Promise<boolean> {
+    return this.serial(async () => {
+      const marker = this.root + '/pc-migration-v1'
+      if (await fs.access(marker)) return false
+      let hadLegacyData = await fs.access(this.root + '/records.json')
+      for (const dir of [this.cache, this.vault]) {
+        const files = await fs.listFile(dir)
+        if (files.length) hadLegacyData = true
+        for (const file of files) await this.remove(dir + '/' + file)
+      }
+      await this.remove(this.root + '/records.json')
+      await this.write(marker, '1')
+      return hadLegacyData
+    })
+  }
+  loadComputers(): Promise<PCInvitation[]> {
+    return this.serial(() => this.readComputers())
+  }
+  private async readComputers(): Promise<PCInvitation[]> {
+    const raw = await this.read(this.root + '/pc-grants', 1024 * 1024)
+    if (raw === null) return []
+    const envelope = JSON.parse(raw) as CipherEnvelope
+    const plain = await this.crypt('pc-grants', base64.decodeSync(envelope.data), base64.decodeSync(envelope.nonce), false)
+    return JSON.parse(decoder.decodeWithStream(plain)) as PCInvitation[]
+  }
+  saveComputer(grant: PCInvitation): Promise<PCInvitation[]> {
+    return this.updateComputer(grant.pcId, grant)
+  }
+  removeComputer(pcId: string): Promise<PCInvitation[]> { return this.updateComputer(pcId) }
+  readCatalog(pcId: string): Promise<string | null> {
+    return this.serial(async () => this.read(this.root + '/catalog-' + await this.key(pcId), 4194304))
+  }
+  writeCatalog(pcId: string, json: string): Promise<void> {
+    return this.serial(async () => {
+      if (encoder.encodeInto(json).length > 4194304) throw new Error('catalog exceeds limit')
+      await this.write(this.root + '/catalog-' + await this.key(pcId), json)
+    })
+  }
+  private updateComputer(id: string, grant?: PCInvitation): Promise<PCInvitation[]> {
+    return this.serial(async () => {
+      const computers = (await this.readComputers()).filter((item: PCInvitation) => item.pcId !== id)
+      if (grant) computers.push(grant)
+      else await this.remove(this.root + '/catalog-' + await this.key(id))
+      await this.ensureKey()
+      const nonce = cryptoFramework.createRandom().generateRandomSync(12).data
+      const cipher = await this.crypt('pc-grants', encoder.encodeInto(JSON.stringify(computers)), nonce, true)
+      const envelope: CipherEnvelope = { version: 1, data: base64.encodeToStringSync(cipher), nonce: base64.encodeToStringSync(nonce) }
+      await this.write(this.root + '/pc-grants', JSON.stringify(envelope))
+      return computers
+    })
   }
   saveRecords(records: Array<SessionRecord>): Promise<void> {
     // Capture a whitelist before queuing, never persist the runtime or a plaintext Pair Token.

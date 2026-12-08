@@ -1,3 +1,7 @@
+import { lookupPC, verifyPCAddress } from '../native/pcLookup'
+import { pairPC } from '../native/pcPairing'
+import { PCInvitation, pcInvitation } from '../protocol/pcInvitation'
+import { PCCatalogPage, forgetPC, cachedDirectories, restorePCSummary } from './PCCatalogPage'
 import type { ToolDetail } from '../protocol/types'
 import { validPairAddress } from './QuickPairForm'
 import { NetworkMonitor } from '../native/network'
@@ -206,6 +210,8 @@ export struct AppShell {
   @State private speechActive: boolean = false
   @State private speechFinishing: boolean = false
   @State private selecting: boolean = false
+  @State private pcComputers: PCInvitation[] = []
+  @State private pcPair: PCInvitation | null = null
   @State private scanning: boolean = false
   @State private clearingCache: boolean = false
 
@@ -239,6 +245,7 @@ export struct AppShell {
     this.debugUnsubscribe = debugLog.subscribe(() => { if (this.debugEnabled !== debugLog.enabled) this.debugEnabled = debugLog.enabled })
     this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE)
     nativeLifecycle.onBack = () => {
+      if (this.pcPair !== null) { if (nativeLifecycle.detailBack?.() || nativeLifecycle.pcBack?.()) return true; this.pcPair = null; return true }
       if (this.debugOpen) { this.debugOpen = false; return true }
       if (this.demoOpening) { this.demoGeneration += 1; this.demoOpening = false; return true }
       if (this.demoOpen) { if (nativeLifecycle.detailBack?.()) return true; this.demoOpen = false; return true }
@@ -383,6 +390,14 @@ export struct AppShell {
       this.notificationsEnabled = await this.storage.readNotificationsEnabled()
       this.notifications.enabled = this.notificationsEnabled
       await this.notifications.clear().catch(() => {})
+      const migrated = await this.storage.migrateLegacySessions()
+      this.pcComputers = await this.storage.loadComputers()
+      for (const pc of this.pcComputers) {
+        try {
+          const raw = await this.storage.readCatalog(pc.pcId)
+          if (raw) restorePCSummary(pc.pcId, raw)
+        } catch (_) { /* Refresh the catalog when this computer opens. */ }
+      }
       const records = await this.storage.loadRecords()
       if (!this.alive || generation !== this.nativeGeneration) return
       this.sessions = records
@@ -392,7 +407,7 @@ export struct AppShell {
           const prefs = JSON.parse(raw) as DisplayPreferences
           if ((prefs.selectedPC !== null && typeof prefs.selectedPC !== 'string') || typeof prefs.debugEnabled !== 'boolean') throw new Error('invalid preferences')
           this.selectedPC = prefs.selectedPC ?? 'all'; this.selectedPCConfigured = true
-          this.pcProfiles = Array.isArray(prefs.pcProfiles) ? prefs.pcProfiles.filter((profile: PCProfile) => profile !== null && typeof profile.key === 'string' && typeof profile.name === 'string' && typeof profile.ip === 'string' && validComputerIP(profile.ip) && (!profile.ip.includes(':') || profile.ip.startsWith('['))) : []
+          this.pcProfiles = Array.isArray(prefs.pcProfiles) ? prefs.pcProfiles.filter((profile: PCProfile) => profile !== null && typeof profile.key === 'string' && typeof profile.name === 'string' && typeof profile.ip === 'string' && (validPairAddress(profile.ip) || validComputerIP(profile.ip))) : []
           this.addressHistory = Array.isArray(prefs.addressHistory) ? prefs.addressHistory.filter((item: string) => typeof item === 'string' && validPairAddress(item)).slice(0, 10) : []
           const position = prefs.debugPosition
           if (position && Number.isFinite(position.right) && Number.isFinite(position.bottom)) {
@@ -420,6 +435,7 @@ export struct AppShell {
       }
       this.view = 'pairing'
       this.nativeReady = true
+      if (migrated) AlertDialog.show({ message: '旧版的缓存已清理，请重新配对', confirm: { value: '确认', action: () => {} } })
       this.lifecycleUnsubscribe = nativeLifecycle.subscribe(() => this.handleLifecycle())
       this.foreground = false
       this.handleLifecycle()
@@ -881,10 +897,14 @@ export struct AppShell {
     this.activateDraft()
   }
 
-  private handleConnect(): void {
+  private handleConnect(manual: boolean = false): void {
     if (!nativeLifecycle.foreground || !this.nativeReady || this.pairingSaving) return
     this.pendingPairing = null
     this.entryStore.reset()
+    try {
+      const invitation = pcInvitation(this.pairingInput)
+      if (invitation) { void this.connectPCInvitation(invitation, manual); return }
+    } catch (_) { this.nativeError = '电脑配对码无效或已过期'; return }
     const result = decodePairingPayload(this.pairingInput)
     if (!result.ok || result.payload === null) {
       this.entryStore.connectFromRawPairing(this.pairingInput)
@@ -897,6 +917,21 @@ export struct AppShell {
     this.pairingTarget = debugLog.target(result.payload.wsUrl)
     this.entryStore.connectWithPairing(result.payload, true)
     this.sessionState = this.entryStore.getState()
+  }
+
+  private async connectPCInvitation(invitation: PCInvitation, manual: boolean): Promise<void> {
+    this.pairingSaving = true
+    this.nativeError = ''
+    try {
+      const saved = this.pcComputers.find((item: PCInvitation) => item.pcId === invitation.pcId)
+      const grant = await pairPC(invitation, manual ? undefined : saved)
+      if (!this.storage) throw new Error('本机存储不可用，无法保存电脑授权')
+      this.pcComputers = await this.storage.saveComputer(grant)
+      if (this.alive && nativeLifecycle.foreground) { this.pairingInput = ''; this.pcPair = grant }
+    } catch (cause) {
+      this.nativeError = (cause as Error).message || '配对失败，请重试'
+      if (this.alive) promptAction.showToast({ message: this.nativeError })
+    } finally { this.pairingSaving = false }
   }
 
   private handleOpenSession(sessionId: string): void {
@@ -1175,14 +1210,46 @@ export struct AppShell {
     })
   }
 
+  private pairedGroups(): PCGroup[] {
+    const groups = groupSessions(this.sortedSessions())
+    for (const pc of this.pcComputers) {
+      const authority = pc.wsUrl.split('/')[2]
+      const projects = cachedDirectories(pc.pcId).map((cwd: string): ProjectGroup => {
+        const parts = cwd.replace(/\\/g, '/').split('/').filter(part => part.length > 0)
+        return { key: cwd, cwd, title: parts[parts.length - 1] || cwd, sessions: [] }
+      })
+      groups.push({ key: pc.pcId, label: pc.pcName || authority, address: authority, secure: pc.wsUrl.startsWith('wss:'), connected: 0, sessions: [], projects })
+    }
+    return groups
+  }
+  private async openComputer(pc: PCInvitation): Promise<void> {
+    const profile = this.pcProfiles.find((item: PCProfile) => item.key === pc.pcId)
+    let wsUrl = pc.wsUrl
+    if (profile && profile.ip !== pc.wsUrl.split('/')[2]) {
+      try {
+        const checked = await lookupPC(profile.ip, pc.wsUrl.startsWith('wss:'))
+        if (checked.pcId !== pc.pcId) throw new Error('电脑身份不符')
+        wsUrl = checked.wsUrl
+      } catch (_) { promptAction.showToast({ message: '修改后的地址未找到原电脑，请检查连接设置' }); return }
+    }
+    const target: PCInvitation = { version: 1, scope: 'pc', code: '', expiresAt: '', pcId: pc.pcId,
+      deviceId: pc.deviceId, token: pc.token, pcName: profile?.name || pc.pcName,
+      wsUrl }
+    this.getUIContext().animateTo({ duration: 220 }, () => { this.pcPair = target })
+  }
   @Builder
   private buildPairingView(): void {
     PairingPage({
       initialEditKey: this.editFromList,
-      onInitialEditClose: () => { this.editFromList = ''; this.openListPage(true) },
+      onInitialEditClose: () => {
+        const pc = this.pcComputers.find((item: PCInvitation) => item.pcId === this.editFromList)
+        this.editFromList = ''
+        if (pc) this.openComputer(pc)
+        else this.openListPage(true)
+      },
       accountAuthorized: this.accountAuthorized,
       onRequireAccount: this.onRequireAccount,
-      computers: groupSessions(this.sortedSessions()),
+      computers: this.pairedGroups(),
       pcProbes: $pcProbes,
       pendingPCs: $pendingPCs,
       claimInitialRefresh: () => {
@@ -1195,7 +1262,15 @@ export struct AppShell {
       profiles: this.pcProfiles,
       addressHistory: this.addressHistory,
       onHistoryChange: (values: Array<string>) => { this.addressHistory = values; this.saveDisplayPreferences() },
-      onSaveComputer: (profile: PCProfile) => {
+      onSaveComputer: async (profile: PCProfile): Promise<void> => {
+        const pc = this.pcComputers.find((item: PCInvitation) => item.pcId === profile.key)
+        if (pc && profile.ip !== pc.wsUrl.split('/')[2]) {
+          const checked = await verifyPCAddress(profile.ip, pc)
+          const updated: PCInvitation = { version: 1, scope: 'pc', pcId: pc.pcId, deviceId: pc.deviceId,
+            token: pc.token, wsUrl: checked.wsUrl, pcName: pc.pcName, code: '', expiresAt: '' }
+          if (!this.storage) throw new Error('安全存储不可用')
+          this.pcComputers = await this.storage.saveComputer(updated)
+        }
         this.pcProfiles = this.pcProfiles.filter((item: PCProfile) => item.key !== profile.key).concat([profile])
         this.saveDisplayPreferences()
         for (const record of this.sessions) {
@@ -1203,6 +1278,10 @@ export struct AppShell {
         }
       },
       onRemoveComputer: (key: string) => {
+        if (this.pcComputers.some((pc: PCInvitation) => pc.pcId === key)) {
+          void this.storage?.removeComputer(key).then((pcs: PCInvitation[]) => { this.pcComputers = pcs; forgetPC(key) })
+            .catch(() => promptAction.showToast({ message: '移除电脑失败' }))
+        }
         this.sessions.filter((record: SessionRecord) => sessionPCKey(record) === key)
           .forEach((record: SessionRecord) => this.handleRemoveSession(record.sessionId))
         this.pcProbes = this.pcProbes.filter((item: PCProbeResult) => item.key !== key)
@@ -1211,6 +1290,8 @@ export struct AppShell {
       },
       selectedPC: this.selectedPC,
       onSelectPC: (key: string) => this.onRequireAccount(() => {
+        const pc = this.pcComputers.find((item: PCInvitation) => item.pcId === key)
+        if (pc) { this.openComputer(pc); return }
         this.selectedPC = key
         this.selectedPCConfigured = true
         this.saveDisplayPreferences()
@@ -1245,8 +1326,8 @@ export struct AppShell {
           this.pairingTarget = parsed.ok && parsed.payload !== null ? debugLog.target(parsed.payload.wsUrl) : ''
         }, 200)
       },
-      onConnect: () => {
-        this.handleConnect()
+      onConnect: (manual?: boolean) => {
+        this.handleConnect(manual)
       },
     })
   }
@@ -1319,7 +1400,16 @@ export struct AppShell {
       }
       if (!this.nativeReady) { LoadingProgress().width(32).height(32) }
       Stack() {
-      if (this.demoOpening) {
+      if (this.pcPair !== null) {
+        PCCatalogPage({ invitation: this.pcPair, savedComputers: this.pcComputers, debugEnabled: this.debugEnabled, onDebugOpen: () => { this.debugOpen = true }, storage: this.storage, onEdit: (key: string) => {
+          this.editFromList = key
+          this.pcPair = null
+          this.view = 'pairing'
+        }, saveGrant: async (grant: PCInvitation) => {
+          if (!this.storage) throw new Error('存储不可用')
+          this.pcComputers = await this.storage.saveComputer(grant)
+        }, onExit: () => { this.getUIContext().animateTo({ duration: 220 }, () => { this.pcPair = null }) } }).transition(pageSlide())
+      } else if (this.demoOpening) {
         Column({ space: 12 }) {
           LoadingProgress().width(32).height(32)
           Text('正在打开离线演示…').fontSize(14)

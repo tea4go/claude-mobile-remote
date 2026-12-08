@@ -4,7 +4,7 @@ import { parsePairingInput, parsePairingJson } from '../protocol/pairing'
 import { nativeExperience } from '../native/experience'
 import pasteIcon from '../assets/icons/svgs/session/paste_pari.svg'
 import SessionIcon from './SessionIcon'
-import { findPCAddress } from '../native/pcManualPairing'
+import { findPairingPC } from '../native/pcManualPairing'
 import type { PCAddress, PCInvitation } from '../protocol/pcRemote'
 import { PairingCodeDialog, PairingLoading, PairingInputDialog } from './PairingFeedback'
 import { clearRecentPairingAddresses, readRecentPairingAddresses, rememberPairingAddress, validPairingAddress } from '../native/recentPairingAddresses'
@@ -40,6 +40,7 @@ export default function QuickPairForm({ onPCPair, onPair, disabled = false, iosD
     void rememberPairingAddress(address).then(() => readRecentPairingAddresses()).then(setRecent).catch(() => {})
   }
   const discovery = useRef(0)
+  const [digits, setDigits] = useState(6)
   const pcAddress = useRef<PCAddress | undefined>(undefined)
   function stop() { discovery.current++; pcAddress.current = undefined; clearTimeout(timer.current);const s=socket.current;socket.current=null;s?.close();request.current='';setPhase('idle') }
   useEffect(()=>{if(disabled)stop()},[disabled])
@@ -81,9 +82,10 @@ export default function QuickPairForm({ onPCPair, onPair, disabled = false, iosD
       const attempt = discovery.current
       setPhase('connecting')
       try {
-        const address = await findPCAddress(ip, 'ws:')
+        const address = await findPairingPC(ip)
         if (discovery.current !== attempt) return
-        pcAddress.current = address
+        setDigits(address.digits)
+        pcAddress.current = { pcId: address.pcId, wsUrl: address.wsUrl }
         rememberAddress(ip)
         setPhase('pc-code')
         return
@@ -176,12 +178,12 @@ export default function QuickPairForm({ onPCPair, onPair, disabled = false, iosD
     {revisedHome && actions}
     <div className="quick-pair-ios__pc-scroll">{pcList}</div>
     </div>
-    {phase === 'pc-code' && <PairingInputDialog title="输入验证码" description="请输入 PC 上的八位验证码" submitText="验证并连接"
-      submitDisabled={code.length !== 8} onCancel={stop} onSubmit={() => {
+    {phase === 'pc-code' && <PairingInputDialog title="输入验证码" description={digits === 6 ? "请输入电脑弹窗中的六位验证码" : "请打开电脑的 PC 配对面板，输入八位验证码"} submitText="验证并连接"
+      submitDisabled={code.length !== digits} onCancel={stop} onSubmit={() => {
         const address = pcAddress.current
-        if (address && code.length === 8) { stop(); onPCPair?.({ ...address, code }); setCode('') }
+        if (address && code.length === digits) { stop(); onPCPair?.({ ...address, code }); setCode('') }
       }}>
-      <Input aria-label="八位验证码" type="tel" inputMode="numeric" maxLength={8} value={code} onChange={value => setCode(value.replace(/\D/g, ''))} />
+      <Input aria-label={digits === 6 ? "六位验证码" : "八位验证码"} type="tel" inputMode="numeric" maxLength={digits} value={code} onChange={value => setCode(value.replace(/\D/g, ''))} />
     </PairingInputDialog>}
     {phase === 'code' && <PairingCodeDialog code={code} error={error} onChange={setCode} onCancel={stop} onVerify={verify}/>}
     {(phase === 'connecting' || phase === 'verifying') && <PairingLoading message={phase === 'connecting' ? '正在连接…' : '正在验证…'} onCancel={stop}/>}

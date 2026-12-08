@@ -1,5 +1,6 @@
 .project-session-list { display: flex; flex-direction: column; gap: 18px; box-sizing: border-box; width: 100%; padding: 18px 24px calc(110px + env(safe-area-inset-bottom, 0px)); }
 .project-session-list__heading-row { display: flex; gap: 10px; align-items: center; }
+.project-session-list__heading-row--host { margin-bottom: -10px; }
 .project-session-list__title { margin: 0; font-size: 32px; line-height: 1.2; color: #202938; }
 .project-session-list__count { padding: 5px 11px; border-radius: 20px; color: #4f6385; background: #e7eefc; font-size: 12px; white-space: nowrap; }
 .project-session-list__pc { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
@@ -15,7 +16,8 @@
 .project-session-list__project { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .project-session-list__project-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-left: 5px; }
 .project-session-list__project-heading > div { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.project-session-list__project-heading strong { font-size: 17px; color: #202938; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-session-list__title--host, .project-session-list__project-heading strong { font-size: 17px; }
+.project-session-list__project-heading strong { color: #202938; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-session-list__project-heading span { color: #94a1b6; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-session-list__project-add { width: 44px; height: 44px; border: 0; background: none; color: var(--adm-color-primary); font-size: 27px; line-height: 1; flex: none; }
 .project-session-list__project-add > span { color: inherit; }
@@ -30,6 +32,7 @@
 .project-session-list__item--recent::before { content: ''; position: absolute; left: 0; top: 25%; bottom: 25%; width: 3px; background: #3376f6; border-radius: 4px; z-index: 1; }
 .project-session-list__main { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .project-session-list__heading { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.project-session-list__status-placeholder { flex: none; width: 16px; height: 16px; }
 .project-session-list__session-title, .project-session-list__preview { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-session-list__session-title { min-width: 0; font-size: 16px; color: #202938; }
 .project-session-list__preview { color: #748198; font-size: 13px; line-height: 20px; }
@@ -118,3 +121,12 @@
 .project-session-list--revised .project-session-list__group .adm-list-body { background: transparent; }
 .project-session-list--revised .project-session-list__group .project-session-list__swipe,
 .project-session-list--revised .project-session-list__group .adm-list-item { box-shadow: none; }
+
+.session-title-field { display: flex; align-items: center; gap: 8px; }
+.session-title-field .session-rename-input { min-width: 0; flex: 1; }
+.session-title-field button { flex: none; padding: 8px; background: transparent; border: 0; color: inherit; }
+
+.project-session-list__pc-card--catalog .project-session-list__pc-text { align-self: flex-start; }
+.project-session-list__pc-card--catalog .project-session-list__pc-status { align-self: stretch; justify-content: space-between; }
+.project-session-list__pc-card--catalog .project-session-list__pc-icon { background: transparent; color: inherit; }
+.project-session-list__pc-card--catalog .project-session-list__pc-icon :is(picture, img, svg) { display: block; width: 44px; height: 44px; object-fit: contain; }

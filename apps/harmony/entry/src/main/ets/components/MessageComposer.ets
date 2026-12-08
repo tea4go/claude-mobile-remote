@@ -159,7 +159,7 @@ export struct MessageComposer {
           }
         }.width('100%')
       }.width('100%').padding({ left: 12, right: 12, top: 10, bottom: 8 }).alignItems(HorizontalAlign.Start)
-        .backgroundColor($r('app.color.surface')).borderRadius(26).border({ width: 1, color: $r('app.color.border') })
+        .backgroundColor(this.composerEnabled ? $r('app.color.surface') : $r('app.color.surface_subtle')).borderRadius(26).border({ width: 1, color: $r('app.color.border') })
     }.width('100%').alignItems(HorizontalAlign.Start)
   }
 }

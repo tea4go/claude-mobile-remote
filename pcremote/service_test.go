@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -55,6 +56,10 @@ func TestPCDeviceLifecycle(t *testing.T) {
 		return v
 	}
 	s, url := start()
+	identity := send(dial(url), request{Type: "identify"})
+	if identity.Error != "" || len(identity.Data) != 1 || identity.Data["pcId"] != "pc" || s.ConnectionCount() != 0 {
+		t.Fatal("unexpected anonymous identity response")
+	}
 	if send(dial(url), request{Type: "catalog"}).Error == "" {
 		t.Fatal("anonymous catalog accepted")
 	}
@@ -67,6 +72,9 @@ func TestPCDeviceLifecycle(t *testing.T) {
 		v := send(dial(url), r)
 		if v.Error != "" {
 			t.Fatal(v.Error)
+		}
+		if v.Data["pcOS"] != runtime.GOOS {
+			t.Fatal("missing host OS")
 		}
 		if v.Data["pcName"] != "test-workstation" {
 			t.Fatal("pair response missing hostname")
@@ -118,6 +126,56 @@ func TestPCDeviceLifecycle(t *testing.T) {
 	}
 }
 
+func TestManualPairingAfterQR(t *testing.T) {
+	s, err := NewService("desktop", filepath.Join(t.TempDir(), "devices"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	c := &websocket.Conn{}
+	qr, _, err := s.IssuePairCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pair := func(code string) error {
+		_, err := s.authenticate(c, request{PCID: "desktop", Type: "pair", Code: code})
+		return err
+	}
+	defer func() { delete(s.connections, c) }()
+	if err := pair(qr); err != nil {
+		t.Fatal(err)
+	}
+	qr, _, err = s.IssuePairCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var shown string
+	s.SetManualCodePresenter(func(code string, _ time.Time) { shown = code })
+	server := httptest.NewServer(s)
+	defer server.Close()
+	ws, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.Close()
+	if err := ws.WriteJSON(request{Version: 1, RequestID: "prompt", Type: "request_pair_code"}); err != nil {
+		t.Fatal(err)
+	}
+	var reply struct{ Data map[string]string }
+	if err := ws.ReadJSON(&reply); err != nil {
+		t.Fatal(err)
+	}
+	if len(reply.Data) != 1 || reply.Data["pcId"] != "desktop" {
+		t.Fatal("unexpected prompt response")
+	}
+	s.mu.Lock()
+	code := shown
+	s.mu.Unlock()
+	if len(code) != 6 || pair(code) != nil || pair(code) == nil || pair(qr) != nil {
+		t.Fatal("expected independent one-use codes")
+	}
+}
+
 func TestPCWebSocketOrigin(t *testing.T) {
 	service, err := NewService("pc", filepath.Join(t.TempDir(), "devices"))
 	if err != nil {
@@ -126,10 +184,10 @@ func TestPCWebSocketOrigin(t *testing.T) {
 	defer service.Close()
 	server := httptest.NewServer(service)
 	defer server.Close()
-	for _, origin := range []string{"capacitor://localhost", "http://localhost", server.URL, "http://localhost.example", "null"} {
+	for _, origin := range []string{"capacitor://localhost", "http://localhost", server.URL, "http://127.0.0.1", "http://127.0.0.2", "http://localhost.example", "null"} {
 		t.Run(origin, func(t *testing.T) {
 			conn, response, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), http.Header{"Origin": {origin}})
-			if origin == "http://localhost.example" || origin == "null" {
+			if origin == "http://127.0.0.2" || origin == "http://localhost.example" || origin == "null" {
 				if err == nil {
 					conn.Close()
 					t.Fatal("unexpected upgrade")

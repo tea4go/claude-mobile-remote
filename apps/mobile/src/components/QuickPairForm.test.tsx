@@ -165,21 +165,21 @@ test('six digit pairing distinguishes a dropped connection before and after open
  expect(await screen.findByRole('alert')).toHaveTextContent('已连接电脑，但未能获取验证码')
 })
 
-test('the main iOS connect button accepts the eight-digit PC invitation', async () => {
+test('the main iOS connect button accepts the six-digit desktop prompt', async () => {
   const address = { wsUrl: 'ws://192.0.2.3:9000/pc', pcId: 'qa' }
-  const find = vi.spyOn(pcPairing, 'findPCAddress').mockResolvedValue(address)
+  const find = vi.spyOn(pcPairing, 'findPairingPC').mockResolvedValue({ ...address, digits: 6 })
   const onPCPair = vi.fn()
   try {
     render(<QuickPairForm iosDesign onPCPair={onPCPair} onPair={vi.fn()} />)
     fireEvent.change(screen.getByRole('textbox', { name: 'PC IP' }), { target: { value: '192.0.2.3:9000' } })
     fireEvent.click(screen.getByText('连接'))
-    const input = await screen.findByRole('textbox', { name: '八位验证码' })
-    expect(find).toHaveBeenCalledWith('192.0.2.3:9000', 'ws:')
-    fireEvent.change(input, { target: { value: '000123' } })
+    const input = await screen.findByRole('textbox', { name: '六位验证码' })
+    expect(find).toHaveBeenCalledWith('192.0.2.3:9000')
+    fireEvent.change(input, { target: { value: '00012' } })
     expect(screen.getByText('验证并连接').closest('button')).toBeDisabled()
-    fireEvent.change(input, { target: { value: '00012345' } })
+    fireEvent.change(input, { target: { value: '000123' } })
     fireEvent.click(screen.getByText('验证并连接'))
-    expect(onPCPair).toHaveBeenCalledWith({ ...address, code: '00012345' })
+    expect(onPCPair).toHaveBeenCalledWith({ ...address, code: '000123' })
   } finally {
     find.mockRestore()
   }

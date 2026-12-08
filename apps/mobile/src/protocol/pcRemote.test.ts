@@ -53,6 +53,19 @@ describe('PC remote protocol', () => {
     }
   })
 
+  it('applies a title event only to its requested session', async () => {
+    const socket = new FakeSocket()
+    const connecting = PCRemoteConnection.connect(grant, undefined, () => socket as unknown as WebSocket)
+    socket.open()
+    socket.reply({ requestId: 'auth', data: null })
+    const { connection } = await connecting
+    const result = connection.request({ type: 'suggest_title', sessionId: 'current', directory: '/example' })
+    socket.reply({ type: 'title_suggested', requestId: '1', sessionId: 'other', data: '错误标题' })
+    socket.reply({ type: 'title_suggested', requestId: '1', sessionId: 'current', data: '会话标题' })
+    await expect(result).resolves.toBe('会话标题')
+    connection.close()
+  })
+
   it('pairs once and authenticates a new connection with the device grant', async () => {
     debugLog.clear()
     for (const credential of [invitation, grant]) {

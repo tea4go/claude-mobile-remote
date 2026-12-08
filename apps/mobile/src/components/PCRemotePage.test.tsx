@@ -19,14 +19,16 @@ it('pages history on scroll, reuses it after remount, without a manual refresh c
   })
   const grant = { pcId: 'pc', wsUrl: 'ws://192.0.2.1:8766/pc', deviceId: 'device', token: 'fixture' }
   const connect = vi.spyOn(PCRemoteConnection, 'connect').mockResolvedValue({
-    grant: { ...grant, pcName: 'Test Mac' },
+    grant: { ...grant, pcName: 'Test Mac', pcOS: 'darwin' },
     connection: { request, close: vi.fn(), onDisconnect: vi.fn() } as unknown as PCRemoteConnection,
   })
   try {
     const props = { invitation: grant, native: false, onGrant: vi.fn(), onBack: vi.fn() }
     const view = render(<PCRemotePage {...props} />)
     expect(await screen.findByLabelText('当前电脑 Test Mac')).toBeInTheDocument()
-    expect(screen.getByText('ccPocket')).toBeInTheDocument()
+    expect(screen.getByAltText('macOS')).toBeInTheDocument()
+    expect(screen.getByText('当前主机')).toBeInTheDocument()
+    expect(screen.getByText('会话列表')).toBeInTheDocument()
     expect(screen.getByRole('img', { name: '已完成' })).toBeInTheDocument()
     const item = screen.getByText('旧会话').closest('[data-session-id]')!
     expect(item.querySelectorAll('.project-session-list__row')).toHaveLength(1)

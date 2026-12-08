@@ -41,6 +41,27 @@ const { validateAttachments } = load('session/attachments')
 const { NotificationGate } = load('session/notifications')
 const pairing = { version: 1, wsUrl: 'ws://example.test/ws', sessionId: 'session-1', pairToken: 'synthetic-test-only', expiresAt: '2099-01-01T00:00:00Z' }
 const attachment = { name: 'demo.png', mediaType: 'image/png', data: 'AQID' }
+test('active tool-only turns can be cancelled and stale progress cannot target a completed turn', () => {
+  const { sessionCancelTarget } = load('session/model')
+  const state = createInitialHarmonySessionState()
+  state.turnStatus = 'running'
+  state.progressRequestId = 'tool-turn'
+  assert.equal(sessionCancelTarget(state), 'tool-turn')
+  state.turnStatus = 'completed'
+  assert.equal(sessionCancelTarget(state), '')
+})
+test('PC directories and sessions follow the latest activity including new empty sessions', () => {
+  const { orderPCProjects } = load('session/pcCatalog')
+  const projects = [
+    { path: '/alpha', sessions: [{ sessionId: 'old', title: '', lastModified: 5 }, { sessionId: 'new', title: '', lastModified: 30 }] },
+    { path: '/beta', sessions: [{ sessionId: 'other', title: '', lastModified: 40 }] },
+    { path: '/empty', sessions: null },
+  ]
+  const ordered = orderPCProjects(projects)
+  assert.deepEqual(ordered.map(project => project.path), ['/beta', '/alpha', '/empty'])
+  assert.deepEqual(ordered[1].sessions.map(session => session.sessionId), ['new', 'old'])
+  assert.deepEqual(projects[0].sessions.map(session => session.sessionId), ['old', 'new'])
+})
 const stores = []
 afterEach(() => { stores.splice(0).forEach(store => store.disconnect()) })
 function envelope(type, payload = {}, version = 4, seq = 0) { return { version, type, sessionId: 'session-1', commandId: '', requestId: '', seq, payload } }
@@ -1265,4 +1286,65 @@ test('PC health logs paths and session identifiers without URL credentials', () 
   log.pcProbe('http://user:password@example:7330/healthz?token=secret', 'PC', 'ok', true)
   assert.doesNotMatch(log.text(), /user|password|secret/)
   assert.match(log.text(), /\[session\]: session-a/)
+})
+
+test('PC history keeps image bytes and tool results in the originating turn', () => {
+  const { historyFeed } = load('session/pcHistory')
+  const rows = historyFeed([
+    { id: 'input', role: 'user', text: '', attachments: [attachment] },
+    { id: 'tool', role: 'assistant', text: '', blocks: [{ id: 'a', kind: 'tool_use', toolUseId: 't' }] },
+    { id: 'result', role: 'user', text: '', blocks: [{ id: 'b', kind: 'tool_result', toolUseId: 't' }] },
+    { id: 'answer', role: 'assistant', text: 'done' },
+  ])
+  assert.deepEqual(rows.map(row => row.kind), ['input', 'block', 'block', 'claude'])
+  assert.equal(rows[0].attachments[0].data, attachment.data)
+  assert.equal(rows[1].requestId, rows[2].requestId)
+})
+
+test('PC catalog can finish after history and stale replies cannot settle another request', async () => {
+  const requests = new (load('protocol/pcRequests').PCRequests)()
+  const catalog = requests.wait('catalog', 500)
+  const history = requests.wait('history', 500)
+  requests.finish('history', 'messages')
+  assert.equal(await history, 'messages')
+  requests.finish('history', 'late')
+  requests.finish('catalog', 'directories')
+  assert.equal(await catalog, 'directories')
+  const abandoned = requests.wait('old', 500)
+  requests.disconnect()
+  await assert.rejects(abandoned, /断开/)
+  const next = requests.wait('new', 500)
+  requests.finish('old', 'stale')
+  requests.finish('new', 'new history')
+  assert.equal(await next, 'new history')
+})
+
+test('PC live and stored replies overlap only after baseline and preserve the phone image', () => {
+  const { mergeHistory } = load('session/pcHistory')
+  const rows = [{ id: 'old', role: 'user', text: 'repeat' }, { id: 'old-answer', role: 'assistant', text: 'ok' },
+    { id: 'new', role: 'user', text: 'repeat', attachments: [attachment] }, { id: 'new-answer', role: 'assistant', text: 'ok' }]
+  const live = [{ kind: 'input', source: 'mobile', requestId: 'turn', text: 'repeat', status: 'accepted' },
+    { kind: 'claude', source: 'mobile', requestId: 'turn', text: 'ok', status: 'done', error: null }]
+  const feed = mergeHistory(rows, live, new Set(['old-answer']))
+  assert.equal(feed.length, 4)
+  assert.equal(feed[2].attachments[0].name, 'demo.png')
+  assert.equal(feed[3].requestId, 'turn')
+})
+
+test('PC cancelled snapshot stops only the matching subagent timer', () => {
+  const snap = snapshot().payload.snapshot
+  snap.turn.status = 'cancelled'
+  snap.turn.requestId = 'a'
+  snap.turn.source = 'mobile'
+  snap.subagentTasks = ['a', 'b'].map(id => ({ requestId: id, toolUseId: id, status: 'running' }))
+  const state = reducer.reduceHarmonySessionState(createInitialHarmonySessionState(), reducer.snapshotReceived(load('protocol/decode').decodePCSnapshot(snap)))
+  assert.deepEqual(state.subagentTasks.map(task => task.status), ['cancelled', 'running'])
+})
+
+test('creating in an unlisted PC directory immediately exposes the empty session and keeps other projects', () => {
+  const { withCreatedSession } = load('session/pcCatalog')
+  const before = [{ path: '/recent', sessions: null }]
+  const after = withCreatedSession(before, '/other/empty', 'draft', 91)
+  assert.deepEqual(after, [{ path: '/other/empty', sessions: [{ sessionId: 'draft', title: '新会话', lastModified: 91 }] }, ...before])
+  assert.deepEqual(withCreatedSession(after, '/other/empty', 'draft', 91), after)
 })

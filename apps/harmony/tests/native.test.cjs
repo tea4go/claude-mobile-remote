@@ -78,6 +78,19 @@ async function storageTest(run) {
   const load = loader(); const { NativeStorage } = load('native/storage')
   try { await run(new NativeStorage({ filesDir: dir }), dir, load) } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 }
+test('PC migration alerts only for existing legacy data and runs once', async () => {
+  await storageTest(async store => {
+    assert.equal(await store.migrateLegacySessions(), false)
+    assert.equal(await store.migrateLegacySessions(), false)
+  })
+  await storageTest(async (store, dir, load) => {
+    await store.saveRecords([load('session/records').createSessionRecord(pairing)])
+    assert.equal(await store.migrateLegacySessions(), true)
+    assert.equal(fs.existsSync(path.join(dir, 'cmr/records.json')), false)
+    assert.deepEqual(fs.readdirSync(path.join(dir, 'cmr/pairing')), [])
+    assert.equal(await store.migrateLegacySessions(), false)
+  })
+})
 test('pairing persists encrypted token and UTF-8 metadata; reload works', async () => storageTest(async (store, dir, load) => {
   const record = load('session/records').createSessionRecord({ ...pairing, pcName: '中文机器' }); record.name = '本地名称'
   await store.saveRecords([record])
@@ -373,4 +386,215 @@ test('cancel while authorization is pending prevents recording after grant', asy
   await speech.cancel()
   grant(0)
   await startup
+})
+
+test('PC address changes require the same PC and a matching successful device authorization', async () => {
+  let identity = 'another-pc', rejectAuth = false, attempts = 0, closed = 0
+  const socket = () => {
+    const listeners = {}
+    return {
+      on(name, callback) { listeners[name] = callback },
+      async connect(_url, options) { assert.equal(options, undefined); attempts++; queueMicrotask(() => listeners.open()); return true },
+      async send(raw) {
+        const request = JSON.parse(raw)
+        assert.equal(request.type, 'auth')
+        queueMicrotask(() => listeners.message(null, JSON.stringify({ version: 1, requestId: request.requestId,
+          error: rejectAuth ? 'authorization_failed' : undefined })))
+        return true
+      },
+      async close() { closed++ },
+    }
+  }
+  const { verifyPCAddress } = loader({ '@kit.NetworkKit': {
+    http: { RequestMethod: { GET: 'GET' }, createHttp: () => ({
+      request: async () => ({ responseCode: 200, result: JSON.stringify({ version: 1, pcId: identity }) }), destroy() {} }) },
+    webSocket: { createWebSocket: socket },
+  } })('native/pcLookup')
+  const grant = { wsUrl: 'ws://old.test:8766/pc', pcId: 'paired-pc', deviceId: 'device', token: crypto.randomUUID() }
+  await assert.rejects(verifyPCAddress('new.test:9000', grant))
+  assert.equal(attempts, 0)
+  identity = grant.pcId
+  rejectAuth = true
+  await assert.rejects(verifyPCAddress('new.test:9000', grant))
+  rejectAuth = false
+  assert.equal((await verifyPCAddress('new.test:9000', grant)).wsUrl, 'ws://new.test:9000/pc')
+  assert.equal(closed, 2)
+})
+
+test('PC scan waits for authentication, reuses grants, and reports connection failures', async () => {
+  let mode = 'reuse', requests = [], closed = 0
+  const { pairPC } = loader({ '@kit.BasicServicesKit': { deviceInfo: { marketName: 'Phone' } }, '@kit.NetworkKit': {
+    webSocket: { createWebSocket: () => {
+      const listeners = {}
+      return {
+        on(name, callback) { listeners[name] = callback },
+        async connect(_url, options) { assert.equal(options, undefined); queueMicrotask(() => mode === 'offline' ? listeners.error({ code: 2301007, message: 'private detail' }) : listeners.open()); return true },
+        async send(raw) {
+          const req = JSON.parse(raw); requests.push(req)
+          const data = req.type === 'pair' ? { deviceId: 'new-device', token: 'new-token' } : { pcName: 'Desktop' }
+          const error = mode === 'fallback' && req.type === 'auth' ? 'authorization_failed' : undefined
+          queueMicrotask(() => listeners.message(null, JSON.stringify({ version: 1, requestId: req.requestId, data, error })))
+          return true
+        },
+        async close() { closed++ },
+      }
+    } },
+  } })('native/pcPairing')
+  const invitation = { version: 1, scope: 'pc', pcId: 'pc', wsUrl: 'ws://pc.test/pc', code: 'one-time', expiresAt: '' }
+  const saved = { ...invitation, deviceId: 'old-device', token: 'old-token' }
+  assert.equal((await pairPC(invitation, saved)).deviceId, 'old-device')
+  assert.deepEqual(requests.map(req => req.type), ['auth'])
+  mode = 'fallback'; requests = []
+  assert.equal((await pairPC(invitation, saved)).deviceId, 'new-device')
+  assert.deepEqual(requests.map(req => req.type), ['auth', 'pair'])
+  mode = 'offline'
+  await assert.rejects(pairPC(invitation), /无法连接电脑/)
+  assert.equal(closed, 4)
+})
+
+// Run the production page's event handlers with native services replaced.
+// ArkUI's declarative builders are compiled separately by the SDK build.
+function pcPageForTest() {
+  const filename = path.join(root, 'pages/PCCatalogPage.ets')
+  const logic = fs.readFileSync(filename, 'utf8').split('  @Builder ')[0]
+    .replace(/  private renameDialog: CustomDialogController = new CustomDialogController\([\s\S]*?\n  \}\)/, '  private renameDialog = { open() {}, close() {} }')
+    .replace('@Component\nexport struct', 'export class').replace(/@(State|Prop) /g, '') + '\n}'
+  const output = ts.transpileModule(logic, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } })
+  const module = { exports: {} }, load = loader()
+  vm.runInThisContext('(function(require,module,exports,Scroller){ const NavPathStack = class { pushPathByName() {} pop() {} clear() {} }; const CustomDialogController = class { open() {} close() {} };' + output.outputText + '\n})', { filename })(id => {
+    if (id === '../native/speech') return { SpeechDraft: class {} }
+    if (id.startsWith('../components/') || id.startsWith('@kit.') || id === './SessionPage') return {}
+    return load(id.slice(3))
+  }, module, module.exports, class {})
+  const page = new module.exports.PCCatalogPage()
+  page.getUIContext = () => ({ animateTo: (_options, update) => update() })
+  return page
+}
+
+test('PC picker follows server parent paths, drops stale replies, and creates in a new sibling directory', async () => {
+  const page = pcPageForTest()
+  page.ready = page.browseEnabled = page.choosingDirectory = true
+  page.invitation = { pcId: 'pc', deviceId: 'device' }
+  const requests = []
+  page.send = req => new Promise((resolve, reject) => requests.push({ req, resolve, reject }))
+  page.open = (directory, sessionId) => { page.opened = { directory, sessionId } }
+  page.refresh = async () => {}
+  const respond = (path, parent, entries = []) => requests.at(-1).resolve(JSON.stringify({ data: { currentPath: path, parentPath: parent, entries } }))
+  const home = page.browse()
+  assert.equal(requests[0].req.type, 'browse_directory')
+  assert.equal(requests[0].req.directory, undefined)
+  respond('/home/me', '/home')
+  await home
+  const parent = page.browse(page.listing.parentPath)
+  assert.equal(requests.at(-1).req.directory, '/home')
+  respond('/home', '/', [{ name: 'other', path: '/home/other' }])
+  await parent
+  const sibling = page.browse(page.listing.entries[0].path)
+  respond('/home/other', '/home')
+  await sibling
+  const bad = page.browse('/unavailable')
+  requests.at(-1).reject(new Error('directory_unavailable'))
+  await bad
+  assert.equal(page.browseFailed, true)
+  const old = page.browse('/')
+  const stale = requests.at(-1)
+  page.leavePicker()
+  stale.resolve(JSON.stringify({ data: { currentPath: '/', parentPath: '', entries: [] } }))
+  await old
+  assert.equal(page.listing, null)
+  const jump = page.browse('/home/other')
+  respond('/home/other', '/home')
+  await jump
+  const create = page.create(page.listing.currentPath)
+  assert.equal(requests.at(-1).req.directory, '/home/other')
+  requests.at(-1).resolve(JSON.stringify({ data: { directory: '/home/other', sessionId: 'new' } }))
+  await create
+  assert.deepEqual(page.opened, { directory: '/home/other', sessionId: 'new' })
+  assert.equal(page.projects[0].sessions[0].sessionId, 'new')
+})
+
+test('rescanning the paired PC at a new address reuses its grant and only enables browsing from auth', async () => {
+  const page = pcPageForTest()
+  const saved = { version: 1, scope: 'pc', pcId: 'desktop', wsUrl: 'ws://old.test/pc',
+    code: '', expiresAt: '', deviceId: 'mobile', token: crypto.randomUUID() }
+  page.invitation = { version: 1, scope: 'pc', pcId: 'desktop', wsUrl: 'ws://new.test/pc',
+    code: 'unused', expiresAt: '2099-01-01T00:00:00Z' }
+  page.savedComputers = [saved]
+  page.socket = {}
+  let savedAgain, request
+  page.saveGrant = async grant => { savedAgain = grant }
+  page.send = async req => { request = req; return JSON.stringify({ data: { directoryBrowsing: true, pcName: 'Desktop' } }) }
+  page.refresh = async () => {}
+  await page.authenticate(page.socket)
+  assert.equal(request.type, 'auth')
+  assert.equal(request.deviceId, saved.deviceId)
+  assert.equal(request.code, undefined)
+  assert.equal(savedAgain.deviceId, saved.deviceId)
+  assert.equal(savedAgain.wsUrl, page.invitation.wsUrl)
+  assert.equal(page.browseEnabled, true)
+  page.send = async () => JSON.stringify({ data: {} })
+  await page.authenticate(page.socket)
+  assert.equal(page.browseEnabled, false)
+  clearInterval(page.poll)
+})
+
+test('title suggestions preserve input edited while the host was generating a title', async () => {
+  const page = pcPageForTest()
+  page.editing = 'session'
+  page.editPath = '/project'
+  page.editedTitle = 'original'
+  let respond
+  page.send = req => {
+    assert.equal(req.type, 'suggest_title')
+    assert.equal(req.sessionId, 'session')
+    return new Promise(resolve => { respond = resolve })
+  }
+  const waiting = page.suggestTitle()
+  page.editedTitle = 'my edit'
+  respond(JSON.stringify({ type: 'title_suggested', sessionId: 'session', data: 'suggestion' }))
+  await waiting
+  assert.equal(page.editedTitle, 'my edit')
+  assert.equal(page.suggesting, false)
+})
+
+test('manual PC pairing asks the host for a six-digit code before opening the input dialog', async () => {
+  const listeners = {}
+  const socket = {
+    on(name, callback) { listeners[name] = callback },
+    async connect(url) {
+      assert.equal(url, 'ws://192.0.2.1:8766/pc')
+      queueMicrotask(() => listeners.open())
+      return true
+    },
+    async send(raw) {
+      const request = JSON.parse(raw)
+      assert.equal(request.type, 'request_pair_code')
+      queueMicrotask(() => listeners.message(null, JSON.stringify({
+        version: 1, requestId: request.requestId, data: { pcId: 'pc-test' },
+      })))
+      return true
+    },
+    async close() {},
+  }
+  const { findPairingPC } = loader({ '@kit.NetworkKit': {
+    webSocket: { createWebSocket: () => socket },
+  } })('native/pcLookup')
+  const pc = await findPairingPC('192.0.2.1')
+  assert.equal(pc.digits, 6)
+  assert.equal(pc.pcId, 'pc-test')
+})
+
+test('refresh replaces sessions in an expanded PC directory after a desktop change', async () => {
+  const page = pcPageForTest()
+  page.ready = true
+  page.invitation.pcId = 'catalog-refresh-test'
+  page.expanded = ['/work']
+  const older = { sessionId: 'a', title: 'first', lastModified: 1 }
+  const newer = { sessionId: 'b', title: 'second', lastModified: 2 }
+  page.projects = [{ path: '/work', sessions: [newer, older, { ...older, sessionId: 'deleted' }] }]
+  const renamed = { ...older, title: 'renamed', status: 'needCheck', lastModified: 3 }
+  page.send = async () => JSON.stringify({ data: { directories: [{ path: '/work', sessions: [newer, renamed] }] } })
+  await page.refresh()
+  assert.deepEqual(page.projects[0].sessions, [renamed, newer])
+  assert.deepEqual(page.expanded, ['/work'])
 })

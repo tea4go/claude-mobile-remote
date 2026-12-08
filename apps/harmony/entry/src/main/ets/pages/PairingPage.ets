@@ -37,7 +37,7 @@ export struct PairingPage {
   @Prop addressHistory: Array<string> = []
   onHistoryChange: (values: Array<string>) => void = () => {}
   @Prop profiles: Array<PCProfile> = []
-  onSaveComputer: (profile: PCProfile) => void = () => {}
+  onSaveComputer: (profile: PCProfile) => Promise<void> = async () => {}
   onRemoveComputer: (key: string) => void = () => {}
   @Link pcProbes: PCProbeResult[]
   @Link pendingPCs: string[]
@@ -61,7 +61,7 @@ export struct PairingPage {
   onPairingInputChange: (value: string) => void = () => {}
   @Prop accountAuthorized: boolean = false
   onRequireAccount: (action: () => void) => void = () => {}
-  onConnect: () => void = () => {}
+  onConnect: (manual?: boolean) => void = () => {}
   onDebugActionsTop: (top: number) => void = () => {}
   onCancel: () => void = () => {}
   claimInitialRefresh: () => boolean = () => false
@@ -88,7 +88,7 @@ export struct PairingPage {
           if (!this.editOpen) Text('连接 Claude 会话').fontSize(26).fontWeight(FontWeight.Bold).width('100%')
             .onClick(() => this.getUIContext().getFocusController().clearFocus())
           QuickPairForm({ initialEditKey: this.initialEditKey, onInitialEditClose: this.onInitialEditClose, accountAuthorized: this.accountAuthorized, onRequireAccount: this.onRequireAccount, pcProbes: $pcProbes, pendingPCs: $pendingPCs, editOpen: $editOpen, editTesting: $editingTest, pairingError: this.lastError === null ? '' : buildPairingHint(this.connection, this.lastError), addressHistory: this.addressHistory, onHistoryChange: this.onHistoryChange, profiles: this.profiles, onSaveComputer: this.onSaveComputer, onRemoveComputer: this.onRemoveComputer, computers: this.computers, selectedPC: this.selectedPC, onSelectPC: this.onSelectPC, projectCwd: this.projectCwd, projectPC: this.projectPC, claimInitialRefresh: this.claimInitialRefresh, onHome: this.onHome, disabled: !this.nativeReady || this.scanning || this.connecting() || this.saving,
-            onPair: (text: string) => { this.onPairingInputChange(text); this.onConnect() }, onScan: () => this.onScan(), onDebugActionsTop: this.onDebugActionsTop })
+            onPair: (text: string, manual?: boolean) => { this.onPairingInputChange(text); this.onConnect(manual) }, onScan: () => this.onScan(), onDebugActionsTop: this.onDebugActionsTop })
         }.padding({ left: this.editOpen ? 0 : 20, right: this.editOpen ? 0 : 20,
           top: this.editOpen ? 0 : 6, bottom: this.editOpen ? 0 : 1 }).width('100%').layoutWeight(1).alignItems(HorizontalAlign.Start)
       if (!this.editOpen) { BuildFooter() }

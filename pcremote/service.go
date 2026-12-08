@@ -12,10 +12,12 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -40,6 +42,10 @@ type Service struct {
 	code            string
 	expires         time.Time
 	attempts        int
+	manualCode      string
+	manualExpires   time.Time
+	manualAttempts  int
+	showManualCode  func(string, time.Time)
 	pairCount       uint64
 	connectionCount uint64
 	connections     map[*websocket.Conn]string
@@ -85,6 +91,36 @@ func NewServiceWithCreator(pcID, path string, creator SessionCreator) (*Service,
 		}
 	}
 	return s, nil
+}
+
+// SetManualCodePresenter enables desktop prompts for IP pairing.
+func (s *Service) SetManualCodePresenter(show func(string, time.Time)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.showManualCode = show
+}
+
+func (s *Service) requestManualCode() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || s.showManualCode == nil {
+		return denied
+	}
+	if time.Now().Before(s.manualExpires) {
+		if s.manualAttempts == 0 {
+			return denied
+		}
+		return nil
+	}
+	n, err := rand.Int(rand.Reader, big.NewInt(1000000))
+	if err != nil {
+		return err
+	}
+	s.manualCode = fmt.Sprintf("%06d", n)
+	s.manualAttempts = 5
+	s.manualExpires = time.Now().Add(time.Minute)
+	s.showManualCode(s.manualCode, s.manualExpires)
+	return nil
 }
 
 // IssuePairCode replaces any open pairing invitation. QR and manual entry share it.
@@ -240,17 +276,21 @@ func (s *Service) authenticate(c *websocket.Conn, r request) (map[string]string,
 	if s.closed || r.PCID != s.pcID {
 		return nil, denied
 	}
-	reply := make(map[string]string)
+	reply := map[string]string{"pcOS": runtime.GOOS}
 	if s.pcName != "" {
 		reply["pcName"] = s.pcName
 	}
 	switch r.Type {
 	case "pair":
-		if s.attempts == 0 || !time.Now().Before(s.expires) {
+		code, expires, attempts := s.code, s.expires, &s.attempts
+		if len(r.Code) == 6 {
+			code, expires, attempts = s.manualCode, s.manualExpires, &s.manualAttempts
+		}
+		if *attempts == 0 || !time.Now().Before(expires) {
 			return nil, denied
 		}
-		s.attempts--
-		if subtle.ConstantTimeCompare([]byte(r.Code), []byte(s.code)) != 1 {
+		(*attempts)--
+		if subtle.ConstantTimeCompare([]byte(r.Code), []byte(code)) != 1 {
 			return nil, denied
 		}
 		var raw [48]byte
@@ -269,7 +309,10 @@ func (s *Service) authenticate(c *websocket.Conn, r request) (map[string]string,
 			delete(s.deviceNames, id)
 			return nil, err
 		}
-		s.attempts = 0
+		*attempts = 0
+		if len(r.Code) == 6 {
+			s.manualExpires = time.Time{}
+		}
 		s.pairCount++
 		s.connectionCount++
 		s.connections[c] = id
@@ -327,7 +370,14 @@ func allowPCOrigin(r *http.Request) bool {
 	origin, err := url.Parse(origins[0])
 	return err == nil && (origin.Scheme == "http" || origin.Scheme == "https") &&
 		origin.User == nil && origin.Path == "" && origin.RawQuery == "" && origin.Fragment == "" &&
-		strings.EqualFold(origin.Host, r.Host)
+		(strings.EqualFold(origin.Host, r.Host) || nativePCOrigin(origin, r.Host))
+}
+
+// Native Harmony sockets may use the destination IP without its listener port.
+func nativePCOrigin(origin *url.URL, host string) bool {
+	address, _, err := net.SplitHostPort(host)
+	ip := net.ParseIP(address)
+	return err == nil && ip != nil && (origin.Host == address || origin.Host == "["+address+"]")
 }
 
 func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -389,6 +439,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var browsedDirectory string
 	browser, _ := s.creator.(DirectoryBrowsingHost)
 	canBrowse := browser != nil && browser.AllowDirectoryBrowsing()
+	titleSlot := make(chan struct{}, 1)
 	authenticated := false
 	for {
 		var req request
@@ -403,6 +454,16 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case req.Version != 1 || req.RequestID == "":
 			response["error"] = "invalid_request"
+			terminate = true
+		case !authenticated && req.Type == "request_pair_code":
+			if err := s.requestManualCode(); err != nil {
+				response["error"] = "manual_pair_unavailable"
+			} else {
+				response["data"] = map[string]string{"pcId": s.pcID}
+			}
+			terminate = true
+		case !authenticated && req.Type == "identify":
+			response["data"] = map[string]string{"pcId": s.pcID}
 			terminate = true
 		case !authenticated:
 			credentials, e := s.authenticate(c, req)
@@ -579,6 +640,25 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					s.applyCatalogLiveStatuses(&next)
 					catalog = next
 					response["data"] = catalog
+				}
+			case "suggest_title":
+				page, err := catalog.History(req.Directory, req.SessionID, "", 16)
+				if err != nil {
+					response["error"] = "history_unavailable"
+					break
+				}
+				select {
+				case titleSlot <- struct{}{}:
+					go func() {
+						defer func() { <-titleSlot }()
+						response["type"] = "title_suggested"
+						response["sessionId"] = req.SessionID
+						response["data"] = sessionTitle(s.creator, page)
+						_ = write(response)
+					}()
+					continue
+				default:
+					response["error"] = "title_busy"
 				}
 			case "history":
 				page, e := catalog.History(req.Directory, req.SessionID, req.Before, req.Limit)

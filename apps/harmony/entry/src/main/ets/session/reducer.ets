@@ -719,10 +719,18 @@ function turnOutputEnd(messages: FeedMessage[], requestId: string): number {
   return following < 0 ? messages.length : following
 }
 
+function cancelTasks(tasks: SubagentTask[] | undefined, requestId?: string): SubagentTask[] | undefined {
+  return tasks?.map((task: SubagentTask): SubagentTask => {
+    if (task.status !== 'running' || (requestId !== undefined && requestId !== task.requestId)) return task
+    return { requestId: task.requestId, toolUseId: task.toolUseId, status: 'cancelled', summary: task.summary, blocks: task.blocks }
+  })
+}
+
 function applySnapshot(state: HarmonySessionState, snapshot: SessionSnapshot): HarmonySessionState {
   const next = cloneState(state)
   next.progress = snapshot.turn.progress
-  next.subagentTasks = snapshot.subagentTasks
+  next.subagentTasks = snapshot.sessionStatus === 'stopped' ? cancelTasks(snapshot.subagentTasks) :
+    snapshot.turn.status === 'cancelled' ? cancelTasks(snapshot.subagentTasks, snapshot.turn.requestId) : snapshot.subagentTasks
   next.permissionMode = snapshot.permissionMode ?? 'default'
   next.connection = ConnectionStage.READY
   next.sessionId = snapshot.sessionId
@@ -874,6 +882,8 @@ function applyEvent(state: HarmonySessionState, event: DomainEvent): HarmonySess
       next.messages = replaceMessage(next.messages, input, processed)
     }
   }
+  if (event.kind === 'session_stopped') next.subagentTasks = cancelTasks(next.subagentTasks)
+  else if (event.turnStatus === 'cancelled') next.subagentTasks = cancelTasks(next.subagentTasks, event.requestId)
   if (['turn_completed','turn_failed','session_failed','session_stopped'].indexOf(event.kind) >= 0) {
     next.progress = undefined
     next.progressRequestId = undefined

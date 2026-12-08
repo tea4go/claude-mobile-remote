@@ -12,7 +12,6 @@ import SessionDetail from './SessionDetail'
 import { mergePCHistory, type HistoryPage } from './pcHistoryTimeline'
 import HomeButton from './HomeButton'
 import PageTransition from './PageTransition'
-import { appDisplayName } from '../appDisplayName'
 import { directoriesByActivity } from '../native/pcCatalogCache'
 import PCDirectoryBrowser from './PCDirectoryBrowser'
 import ProjectSessionList, { type DirectoryExpansion } from './ProjectSessionList'
@@ -193,7 +192,7 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
         credential.current = grant
         if (native) {
           if ('code' in original) await pcGrants.save(grant)
-          else if (original.pcName !== grant.pcName) await pcGrants.save(grant).catch(() => {})
+          else if (original.pcName !== grant.pcName || original.pcOS !== grant.pcOS) await pcGrants.save(grant).catch(() => {})
         }
         if (disposed) return
         onGrant(grant)
@@ -635,7 +634,7 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
   }
 
   return renderPage(<div className="session-list-page">
-    <div className="mobile-safe-area-header"><NavBar onBack={onBack} right={<HomeButton onClick={onBack} />}>{appDisplayName}</NavBar></div>
+    <div className="mobile-safe-area-header"><NavBar onBack={onBack} right={<HomeButton onClick={onBack} />}>会话列表</NavBar></div>
     <div className="session-list-scroll" ref={restoreListOffset} onScroll={event => { listOffset.current = event.currentTarget.scrollTop }}>
       <div className={refreshing ? 'pc-catalog-refresh pc-catalog-refresh--active' : 'pc-catalog-refresh'}>
       <PullToRefresh disabled={refreshing} headHeight={44} renderText={() => <span role="status" aria-label="刷新连接状态"><SpinLoading color="primary" /></span>} onRefresh={async () => {
@@ -662,9 +661,15 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
         return <>
           {directories.length === 0 && <p>电脑上没有可同步的目录</p>}
           <ProjectSessionList expansion={expansion} onExpansionChange={setExpansion} revisedLayout compactPCHeader hideHeadingArrow
-            onRename={manageSession} onRemove={id => manageSession(id)}
+            onSuggestTitle={async id => {
+              const session = summaries.find(item => item.sessionId === id)
+              if (!session || !connection) throw new Error('请先连接电脑')
+              const title = await connection.request({ type: 'suggest_title', directory: session.directory, sessionId: id })
+              if (typeof title !== 'string' || !title.trim()) throw new Error('未收到会话标题')
+              return title
+            }} onRename={manageSession} onRemove={id => manageSession(id)}
             onEditPC={onEditAddress}
-            catalogPC={{ key, address, name, directories: directories.map(directory => directory.path) }}
+            catalogPC={{ key, address, name, token: "token" in credential.current ? credential.current.token : savedGrant?.token, pcOS: "token" in credential.current ? credential.current.pcOS : undefined, directories: directories.map(directory => directory.path) }}
             pcProbeResults={{ [key]: { ip: address, ok: Boolean(connection) } }}
             sessions={summaries.map(session => {
               const status = lastStatuses.current.get(session.sessionId) ?? session.status

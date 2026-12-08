@@ -138,6 +138,16 @@ export function createInitialHarmonySessionState(): HarmonySessionState {
   }
 }
 
+export function sessionCancelTarget(state: HarmonySessionState): string {
+  if (state.pendingAction !== null) return state.pendingAction.requestId
+  if ((state.turnStatus === 'running' || state.turnStatus === 'waiting') && state.progressRequestId) return state.progressRequestId
+  for (let index = state.messages.length - 1; index >= 0; index--) {
+    const message = state.messages[index]
+    if (message.kind === 'claude' && message.status === 'streaming') return message.requestId
+  }
+  return ''
+}
+
 export type SessionListStatus = 'complete' | 'needCheck' | 'processing' | 'interrupted'
 
 export function validSessionListStatus(value: SessionListStatus | undefined): boolean {

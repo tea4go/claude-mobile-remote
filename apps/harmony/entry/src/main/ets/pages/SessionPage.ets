@@ -13,7 +13,7 @@ import type {
   QuestionAnswer,
 } from '../protocol/types'
 import type { HarmonySessionState } from '../session/model'
-import { ConnectionStage, hasRunningSubagents } from '../session/model'
+import { ConnectionStage, hasRunningSubagents, sessionCancelTarget } from '../session/model'
 import { MessageComposer } from '../components/MessageComposer'
 import { MessageList, ActivityOverlay } from '../components/MessageList'
 import { PendingSummary } from '../components/PendingSummary'
@@ -38,23 +38,6 @@ function progressLabel(phase: ProgressPhase): string {
     case 'tool_result': return '处理工具结果'
     case 'subtask_result': return '处理子任务结果'
   }
-}
-
-function findStreamingRequestId(state: HarmonySessionState): string {
-  for (let index = state.messages.length - 1; index >= 0; index -= 1) {
-    const message = state.messages[index]
-    if (message.kind === 'claude' && message.status === 'streaming') {
-      return message.requestId
-    }
-  }
-  return ''
-}
-
-function currentCancelTarget(state: HarmonySessionState): string {
-  if (state.pendingAction !== null) {
-    return state.pendingAction.requestId
-  }
-  return findStreamingRequestId(state)
 }
 
 function hasAnswer(questionAnswers: Array<QuestionAnswer>, question: Question): boolean {
@@ -86,6 +69,11 @@ export struct SessionPage {
   onDebugOpen: () => void = () => {}
   onDebugActionsTop: (top: number) => void = () => {}
   @Prop selecting: boolean = false
+  onFirst: () => Promise<void> = () => Promise.resolve()
+  @Prop loadingEarlier: boolean = false
+  @Prop earlierAvailable: boolean = false
+  onEarlier: () => void = () => {}
+  onRefreshHistory: () => void = () => {}
   onDraft: (text: string) => void = () => {}
   onSelect: (kind: string) => void = () => {}
   onRemoveAttachment: (index: number) => void = () => {}
@@ -97,6 +85,7 @@ export struct SessionPage {
   @State private selectedStep: number = -1
   @State private sheet: string = ''
   @State private pageHeight: number = 720
+  private beganAtEdge: boolean = false
   private menuController: CustomDialogController = new CustomDialogController({
     builder: ActionMenu({ title: '会话操作', items: this.menuItems(), onClose: (): void => { this.menuController.close() } }),
     customStyle: true, alignment: DialogAlignment.Bottom, autoCancel: true,
@@ -150,7 +139,7 @@ export struct SessionPage {
   }
 
   private cancelTarget(): string {
-    return currentCancelTarget(this.state)
+    return sessionCancelTarget(this.state)
   }
 
   private commandReady(): boolean {
@@ -181,7 +170,6 @@ export struct SessionPage {
 
   aboutToAppear(): void {
     this.stateChanged()
-    setTimeout(() => { this.scroller.scrollEdge(Edge.Bottom); this.atBottom = true }, 150)
     nativeLifecycle.detailBack = this.backHandler
   }
   private readonly backHandler: () => boolean = () => {
@@ -274,7 +262,7 @@ export struct SessionPage {
         Row({ space: 8 }) {
           Button({ type: ButtonType.Normal }) { Image($r('app.media.nav_back')).width(24).height(24) }.width(44).height(44).padding(0).fontSize(30).fontColor(SECONDARY).backgroundColor($r('app.color.surface')).borderRadius(22).hoverEffect(HoverEffect.Highlight).clip(true).accessibilityText('返回会话列表').onClick(() => this.onBack())
           Column({ space: 3 }) {
-            Text(this.title).fontSize(17).fontWeight(FontWeight.Medium).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%').textAlign(TextAlign.Center)
+            Text(this.title).onClick(() => this.onRefreshHistory()).fontSize(17).fontWeight(FontWeight.Medium).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%').textAlign(TextAlign.Center)
             StatusBar({ state: this.state })
           }.layoutWeight(1)
           if (this.showReconnect()) { Button('重连', { type: ButtonType.Normal }).height(44).padding(4).fontSize(12).fontColor(PRIMARY).backgroundColor(Color.Transparent).borderRadius(8).hoverEffect(HoverEffect.Highlight).clip(true).onClick(() => this.onReconnect()) }
@@ -298,7 +286,7 @@ export struct SessionPage {
             }.width('100%')
           }.width('100%').height(44).padding({ left: 12, right: 12 }).backgroundColor('#F1F6FF').borderRadius(12).onClick(() => { this.sheet = 'action' })
         }
-        MessageList({ selectedActivity: $selectedActivity, selectedStep: $selectedStep, messages: projectSubagentBlocks(this.state.messages, this.state.subagentTasks ?? []), connected: this.state.connection === ConnectionStage.READY, scroller: this.scroller, debugEnabled: this.debugEnabled, onDebugOpen: this.onDebugOpen,
+        MessageList({ loadingEarlier: this.loadingEarlier, earlierAvailable: this.earlierAvailable, onFirst: this.onFirst, onEarlier: this.onEarlier, selectedActivity: $selectedActivity, selectedStep: $selectedStep, messages: projectSubagentBlocks(this.state.messages, this.state.subagentTasks ?? []), connected: this.state.connection === ConnectionStage.READY, scroller: this.scroller, debugEnabled: this.debugEnabled, onDebugOpen: this.onDebugOpen,
           onAtBottom: (value: boolean) => { this.atBottom = value }, onPreviewImage: (value: string) => { this.previewImage = value } })
           .layoutWeight(1).width('100%')
         Column({ space: 4 }) {
@@ -364,5 +352,13 @@ export struct SessionPage {
         }
       })
       .onAreaChange((_old: Area, area: Area) => { this.pageHeight = Number(area.height) })
+      .parallelGesture(PanGesture({ direction: PanDirection.Right, distance: 12 })
+        .onActionStart((event: GestureEvent) => {
+          this.beganAtEdge = this.selectedActivity === null && !this.sheet && !this.previewImage &&
+            event.fingerList.length > 0 && event.fingerList[0].localX - event.offsetX <= 24
+        }).onActionEnd((event: GestureEvent) => {
+          if (this.beganAtEdge && event.offsetX >= 65 && !this.backHandler()) this.onBack()
+          this.beganAtEdge = false
+        }))
   }
 }

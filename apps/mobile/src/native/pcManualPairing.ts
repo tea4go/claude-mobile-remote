@@ -3,11 +3,16 @@ import { recordConnection } from '../debug/log'
 import { validPairingAddress } from './recentPairingAddresses'
 import { PCRemoteConnection, pcProbeTimeoutMs, type PCAddress, type PCGrant } from '../protocol/pcRemote'
 
-export async function findPCAddress(address: string, protocol: string): Promise<PCAddress> {
+function lookupURL(address: string, protocol: string) {
   const target = address.trim()
   if (!validPairingAddress(target)) throw new Error('请输入有效的电脑 IP')
   const url = new URL(`${protocol === 'wss:' ? 'https:' : 'http:'}//${target}/pc`)
   if (!/\]:\d+$|^[^:]+:\d+$/.test(target)) url.port = '8766'
+  return url
+}
+
+export async function findPCAddress(address: string, protocol: string): Promise<PCAddress> {
+  const url = lookupURL(address, protocol)
   const started = Date.now()
   const log = (code: string, message: string) => recordConnection(message, url.href, Date.now() - started, { code, stage: 'http' })
   log('pc_lookup_started', '正在查询电脑服务')
@@ -30,6 +35,43 @@ export async function findPCAddress(address: string, protocol: string): Promise<
   log('pc_lookup_ok', '已找到电脑服务')
   url.protocol = protocol
   return { pcId: data.pcId, wsUrl: url.href }
+}
+
+async function probePairing(address: string, requestId: 'request_pair_code' | 'identify') {
+  const url = lookupURL(address, 'ws:')
+  url.protocol = 'ws:'
+  return await new Promise<PCAddress & { digits: number }>((resolve, reject) => {
+    const socket = new WebSocket(url.href)
+    function finish(pcId?: string) {
+      clearTimeout(timer)
+      socket.onopen = socket.onmessage = socket.onerror = socket.onclose = null
+      socket.close()
+      if (pcId) resolve({ pcId, wsUrl: url.href, digits: requestId === 'identify' ? 8 : 6 })
+      else reject(new Error('无法查询电脑服务'))
+    }
+    const timer = setTimeout(() => finish(), pcProbeTimeoutMs)
+    socket.onerror = socket.onclose = () => finish()
+    socket.onopen = () => {
+      try { socket.send(JSON.stringify({ version: 1, requestId, type: requestId })) }
+      catch { finish() }
+    }
+    socket.onmessage = event => {
+      try {
+        const reply = JSON.parse(event.data)
+        finish(reply?.version === 1 && reply.requestId === requestId && !reply.error &&
+          typeof reply.data?.pcId === 'string' ? reply.data.pcId : undefined)
+      } catch { finish() }
+    }
+  })
+}
+
+export async function findPairingPC(address: string) {
+  try {
+    return await probePairing(address, 'request_pair_code')
+  } catch {
+    try { return { ...await findPCAddress(address, 'ws:'), digits: 8 } }
+    catch { return probePairing(address, 'identify') }
+  }
 }
 
 export async function verifyPCGrantAddress(grant: PCGrant, address: string): Promise<PCGrant> {

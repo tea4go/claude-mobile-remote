@@ -1,0 +1,932 @@
+import { PCRenameDialog } from '../components/PCRenameDialog'
+import { maskPairToken } from '../session/projectGroups'
+import { deviceInfo } from '@kit.BasicServicesKit'
+import { decodePCSnapshot, decodeDiagnostic } from '../protocol/decode'
+import { PCRequests } from '../protocol/pcRequests'
+import { HomeButton } from '../components/HomeButton'
+import { NativeStorage } from '../native/storage'
+import { formatPCActivityTime } from '../ui/activityTime'
+import { mergeHistory, PCHistoryMessage } from '../session/pcHistory'
+import { orderPCProjects, withCreatedSession, PCProject, PCSessionSummary } from '../session/pcCatalog'
+import { reduceHarmonySessionState, eventReceived, snapshotReceived } from '../session/reducer'
+import { SessionSnapshot, DomainEvent } from '../protocol/types'
+import { createInitialHarmonySessionState, HarmonySessionState, FeedMessage } from '../session/model'
+import { SessionPage } from './SessionPage'
+import { nativeLifecycle } from '../native/lifecycle'
+import { SpeechDraft } from '../native/speech'
+import { selectAttachments } from '../native/selection'
+import { promptAction } from '@kit.ArkUI'
+import { debugLog } from '../debug/log'
+import { ComposerDraft, emptyDraft, validateAttachments } from '../session/attachments'
+import { Attachment, ActionDecision, CommandKind, PermissionMode, QuestionAnswer, ToolDetail } from '../protocol/types'
+import { cloneState, commandStarted, commandAccepted, commandUnknown } from '../session/reducer'
+
+
+import { webSocket } from '@kit.NetworkKit'
+import { BusinessError } from '@kit.BasicServicesKit'
+import { PCInvitation } from '../protocol/pcInvitation'
+
+type SessionSummary = PCSessionSummary
+type Project = PCProject
+
+interface DirectoryEntry { name: string; path: string }
+interface DirectoryListing { currentPath: string; parentPath: string; entries: DirectoryEntry[] }
+interface SuggestedTitleReply { type: string; sessionId: string; data: string }
+interface DirectoryReply { data: DirectoryListing }
+interface Payload {
+  pcOS?: string
+  directoryBrowsing?: boolean
+  turnRequestId?: string
+  directory?: string
+  sessionId?: string
+  pcName?: string
+  deviceId?: string
+  token?: string
+  unresolved?: string[]
+  directories?: Project[]
+  messages?: PCHistoryMessage[]
+  before?: string
+}
+interface EventReply { sessionId: string; data: DomainEvent }
+interface SnapshotReply { data: SessionSnapshot }
+interface Reply { type: string; version: number; requestId: string; error?: string; data?: Payload }
+interface Request {
+  type: string
+  version: number
+  requestId: string
+  token?: string
+  deviceId?: string
+  deviceName?: string
+  pcId?: string
+  code?: string
+  sessionId?: string
+  directory?: string
+  before?: string
+  text?: string
+  turnRequestId?: string
+  createRequestId?: string
+  watchCatalog?: boolean
+  created?: string[]
+  attachments?: Attachment[]
+  permissionMode?: PermissionMode
+  decision?: ActionDecision
+  answers?: QuestionAnswer[]
+  actionId?: string
+  toolUseId?: string
+  limit?: number
+}
+
+interface Transcript { baseline: Set<string>; rows: PCHistoryMessage[]; before: string }
+const transcripts = new Map<string, Transcript>()
+const liveCache = new Map<string, HarmonySessionState>()
+const draftCache = new Map<string, ComposerDraft>()
+const catalogCache = new Map<string, Project[]>()
+const createdSessions = new Map<string, string[]>()
+
+interface SavedCatalog { projects: Project[]; created: string[] }
+export function restorePCSummary(id: string, raw: string): void {
+  if (catalogCache.has(id)) return
+  const saved = JSON.parse(raw) as SavedCatalog
+  if (!Array.isArray(saved.projects) || !Array.isArray(saved.created)) return
+  catalogCache.set(id, orderPCProjects(saved.projects))
+  createdSessions.set(id, saved.created)
+}
+export function cachedDirectories(id: string): string[] {
+  return (catalogCache.get(id) ?? []).map(project => project.path)
+}
+export function forgetPC(id: string): void {
+  liveCache.forEach((_item: HarmonySessionState, key: string) => { if ((JSON.parse(key) as string[])[0] === id) liveCache.delete(key) })
+  catalogCache.delete(id)
+  createdSessions.delete(id)
+  transcripts.forEach((_item: Transcript, key: string) => { if ((JSON.parse(key) as string[])[0] === id) transcripts.delete(key) })
+  draftCache.forEach((_item: ComposerDraft, key: string) => { if ((JSON.parse(key) as string[])[0] === id) draftCache.delete(key) })
+}
+
+@Component
+export struct PCCatalogPage {
+  @Prop savedComputers: PCInvitation[] = []
+  @Prop debugEnabled: boolean = false
+  onDebugOpen: () => void = () => {}
+  private useInvitationCode: boolean = false
+  storage: NativeStorage | null = null
+  onEdit: (id: string) => void = () => {}
+  invitation: PCInvitation = { version: 1, scope: 'pc', pcId: '', wsUrl: '', code: '', expiresAt: '' }
+  saveGrant: (grant: PCInvitation) => Promise<void> = async () => {}
+  onExit: () => void = () => {}
+  @State private projects: Project[] = []
+  @State private onlinePaths: string[] = []
+  @State private expanded: string[] = []
+  @State private selected: string = ''
+  @State private title: string = ''
+  @State private ready: boolean = false
+  @State private pcOS: string = ''
+  @State private hiddenDirectories: boolean = false
+  @State private loadingEarlier: boolean = false
+  @State private suggesting: boolean = false
+  private editGeneration: number = 0
+  private catalogDirty: boolean = false
+  private refreshPending: boolean = false
+  private listOffset: number = 0
+  private routes: NavPathStack = new NavPathStack()
+  private catalogScroller: Scroller = new Scroller()
+  @State private refreshing: boolean = false
+  @State private choosingDirectory: boolean = false
+  @State private browsing: boolean = false
+  @State private browseEnabled: boolean = false
+  @State private reading: boolean = false
+  @State private browseFailed: boolean = false
+  @State private listing: DirectoryListing | null = null
+  @State private pathInput: string = ''
+  private requestedPath: string = ''
+  private navigation: number = 0
+  @State private pendingCreate: string = ''
+  private pendingDirectory: string = ''
+  @State private creating: boolean = false
+  @State private editing: string = ''
+  @State private editedTitle: string = ''
+  private renameDialog: CustomDialogController = new CustomDialogController({
+    builder: PCRenameDialog({ title: $editedTitle, suggesting: $suggesting, ready: this.ready,
+      onSuggest: () => { void this.suggestTitle() },
+      onCancel: () => { this.editGeneration++; this.editing = ''; this.renameDialog.close() },
+      onSave: () => { this.renameDialog.close(); void this.manage('rename_session', this.editPath, this.editing) } }),
+    autoCancel: false, customStyle: true
+  })
+  @State private detailNotice: string = ''
+  @State private earlierAvailable: boolean = false
+  @State private display: HarmonySessionState = createInitialHarmonySessionState()
+  @State private draft: ComposerDraft = emptyDraft()
+  @State private speechActive: boolean = false
+  @State private selecting: boolean = false
+  @State private answers: QuestionAnswer[] = []
+  private directory: string = ''
+  private editPath: string = ''
+  private live = createInitialHarmonySessionState()
+  private replies = new PCRequests()
+  private buffered: DomainEvent[] | null = null
+  private socket: webSocket.WebSocket | null = null
+  private grant: PCInvitation | null = null
+  private connectionId: number = 0
+  private sequence: number = 0
+  private generation: number = 0
+  private retry: number = -1
+  private historyJob: Promise<void> | null = null
+  private mounted: boolean = false
+  private beganAtEdge: boolean = false
+  private speech = new SpeechDraft()
+  private unsubscribeLifecycle: (() => void) | null = null
+
+  private toast(message: string): void { promptAction.showToast({ message }) }
+  private sessionCacheKey(): string { return JSON.stringify([this.invitation.pcId, this.grant?.deviceId ?? this.invitation.deviceId, this.directory, this.selected]) }
+  private redraw(): void {
+    const state = cloneState(this.live, false)
+    const cached = transcripts.get(this.sessionCacheKey())
+    this.earlierAvailable = !!cached?.before
+    state.messages = cached ? mergeHistory(cached.rows, this.live.messages, cached.baseline) : this.live.messages
+    this.display = state
+  }
+  private stop(): void {
+    this.refreshPending = false
+    this.loadingEarlier = false
+    clearTimeout(this.retry)
+    const socket = this.socket
+    this.socket = null
+    this.ready = false
+    this.onlinePaths = []
+    this.browseEnabled = false
+    this.navigation++
+    this.reading = false
+    this.listing = null
+    this.generation++
+    this.historyJob = null
+    this.refreshing = false
+    this.refreshAgain = false
+    this.buffered = null
+    this.replies.disconnect()
+    if (socket) socket.close().catch(() => {})
+    if (this.selected) {
+      this.live.connection = createInitialHarmonySessionState().connection
+      this.live.canSend = false
+      this.live.canResolveAction = false
+      this.redraw()
+    }
+  }
+  aboutToDisappear(): void {
+    if (this.selected) {
+      liveCache.set(this.sessionCacheKey(), this.live)
+      draftCache.set(this.sessionCacheKey(), { text: this.draft.text, attachments: this.draft.attachments, sending: false, error: this.draft.error })
+    }
+    this.renameDialog.close()
+    this.mounted = false
+    this.unsubscribeLifecycle?.()
+    nativeLifecycle.pcBack = null
+    void this.speech.cancel()
+    this.stop()
+  }
+  aboutToAppear(): void {
+    this.mounted = true
+    this.projects = catalogCache.get(this.invitation.pcId) ?? []
+    if (this.projects.length) this.expanded = [this.projects[0].path]
+    nativeLifecycle.pcBack = () => { if (this.choosingDirectory) { this.leavePicker(); return true }; if (!this.selected) return false; this.back(); return true }
+    this.unsubscribeLifecycle = nativeLifecycle.subscribe(() => {
+      if (nativeLifecycle.foreground) {
+        if (!this.socket) this.connect()
+        else if (this.ready && !this.selected && !this.choosingDirectory) void this.refresh()
+      }
+    })
+    void this.restoreCatalog()
+  }
+  private async restoreCatalog(): Promise<void> {
+    try {
+      const raw = await this.storage?.readCatalog(this.invitation.pcId)
+      if (this.mounted && raw && !catalogCache.has(this.invitation.pcId)) {
+        restorePCSummary(this.invitation.pcId, raw)
+        this.projects = catalogCache.get(this.invitation.pcId) ?? []
+        if (this.projects.length) this.expanded = [this.projects[0].path]
+      }
+    } catch (_) { /* Recover from the next authoritative catalog. */ }
+    if (this.mounted && nativeLifecycle.foreground) this.connect()
+  }
+  private persist(): void {
+    const cache: SavedCatalog = { projects: this.projects, created: createdSessions.get(this.invitation.pcId) ?? [] }
+    void this.storage?.writeCatalog(this.invitation.pcId, JSON.stringify(cache)).catch(() => this.toast('保存离线目录失败'))
+  }
+  private connect(): void {
+    if (this.socket || !this.mounted) return
+    clearTimeout(this.retry)
+    const socket = webSocket.createWebSocket()
+    this.socket = socket
+    this.connectionId = debugLog.beginConnection()
+    const started = Date.now()
+    debugLog.connection(this.connectionId, this.invitation.wsUrl, '开始连接', 0, 'connect', 0, '')
+    const failed = (): void => {
+      if (socket !== this.socket) return
+      debugLog.connection(this.connectionId, this.invitation.wsUrl, '连接中断', Date.now() - started, 'socket_error', 0, '')
+      this.stop()
+      if (this.mounted && nativeLifecycle.foreground) this.retry = setTimeout(() => this.connect(), 2500)
+    }
+    this.retry = setTimeout(failed, 3000)
+    socket.on('error', failed)
+    socket.on('close', failed)
+    socket.on('open', () => {
+      if (this.socket !== socket) return
+      debugLog.connection(this.connectionId, this.invitation.wsUrl, '传输建立', Date.now() - started, 'socket_open', 0, '')
+      clearTimeout(this.retry)
+      void this.authenticate(socket).catch((cause: Error) => {
+        if (this.socket !== socket) return
+        if (cause.message === 'authorization_failed') {
+          debugLog.connection(this.connectionId, this.invitation.wsUrl, '设备认证', Date.now() - started, 'pairing_invalid', 0, '')
+          this.stop()
+          this.toast('设备授权无效，请返回首页重新配对')
+        } else {
+          this.toast('电脑连接失败，正在重试')
+          failed()
+        }
+      })
+    })
+    socket.on('message', (_error: BusinessError, raw: string | ArrayBuffer) => {
+      if (socket !== this.socket || typeof raw !== 'string') return
+      try {
+        const reply = JSON.parse(raw) as Reply
+        if (reply.version !== 1) return
+        if (reply.type === 'catalog_changed') { if (this.selected || this.choosingDirectory) this.catalogDirty = true; else void this.refresh(false); return }
+        if (reply.type === 'event') {
+          const frame = JSON.parse(raw) as EventReply
+          if (!this.selected || frame.sessionId !== this.selected || frame.data.sessionId !== this.selected) return
+          if (this.buffered !== null) this.buffered.push(frame.data)
+          else this.applyEvent(frame.data)
+          return
+        }
+        this.replies.finish(reply.requestId, raw, reply.error)
+      } catch (_) { failed() }
+    })
+    socket.connect(this.invitation.wsUrl).then((started: boolean) => { if (!started) failed() }).catch(failed)
+  }
+  private async authenticate(socket: webSocket.WebSocket): Promise<void> {
+    let pc = this.grant ?? this.invitation
+    const saved = this.savedComputers.find((item: PCInvitation) => item.pcId === pc.pcId)
+    const reuse = !pc.token && !this.useInvitationCode && !!saved?.token
+    if (reuse && saved) pc = saved
+    const req = this.request(pc.token ? 'auth' : 'pair')
+    req.watchCatalog = true
+    req.pcId = pc.pcId
+    if (pc.token) { req.token = pc.token; req.deviceId = pc.deviceId } else { req.code = pc.code; req.deviceName = deviceInfo.marketName || deviceInfo.productModel || 'HarmonyOS' }
+    let data: Payload | undefined
+    try {
+      data = (JSON.parse(await this.send(req)) as Reply).data
+    } catch (cause) {
+      if (reuse && (cause as Error).message === 'authorization_failed' && socket === this.socket) {
+        this.useInvitationCode = true
+        this.stop()
+        this.connect()
+        return
+      }
+      throw new Error((cause as Error).message)
+    }
+    if (socket !== this.socket) return
+    if (reuse) {
+      const updated: PCInvitation = { version: 1, scope: 'pc', pcId: pc.pcId, deviceId: pc.deviceId, token: pc.token, wsUrl: this.invitation.wsUrl, pcName: data?.pcName || pc.pcName, code: '', expiresAt: '' }
+      await this.saveGrant(updated)
+      this.grant = updated
+    } else if (!pc.token) {
+      if (!data?.deviceId || !data.token) throw new Error('配对失败')
+      const grant: PCInvitation = { version: 1, scope: 'pc', pcId: pc.pcId, wsUrl: pc.wsUrl, code: '', expiresAt: '', deviceId: data.deviceId, token: data.token, pcName: data.pcName }
+      await this.saveGrant(grant)
+      this.grant = grant
+    }
+    if (socket !== this.socket) return
+    const generation = this.generation
+    this.browseEnabled = data?.directoryBrowsing === true
+    this.pcOS = data?.pcOS ?? ''
+    this.ready = true
+    if (this.browsing && this.browseEnabled) void this.browse(this.requestedPath)
+    await this.refresh(!this.selected && !this.choosingDirectory)
+    if (socket === this.socket && this.selected && generation === this.generation) this.loadDetail(true)
+  }
+  private request(type: string): Request { return { type, version: 1, requestId: '' } }
+  private target(type: string): Request {
+    const req = this.request(type)
+    req.sessionId = this.selected
+    req.directory = this.directory
+    return req
+  }
+  private send(req: Request): Promise<string> {
+    const socket = this.socket
+    if (!socket) return Promise.reject(new Error('电脑未连接'))
+    req.requestId = req.type + '-' + Date.now() + '-' + (++this.sequence)
+    debugLog.connection(this.connectionId, this.invitation.wsUrl, req.type, 0, 'command', 0, '', req.sessionId ?? '')
+    const start = Date.now()
+    const connection = this.connectionId
+    const pending = this.replies.wait(req.requestId, ['catalog', 'auth', 'pair'].includes(req.type) ? 3000 : req.type === 'suggest_title' ? 50000 : 15000)
+    const failed = (): void => this.replies.finish(req.requestId, '', '电脑请求失败')
+    try { socket.send(JSON.stringify(req)).then((sent: boolean) => { if (!sent) failed() }).catch(failed) }
+    catch (_) { failed() }
+    return pending.then((reply: string) => {
+      debugLog.connection(connection, this.invitation.wsUrl, req.type, Date.now() - start, 'command_accepted', 0, '', req.sessionId ?? '')
+      return reply
+    }, (error: Error) => {
+      debugLog.connection(connection, this.invitation.wsUrl, req.type, Date.now() - start, 'command_rejected', 0, '', req.sessionId ?? '')
+      throw error
+    })
+  }
+  private refreshAgain: boolean = false
+  private async refresh(visible: boolean = true): Promise<void> {
+    if (!this.ready) return
+    if (this.refreshPending) { this.refreshAgain = true; return }
+    this.refreshPending = true
+    this.refreshing = visible
+    const socket = this.socket
+    try {
+      const req = this.request('catalog')
+      req.created = (createdSessions.get(this.invitation.pcId) ?? []).slice()
+      const data = (JSON.parse(await this.send(req)) as Reply).data
+      if (!data || socket !== this.socket) return
+      const ids = new Set<string>()
+      for (const project of data.directories ?? []) {
+        for (const session of project.sessions ?? []) ids.add(session.sessionId)
+      }
+      const newlyCreated = (createdSessions.get(this.invitation.pcId) ?? []).filter(id => !req.created?.includes(id))
+      createdSessions.set(this.invitation.pcId, (createdSessions.get(this.invitation.pcId) ?? []).filter(id => ids.has(id) || newlyCreated.includes(id)))
+      const projects = data.directories ?? []
+      for (const old of this.projects) {
+        const additions = (old.sessions ?? []).filter(item => newlyCreated.includes(item.sessionId) && !ids.has(item.sessionId))
+        if (!additions.length) continue
+        const index = projects.findIndex(project => project.path === old.path)
+        if (index >= 0) projects[index] = { path: old.path, sessions: additions.concat(projects[index].sessions ?? []) }
+        else projects.push({ path: old.path, sessions: additions })
+        for (const item of additions) ids.add(item.sessionId)
+      }
+      const obsolete = (key: string): boolean => {
+        const parts = JSON.parse(key) as string[]
+        return parts[0] === this.invitation.pcId && !ids.has(parts[3]) && parts[3] !== this.selected
+      }
+      transcripts.forEach((_item: Transcript, key: string) => { if (obsolete(key)) transcripts.delete(key) })
+      liveCache.forEach((_item: HarmonySessionState, key: string) => { if (obsolete(key)) liveCache.delete(key) })
+      draftCache.forEach((_item: ComposerDraft, key: string) => { if (obsolete(key)) draftCache.delete(key) })
+      const first = !this.projects.length
+      const ordered = orderPCProjects(projects)
+      const changed = JSON.stringify(ordered) !== JSON.stringify(this.projects)
+      if (changed) this.projects = ordered
+      this.onlinePaths = this.projects.map(project => project.path)
+      if (first && this.projects.length) this.expanded = [this.projects[0].path]
+      catalogCache.set(this.invitation.pcId, this.projects)
+      if (changed) this.persist()
+    } catch (_) { if (visible && socket === this.socket) this.toast('刷新会话列表失败') }
+    finally {
+      if (socket === this.socket) {
+        this.refreshPending = false
+        this.refreshing = false
+        if (this.refreshAgain) { this.refreshAgain = false; void this.refresh(false) }
+      }
+    }
+  }
+  private applyEvent(event: DomainEvent): void {
+    if (event.seq <= this.live.seqBase) return
+    if (event.seq !== this.live.seqBase + 1) { this.loadDetail(); return }
+    if (event.diagnostic) debugLog.host(decodeDiagnostic(event.diagnostic), this.selected)
+    const old = this.live.pendingAction?.actionId
+    this.live = reduceHarmonySessionState(this.live, eventReceived(event))
+    if (old !== this.live.pendingAction?.actionId) this.answers = []
+
+    this.redraw()
+  }
+  private loadDetail(refreshLatest: boolean = false): void {
+    const gen = ++this.generation
+    this.historyJob = null
+    this.buffered = []
+    void this.openDetail(gen, refreshLatest)
+  }
+  private async openDetail(gen: number, refreshLatest: boolean): Promise<void> {
+    const hadHistory = transcripts.has(this.sessionCacheKey())
+    if (!hadHistory) await this.history(false)
+    if (gen !== this.generation) return
+    await this.subscribe(gen)
+    if (gen === this.generation && (refreshLatest || !hadHistory)) await this.history(false)
+  }
+  private async subscribe(gen: number): Promise<void> {
+    try {
+      const snapshot = decodePCSnapshot((JSON.parse(await this.send(this.target('subscribe'))) as SnapshotReply).data)
+      if (gen !== this.generation || snapshot.sessionId !== this.selected) return
+      this.detailNotice = ''
+      this.live = reduceHarmonySessionState(this.live, snapshotReceived(snapshot))
+      const events = this.buffered ?? []
+      this.buffered = null
+      this.redraw()
+      for (const event of events) { if (gen === this.generation) this.applyEvent(event) }
+    } catch (_) { if (gen === this.generation) { this.buffered = null; this.detailNotice = '无法订阅此会话，可查看已有历史。' } }
+  }
+  private history(earlier: boolean, all: boolean = false): Promise<void> {
+    const running = this.historyJob
+    if (running) {
+      if (!all) return running
+      const gen = this.generation
+      return running.then(() => gen === this.generation ? this.history(earlier, true) : Promise.resolve())
+    }
+    this.loadingEarlier = earlier
+    const job = this.readHistory(earlier, all)
+    this.historyJob = job
+    void job.finally(() => { if (this.historyJob === job) { this.historyJob = null; this.loadingEarlier = false } })
+    return job
+  }
+  private async readHistory(earlier: boolean, all: boolean): Promise<void> {
+    const gen = this.generation
+    const key = this.sessionCacheKey()
+    const saved = transcripts.get(key)
+    if (!this.ready || (earlier && !saved?.before)) return
+    try {
+      const req = this.target('history')
+      req.before = earlier ? saved?.before : undefined
+      req.limit = all ? 100 : 8
+      let rows: PCHistoryMessage[] = []
+      let next = ''
+      const visited = new Set<string>()
+      do {
+        if (req.before && visited.has(req.before)) throw new Error('历史游标重复')
+        if (req.before) visited.add(req.before)
+        const data = (JSON.parse(await this.send(req)) as Reply).data
+        if (gen !== this.generation || !data) return
+        rows = (data.messages ?? []).concat(rows)
+        next = data.before ?? ''
+        req.before = next
+      } while (next && (all || (earlier && !rows.some(row => !!row.text.trim() || !!row.attachments?.length))))
+      const join = !earlier && rows.length ? saved?.rows.findIndex(row => row.id === rows[0].id) ?? -1 : -1
+      const combined = earlier ? rows.concat(saved?.rows ?? []) : (saved?.rows.slice(0, Math.max(0, join)) ?? []).concat(rows)
+      const unique = new Map<string, PCHistoryMessage>()
+      for (const row of combined) unique.set(row.id, row)
+      transcripts.set(key, { rows: Array.from(unique.values()), baseline: saved?.baseline ?? new Set(rows.map(row => row.id)),
+        before: join >= 0 && saved ? saved.before : next })
+      this.redraw()
+    } catch (_) { if (gen === this.generation) this.toast('读取会话历史失败') }
+  }
+  private open(path: string, id: string, title: string): void {
+    this.detailNotice = ''
+    this.directory = path
+    this.selected = id
+    this.routes.pushPathByName('detail', null)
+    this.title = title
+    this.live = cloneState(liveCache.get(this.sessionCacheKey()) ?? createInitialHarmonySessionState())
+    this.live.connection = createInitialHarmonySessionState().connection
+    this.live.pendingCommand = null
+    this.live.canSend = false
+    this.live.canResolveAction = false
+    this.draft = draftCache.get(this.sessionCacheKey()) ?? emptyDraft()
+    this.answers = []
+    this.redraw()
+    if (this.ready) this.loadDetail()
+  }
+  private back(): void {
+    if (this.ready) void this.send(this.target('unsubscribe')).catch(() => {})
+    liveCache.set(this.sessionCacheKey(), this.live)
+    draftCache.set(this.sessionCacheKey(), { text: this.draft.text, attachments: this.draft.attachments, sending: false, error: this.draft.error })
+    this.generation++
+    void this.speech.cancel()
+    this.speechActive = false
+    this.selected = ''
+    this.routes.pop()
+    this.buffered = null
+    if (this.catalogDirty) { this.catalogDirty = false; void this.refresh(false) }
+  }
+  private async create(path: string, query: boolean = false): Promise<void> {
+    if (!this.ready) { this.toast('请先连接电脑'); return }
+    if (this.creating || (this.pendingCreate && !query)) return
+    if (!query && !this.onlinePaths.includes(path) && !(this.browsing && this.listing?.currentPath === path)) {
+      this.toast('此目录尚未同步，请刷新后重试')
+      return
+    }
+    if (this.choosingDirectory) this.routes.clear(false)
+    this.browsing = false
+    this.choosingDirectory = false
+    this.navigation++
+    this.creating = true
+    try {
+      const req = this.request(query ? 'create_status' : 'create')
+      if (query) req.createRequestId = this.pendingCreate
+      else req.directory = path
+      const operation = this.send(req)
+      if (!query) { this.pendingDirectory = path; this.pendingCreate = req.requestId }
+      const data = (JSON.parse(await operation) as Reply).data
+      if (!data?.sessionId || data.directory !== path) throw new Error('无效会话')
+      this.pendingCreate = ''
+      const id = data.sessionId
+      this.projects = withCreatedSession(this.projects, path, id, Date.now())
+      catalogCache.set(this.invitation.pcId, this.projects)
+      const ids = createdSessions.get(this.invitation.pcId) ?? []
+      createdSessions.set(this.invitation.pcId, ids.concat([data.sessionId]))
+      if (!this.expanded.includes(path)) this.expanded = this.expanded.concat([path])
+      this.persist()
+      if (this.selected) this.back()
+      const key = JSON.stringify([this.invitation.pcId, this.grant?.deviceId ?? this.invitation.deviceId, path, id])
+      if (!transcripts.has(key)) transcripts.set(key, { baseline: new Set<string>(), rows: [], before: '' })
+      this.open(path, data.sessionId, '新建会话')
+      void this.refresh()
+    } catch (cause) {
+      const message = (cause as Error).message
+      if (['create_failed', 'create_unavailable', 'directory_unavailable', 'session_deleted'].includes(message)) this.pendingCreate = ''
+      if (this.mounted) this.toast(this.pendingCreate ? '新建结果未确认，可查询原请求' : '电脑未能新建会话')
+    }
+    finally { this.creating = false }
+  }
+  private async manage(type: string, path: string, id: string): Promise<void> {
+    const req = this.request(type)
+    req.directory = path
+    req.sessionId = id
+    if (type === 'rename_session') req.text = this.editedTitle.trim()
+    try {
+      await this.send(req)
+      this.editing = ''
+      if (type === 'delete_session') {
+        const key = JSON.stringify([this.invitation.pcId, this.grant?.deviceId ?? this.invitation.deviceId, path, id])
+        transcripts.delete(key)
+        liveCache.delete(key)
+        draftCache.delete(key)
+        createdSessions.set(this.invitation.pcId, (createdSessions.get(this.invitation.pcId) ?? []).filter(value => value !== id))
+      }
+      await this.refresh()
+    } catch (_) { this.toast('电脑未确认操作，请刷新核对') }
+  }
+  private async command(req: Request): Promise<void> {
+    if (!this.ready || this.live.pendingCommand) return
+    const gen = this.generation
+    const operation = this.send(req)
+    this.live = reduceHarmonySessionState(this.live, commandStarted(req.requestId, req.type as CommandKind, '', req.turnRequestId ?? ''))
+    this.redraw()
+    try {
+      await operation
+      if (gen === this.generation) this.live = reduceHarmonySessionState(this.live, commandAccepted(req.requestId, req.turnRequestId ?? ''))
+    } catch (_) {
+      if (gen === this.generation) this.live = reduceHarmonySessionState(this.live, commandUnknown(req.requestId))
+      this.toast('电脑未确认操作，请核对会话状态')
+    } finally { if (gen === this.generation) this.redraw() }
+  }
+  private turn(type: string, id: string): boolean {
+    if (!this.ready || this.live.pendingCommand || !id) return false
+    const req = this.target(type)
+    req.turnRequestId = id
+    void this.command(req)
+    return true
+  }
+  private resolve(decision?: ActionDecision): void {
+    const action = this.live.pendingAction
+    if (!action) return
+    const req = this.target('resolve_action')
+    req.actionId = action.actionId
+    if (decision) req.decision = decision
+    else req.answers = this.answers
+    void this.command(req)
+  }
+  private changeDraft(text: string, items: Attachment[], error: string = ''): void {
+    this.draft = { text, attachments: items, sending: this.draft.sending, error }
+  }
+  private async select(kind: string): Promise<void> {
+    const context = nativeLifecycle.context
+    if (!context || this.selecting) return
+    const key = this.sessionCacheKey()
+    this.selecting = true
+    try {
+      const items = await selectAttachments(context, kind, 4 - this.draft.attachments.length)
+      if (key !== this.sessionCacheKey() || !this.mounted) return
+      const all = this.draft.attachments.concat(items)
+      const error = validateAttachments(all)
+      this.changeDraft(this.draft.text, error ? this.draft.attachments : all, error)
+    } catch (_) { if (key === this.sessionCacheKey()) this.toast('未添加附件') }
+    finally { this.selecting = false }
+  }
+  private dictate(): void {
+    const context = nativeLifecycle.context
+    if (!context) return
+    const key = this.sessionCacheKey()
+    const base = this.draft.text
+    void this.speech.start(context, (text: string, active: boolean, error: string) => {
+      if (this.mounted && key === this.sessionCacheKey()) {
+        this.speechActive = active
+        this.changeDraft(base + (base && text ? ' ' : '') + text, this.draft.attachments, error)
+      }
+    })
+  }
+  private async submit(): Promise<void> {
+    if (!this.ready || this.draft.sending || !this.live.canSend) return
+    const key = this.sessionCacheKey()
+    const draft = this.draft
+    const req = this.target(draft.attachments.length ? 'send_attachments' : 'send_text')
+    req.text = draft.text
+    if (draft.attachments.length) req.attachments = draft.attachments
+    this.draft = { text: draft.text, attachments: draft.attachments, sending: true, error: '' }
+    const gen = this.generation
+    const operation = this.send(req)
+    this.buffered = []
+    this.live = reduceHarmonySessionState(this.live, commandStarted(req.requestId, draft.attachments.length ? 'send_attachments' : 'send_text', draft.text, ''))
+    this.redraw()
+    try {
+      const result = (JSON.parse(await operation) as Reply).data
+      if (!result?.turnRequestId) throw new Error('无效输入回执')
+      if (gen === this.generation) this.live = reduceHarmonySessionState(this.live, commandAccepted(req.requestId, result.turnRequestId, draft.attachments))
+      if (key === this.sessionCacheKey()) this.draft = emptyDraft()
+    } catch (_) {
+      if (gen === this.generation) this.live = reduceHarmonySessionState(this.live, commandUnknown(req.requestId))
+      if (key === this.sessionCacheKey()) this.draft = { text: draft.text, attachments: draft.attachments, sending: false, error: '发送未确认，请核对后重试' }
+    } finally {
+      if (gen === this.generation) {
+        const events = this.buffered ?? []
+        this.buffered = null
+        for (const event of events) { if (gen === this.generation) this.applyEvent(event) }
+        this.redraw()
+      }
+    }
+  }
+  private leavePicker(): void {
+    this.navigation++
+    if (this.browsing) this.browsing = false
+    else this.choosingDirectory = false
+    this.routes.pop()
+    this.listing = null
+    this.pathInput = ''
+    this.reading = false
+    this.browseFailed = false
+    if (!this.choosingDirectory && this.catalogDirty) { this.catalogDirty = false; void this.refresh(false) }
+  }
+  private async browse(path: string = ''): Promise<void> {
+    if (!this.ready || !this.browseEnabled) return
+    const navigation = ++this.navigation
+    if (!this.browsing) { this.browsing = true; this.routes.pushPathByName('browse', null) }
+    this.reading = true
+    this.browseFailed = false
+    this.requestedPath = path
+    const req = this.request('browse_directory')
+    if (path) req.directory = path
+    try {
+      const data = (JSON.parse(await this.send(req)) as DirectoryReply).data
+      if (navigation !== this.navigation) return
+      if (!data?.currentPath || !Array.isArray(data.entries)) throw new Error('目录响应无效')
+      this.listing = data
+      this.pathInput = ''
+    } catch (_) {
+      if (navigation === this.navigation) this.browseFailed = true
+    } finally {
+      if (navigation === this.navigation) this.reading = false
+    }
+  }
+  private async suggestTitle(): Promise<void> {
+    const id = this.editing
+    const generation = this.editGeneration
+    const original = this.editedTitle
+    const req = this.request('suggest_title')
+    req.directory = this.editPath
+    req.sessionId = id
+    this.suggesting = true
+    try {
+      const reply = JSON.parse(await this.send(req)) as SuggestedTitleReply
+      if (this.editGeneration !== generation || this.editing !== id) return
+      if (reply.type !== 'title_suggested' || reply.sessionId !== id || typeof reply.data !== 'string') throw new Error('电脑返回的标题无效')
+      if (this.editedTitle === original) this.editedTitle = reply.data
+    } catch (cause) {
+      if (this.editGeneration === generation && this.editing === id) this.toast((cause as Error).message)
+    } finally { if (this.editGeneration === generation) this.suggesting = false }
+  }
+  @Builder directoryRow(name: string, path: string, action: () => void, radius: number = 12) {
+    Row({ space: 8 }) {
+      Column({ space: 3 }) {
+        Text(name).fontSize(16).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        if (path) { Text(path).fontSize(12).fontColor($r('app.color.text_secondary')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }) }
+      }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+      Text('›').fontSize(20).fontColor($r('app.color.text_secondary'))
+    }.width('100%').padding(12).borderRadius(radius).backgroundColor($r('app.color.surface')).onClick(action)
+  }
+  @Builder directoryPage(browsePage: boolean) {
+    Column({ space: 12 }) {
+      Row() {
+        Button({ type: ButtonType.Normal }) { Image($r('app.media.nav_back')).width(24).height(24) }.width(44).height(44).backgroundColor(Color.Transparent).onClick(() => this.leavePicker())
+        Text(browsePage ? '选择目录' : '选择工作目录').layoutWeight(1).textAlign(TextAlign.Center).fontSize(20)
+        if (browsePage) { Blank().width(44) } else { HomeButton({ onOpen: this.onExit }) }
+      }.width('100%')
+      if (!browsePage) {
+        if (this.browseEnabled) {
+          this.directoryRow('浏览电脑上的目录', '', () => { void this.browse() })
+        } else {
+          Text(this.ready ? '当前电脑服务仅支持最近目录，请更新电脑端以浏览其他目录。' : '正在等待电脑连接')
+        }
+        Text('最近目录').fontWeight(FontWeight.Bold).width('100%')
+        List({ space: 6 }) {
+          ForEach(this.projects.filter(project => this.onlinePaths.includes(project.path)), (project: Project) => {
+            ListItem() { this.directoryRow(project.path.split(/[\\/]/).filter(part => !!part).pop() || project.path, project.path, () => { void this.create(project.path) }) }.margin({ left: 16, right: 16 })
+          }, (project: Project) => project.path)
+        }.layoutWeight(1).width('calc(100% + 32vp)')
+      } else {
+        Row({ space: 10 }) {
+          Button('电脑主目录', { type: ButtonType.Normal }).height(32).padding({ left: 4, right: 4 }).fontSize(14).fontColor($r('app.color.text_secondary')).backgroundColor(Color.Transparent).enabled(this.ready && !this.reading).onClick(() => { void this.browse() })
+          Blank()
+          Button('上一级', { type: ButtonType.Normal }).height(32).padding({ left: 4, right: 4 }).fontSize(14).fontColor($r('app.color.text_secondary')).backgroundColor(Color.Transparent).enabled(this.ready && !this.reading && !!this.listing?.parentPath)
+            .onClick(() => { void this.browse(this.listing?.parentPath) })
+        }.width('100%')
+        Row() {
+          TextInput({ text: this.pathInput, placeholder: '输入电脑绝对路径' }).height(40).backgroundColor(Color.Transparent).layoutWeight(1)
+            .onChange(value => { this.pathInput = value })
+          Button('前往', { type: ButtonType.Normal }).height(40).fontSize(14).fontColor($r('app.color.text_secondary')).backgroundColor(Color.Transparent).enabled(this.ready && !this.reading && !!this.pathInput).onClick(() => { void this.browse(this.pathInput) })
+        }.width('100%').backgroundColor($r('app.color.surface')).borderRadius(10)
+        Row() {
+          Checkbox().shape(CheckBoxShape.ROUNDED_SQUARE).width(16).height(16).margin({ right: 4 }).select(this.hiddenDirectories).onChange(value => { this.hiddenDirectories = value })
+          Text('显示隐藏目录').fontSize(14)
+        }.width('100%')
+        Text(this.listing?.currentPath ?? '').fontSize(14).fontColor($r('app.color.text_secondary')).width('100%')
+        if (!this.ready || !this.browseEnabled) { Text(this.ready ? '当前电脑服务不支持目录浏览' : '正在等待电脑连接') }
+        else if (this.reading) { Stack() { LoadingProgress().width(28).height(28) }.width('100%').layoutWeight(1) }
+        else if (this.browseFailed) {
+          Text('无法读取此目录')
+          Button('重试').onClick(() => { void this.browse(this.requestedPath) })
+          if (this.listing) { Button('返回原目录').onClick(() => { void this.browse(this.listing?.currentPath) }) }
+        } else if (this.listing?.entries.length === 0) { Text('这个目录没有子目录。') }
+        if (!this.reading) {
+        List() {
+          if (!this.browseFailed) {
+            ForEach((this.listing?.entries ?? []).filter(entry => this.hiddenDirectories || !entry.name.startsWith('.')), (entry: DirectoryEntry) => {
+              ListItem() { this.directoryRow(entry.name, '', () => { void this.browse(entry.path) }, 0) }.border({ width: { bottom: 1 }, color: $r('app.color.border') })
+            }, (entry: DirectoryEntry) => entry.path)
+          }
+        }.layoutWeight(1).width('100%').borderRadius(12).clip(true)
+        }
+        Button('使用这个目录', { type: ButtonType.Normal }).height(48).borderRadius(14).backgroundColor($r('app.color.primary_fill')).width('100%').enabled(this.ready && !!this.listing && !this.reading && !this.browseFailed)
+          .onClick(() => { if (this.listing) void this.create(this.listing.currentPath) })
+      }
+    }.width('100%').height('100%').backgroundColor($r('app.color.page_bg')).padding(16)
+  }
+  @Builder editComputerButton() { Button({ type: ButtonType.Normal }) { Image($r('app.media.pc_action_more')).width(18).height(18) }.width(54).height('100%').padding(0).borderRadius(0).backgroundColor('#ff8a30').accessibilityText('编辑电脑').onClick(() => this.onEdit(this.invitation.pcId)) }
+  @Builder actions(path: string, item: SessionSummary) {
+    Row() {
+      Button({ type: ButtonType.Normal }) { Image($r('app.media.pc_action_rename')).width(18).height(18) }.width(54).height('100%').padding(0).borderRadius(0).backgroundColor('#ff8a30').accessibilityText('重命名').onClick(() => { this.editGeneration++; this.suggesting = false; this.editPath = path; this.editedTitle = item.title; this.editing = item.sessionId; this.renameDialog.open() })
+      Button({ type: ButtonType.Normal }) { Image($r('app.media.pc_action_delete')).width(18).height(18) }.width(54).height('100%').padding(0).borderRadius(0).backgroundColor('#ff3141').accessibilityText('删除会话').onClick(() => AlertDialog.show({ title: '删除会话？', message: '将从电脑删除「' + item.title + '」，运行中的会话也会终止。',
+        primaryButton: { value: '取消', action: () => {} },
+        secondaryButton: { value: '删除', action: () => { void this.manage('delete_session', path, item.sessionId) } } }))
+    }
+  }
+  @Builder header(path: string) {
+    Row() {
+      Column({ space: 2 }) {
+        Row({ space: 6 }) {
+          Image(this.expanded.includes(path) ? $r('app.media.folder_open') : $r('app.media.folder_closed')).width(16).height(16)
+          Text(path.split(/[\\/]/).filter(part => !!part).pop() || path).fontSize(17).fontWeight(FontWeight.Bold).maxLines(1)
+        }
+        Text(path).fontSize(12).fontColor($r('app.color.text_secondary')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+      }.alignItems(HorizontalAlign.Start).layoutWeight(1).onClick(() => {
+        this.expanded = this.expanded.includes(path) ? this.expanded.filter(value => value !== path) : this.expanded.concat([path])
+      })
+      Button('+').fontSize(26).fontColor($r('app.color.primary')).backgroundColor(Color.Transparent).enabled(!this.creating).onClick(() => { void this.create(path) })
+    }.padding(8)
+  }
+  @Builder destination(name: string) {
+    NavDestination() {
+    if (name === 'detail') {
+      SessionPage({ loadingEarlier: this.loadingEarlier, managementFeedback: this.detailNotice, earlierAvailable: this.ready && this.earlierAvailable, debugEnabled: this.debugEnabled, onDebugOpen: this.onDebugOpen, title: this.title, state: this.display, draft: this.draft, questionAnswers: this.answers,
+        selecting: this.selecting, speechActive: this.speechActive,
+        onEarlier: () => { void this.history(true) }, onFirst: () => this.history(true, true), onRefreshHistory: () => { void this.history(false) },
+        onBack: () => this.back(), onHome: this.onExit,
+        onReconnect: () => { this.stop(); this.connect() }, onDisconnect: () => this.stop(),
+        onDraft: (text: string) => this.changeDraft(text, this.draft.attachments),
+        onSelect: (kind: string) => { void this.select(kind) },
+        onRemoveAttachment: (i: number) => this.changeDraft(this.draft.text, this.draft.attachments.filter((_item: Attachment, index: number) => index !== i)),
+        onClearAttachments: () => this.changeDraft(this.draft.text, []),
+        onSpeech: () => this.dictate(), onStopSpeech: () => { void this.speech.stop() }, onCancelSpeech: () => { void this.speech.cancel() },
+        onSend: () => { void this.submit() }, onCreateSession: () => { void this.create(this.directory) },
+        onPermissionMode: (mode: PermissionMode) => { const req = this.target('set_permission_mode'); req.permissionMode = mode; void this.command(req) },
+        onAllowOnce: () => this.resolve('allow_once'), onAllowSession: () => this.resolve('allow_session'),
+        onDeny: () => this.resolve('deny'), onCancelQuestion: () => this.resolve('deny'),
+        onQuestionAnswerChange: (id: string, values: string[]) => {
+          const answer: QuestionAnswer = { questionId: id, values }
+          this.answers = this.answers.filter(row => row.questionId !== id).concat([answer])
+        }, onSubmitAnswers: () => this.resolve(),
+        onCancelTurn: (id: string) => { this.turn('cancel_turn', id) }, onCancelQueued: (id: string) => { this.turn('cancel_queued', id) },
+        onSteerQueued: (id: string) => this.turn('steer_queued', id),
+        loadToolDetail: async (id: string, tool: string): Promise<ToolDetail> => {
+          const req = this.target('tool_detail_get')
+          req.turnRequestId = id
+          req.toolUseId = tool
+          const reply = JSON.parse(await this.send(req)) as ToolReply
+          return reply.data
+        } })
+    } else if (name === 'browse') {
+      this.directoryPage(true)
+     } else {
+      this.directoryPage(false)
+    }
+    }.hideTitleBar(true).onBackPressed(() => {
+      if (name === 'detail') this.back()
+      else this.leavePicker()
+      return true
+    })
+  }
+  build() {
+    Navigation(this.routes) {
+      Column({ space: 8 }) {
+        Row() {
+          Button({ type: ButtonType.Normal }) { Image($r('app.media.nav_back')).width(24).height(24) }.width(44).height(44).backgroundColor(Color.Transparent).onClick(this.onExit)
+          Text('会话列表').fontSize(18).fontWeight(FontWeight.Bold).layoutWeight(1).textAlign(TextAlign.Center)
+          HomeButton({ onOpen: this.onExit })
+        }
+        Row({ space: 8 }) {
+          Text('当前主机').fontSize(18).fontWeight(FontWeight.Bold)
+          Text(this.projects.reduce((total: number, project: Project) => total + (project.sessions?.length ?? 0), 0) + ' 个会话')
+            .fontSize(12).padding({ left: 10, right: 10, top: 4, bottom: 4 }).borderRadius(12).backgroundColor($r('app.color.surface_blue'))
+        }.width('100%').onClick(() => {
+          this.expanded = this.expanded.length ? [] : this.projects.map(project => project.path)
+        })
+        List() {
+          ListItem() {
+            Row({ space: 10 }) {
+              Image(this.pcOS === 'darwin' ? $r('app.media.host_mac') : this.pcOS === 'windows' ? $r('app.media.host_windows') : $r('app.media.pc_host_tight')).width(44).height(44)
+              Column({ space: 4 }) {
+                Text(this.grant?.pcName || this.invitation.pcName || this.invitation.wsUrl.split('/')[2]).fontWeight(FontWeight.Bold).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                Text('Token：' + maskPairToken(this.grant?.token || this.invitation.token || '')).fontSize(12).fontColor($r('app.color.text_secondary'))
+              }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+              Column({ space: 5 }) {
+                Text(this.invitation.wsUrl.split('/')[2].replace(/:[0-9]+$/, '')).fontSize(12).fontColor($r('app.color.text_secondary'))
+                Text(this.ready ? '● 已连接' : '暂未连接').fontSize(11).fontColor(this.ready ? $r('app.color.success') : $r('app.color.text_secondary'))
+              }.alignItems(HorizontalAlign.End)
+            }.width('100%').height(64).padding(10).borderRadius(16).backgroundColor($r('app.color.surface'))
+          }.swipeAction({ end: this.editComputerButton() }).borderRadius(18).clip(true)
+        }.height(64)
+        Refresh({ refreshing: this.refreshing }) {
+          List({ scroller: this.catalogScroller }) {
+            if (!this.refreshing && this.ready && !this.projects.length) {
+              ListItem() { Text('电脑上没有可同步的目录').padding(16) }
+            }
+            ForEach(this.projects, (project: Project) => {
+              ListItemGroup({ header: this.header(project.path) }) {
+                if (this.expanded.includes(project.path)) {
+                  ForEach(project.sessions ?? [], (item: SessionSummary) => {
+                    ListItem() {
+                      Row({ space: 8 }) {
+                        if (!item.status && !this.onlinePaths.includes(project.path)) {
+                          Blank().width(16).height(16)
+                        } else {
+                        Image(item.status === 'processing' ? $r('app.media.session_processing') : item.status === 'needCheck' ? $r('app.media.session_need_check') :
+                          item.status === 'interrupted' ? $r('app.media.session_interrupted') : $r('app.media.session_complete')).width(16).height(16)
+                          .accessibilityText(item.status === 'processing' ? '进行中' : item.status === 'needCheck' ? '待处理' : item.status === 'interrupted' ? '已中断' : '已完成')
+                        }
+                        Text(item.title || item.sessionId).layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                        if (item.lastModified > 0 && item.lastModified <= 8.64e15) {
+                          Text(formatPCActivityTime(new Date(item.lastModified).toISOString())).fontSize(12)
+                        }
+                      }.padding(12).borderRadius(12).backgroundColor($r('app.color.surface')).onClick(() => this.open(project.path, item.sessionId, item.title))
+                    }.swipeAction({ end: this.actions(project.path, item) }).borderRadius(12).clip(true).margin({ top: 4, bottom: 4 })
+                  }, (item: SessionSummary) => JSON.stringify(item))
+                }
+              }.margin({ left: 12, right: 12 })
+            }, (project: Project) => JSON.stringify(project))
+          }.height('100%').onAppear(() => { this.catalogScroller.scrollTo({ xOffset: 0, yOffset: this.listOffset }) }).onDidScroll(() => { this.listOffset = this.catalogScroller.currentOffset().yOffset })
+        }.width('calc(100% + 24vp)').layoutWeight(1).onRefreshing(() => { if (this.ready) void this.refresh(); else this.connect() })
+        if (this.pendingCreate) {
+          Button('查询新建结果').enabled(this.ready && !this.creating).onClick(() => { void this.create(this.pendingDirectory, true) })
+        }
+        Button('＋ 新建会话', { type: ButtonType.Normal }).height(48).borderRadius(14).backgroundColor($r('app.color.primary_fill')).width('100%').enabled(!this.creating && !this.pendingCreate).onClick(() => {
+          if (!this.ready) this.toast('请先连接电脑')
+          else { this.choosingDirectory = true; this.routes.pushPathByName('picker', null) }
+        })
+      }.width('100%').height('100%').backgroundColor($r('app.color.page_bg')).padding(12)
+        .parallelGesture(PanGesture({ direction: PanDirection.Right, distance: 12 })
+          .onActionStart((event: GestureEvent) => {
+            this.beganAtEdge = event.fingerList.length > 0 && event.fingerList[0].localX - event.offsetX <= 24
+          }).onActionEnd((event: GestureEvent) => {
+            if (this.beganAtEdge && event.offsetX >= 65) this.onExit()
+            this.beganAtEdge = false
+          }))
+    }.mode(NavigationMode.Stack).hideTitleBar(true).navDestination(this.destination)
+  }
+}
+interface ToolReply { data: ToolDetail }

@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { CapacitorHttp } from '@capacitor/core'
 import { PCRemoteConnection } from '../protocol/pcRemote'
-import { findPCAddress, verifyPCGrantAddress } from './pcManualPairing'
+import { findPairingPC, findPCAddress, verifyPCGrantAddress } from './pcManualPairing'
 
 vi.mock('@capacitor/core', async original => ({
   ...await original<typeof import('@capacitor/core')>(), CapacitorHttp: { get: vi.fn() },
@@ -55,4 +55,28 @@ it('rejects a different PC before sending the saved authorization', async () => 
 it('does not accept the address when the saved authorization is rejected', async () => {
   vi.spyOn(PCRemoteConnection, 'connect').mockRejectedValue(new Error('授权已撤销'))
   await expect(verifyPCGrantAddress(grant, '192.0.2.11')).rejects.toThrow('授权已撤销')
+})
+
+it('uses the QR websocket endpoint when HTTP lookup fails', async () => {
+  get.mockRejectedValue(new Error('unavailable'))
+  const close = vi.fn()
+  class Probe {
+    onopen?: () => void
+    onmessage?: (event: { data: string }) => void
+    close = close
+    constructor(url: string) {
+      expect(url).toBe('ws://192.0.2.10:8766/pc')
+      queueMicrotask(() => this.onopen?.())
+    }
+    send(raw: string) {
+      const request = JSON.parse(raw)
+      expect(request).toEqual({ version: 1, type: 'request_pair_code', requestId: 'request_pair_code' })
+      this.onmessage?.({ data: JSON.stringify({ version: 1, requestId: request.requestId, data: { pcId: 'pc' } }) })
+    }
+  }
+  vi.stubGlobal('WebSocket', Probe)
+  try {
+    await expect(findPairingPC('192.0.2.10')).resolves.toEqual({ pcId: 'pc', digits: 6, wsUrl: 'ws://192.0.2.10:8766/pc' })
+    expect(close).toHaveBeenCalledOnce()
+  } finally { vi.unstubAllGlobals() }
 })

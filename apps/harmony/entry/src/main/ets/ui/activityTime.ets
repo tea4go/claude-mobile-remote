@@ -27,3 +27,14 @@ export function formatTurnElapsed(now: number, startedAt: number): string {
   if (seconds > 0) parts.push(`${seconds}s`)
   return parts.join(' ')
 }
+
+export function formatPCActivityTime(value: string, now: Date = new Date()): string {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  const day = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000
+  const age = day(now) - day(date)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  if (age === 0 || age === 1) return `${pad(date.getHours())}:${pad(date.getMinutes())}`
+  if ((age >= 2 && age <= 6) || date.getFullYear() === now.getFullYear()) return `${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+  return String(date.getFullYear())
+}

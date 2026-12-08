@@ -10,7 +10,7 @@ export struct DebugPanel {
   onClose: () => void = () => {}
   @Prop sessions: SessionRecord[] = []
   @Prop profiles: PCProfile[] = []
-  @State private level: number = 2
+  @State private level: number = 1
   @State private logScale: number = 1
   private startScale: number = 1
   private readonly levels: string[] = ['DEBUG', 'INFO', 'NOTICE', 'WARN', 'ERROR']
@@ -68,6 +68,21 @@ export struct DebugPanel {
     return item.code.endsWith('_error') || item.code.endsWith('_timeout') || item.code === 'pairing_invalid'
   }
 
+  private line(item: LogEntry): string {
+    return `${this.timeOf(item.time)} ${this.levels[this.rank(item)]} ${logDescription(item.code)} ${item.detail}${this.fields(item)}`
+  }
+
+  private contentWidth(): number {
+    let width = 360
+    this.entries.filter((item: LogEntry) => this.rank(item) >= this.level).forEach((item: LogEntry) => {
+      const line = this.line(item)
+      let units = 0
+      for (let i = 0; i < line.length; i++) units += line.charCodeAt(i) > 255 ? 1 : 0.65
+      width = Math.max(width, Math.ceil(units * 12 * this.logScale + 24))
+    })
+    return width
+  }
+
   @Builder
   private action(label: string, run: () => void): void {
     Button(label, { type: ButtonType.Normal }).height(34).padding({ left: 9, right: 9 })
@@ -102,14 +117,14 @@ export struct DebugPanel {
         Scroll() {
           Column() {
             ForEach(this.entries.filter((item: LogEntry) => this.rank(item) >= this.level), (item: LogEntry) => {
-              Text(`${this.timeOf(item.time)} ${this.levels[this.rank(item)]} ${logDescription(item.code)} ${item.detail}${this.fields(item)}`)
+              Text(this.line(item))
                 .fontSize(12 * this.logScale).maxLines(1).copyOption(CopyOptions.LocalDevice)
                 .padding({ left: 6, right: 6, top: 7, bottom: 7 }).width('100%')
                 .borderWidth({ left: 2, bottom: 1 })
                 .borderColor({ left: this.rank(item) === 4 ? '#cb3946' : this.rank(item) === 3 ? '#b88020' : '#4d8fce', bottom: $r('app.color.border') })
             }, (item: LogEntry, index: number) => `${index}-${item.time}-${item.code}`)
             if (this.entries.length === 0) { Text('暂无日志').fontSize(12 * this.logScale).padding(8) }
-          }.alignItems(HorizontalAlign.Start)
+          }.alignItems(HorizontalAlign.Start).width(this.contentWidth())
         }.scrollable(ScrollDirection.Horizontal).align(Alignment.TopStart)
       }.layoutWeight(1).width('100%').align(Alignment.TopStart)
         .parallelGesture(PinchGesture({ fingers: 2 }).onActionStart(() => { this.startScale = this.logScale })

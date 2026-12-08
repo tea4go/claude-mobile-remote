@@ -1,7 +1,7 @@
 import type { SessionRecord } from './records'
 
 export interface ProjectGroup { key: string; cwd: string; title: string; sessions: Array<SessionRecord> }
-export interface PCGroup { key: string; label: string; connected: number; sessions: Array<SessionRecord>; projects: Array<ProjectGroup> }
+export interface PCGroup { secure?: boolean; address?: string; key: string; label: string; connected: number; sessions: Array<SessionRecord>; projects: Array<ProjectGroup> }
 export function sessionPCKey(record: SessionRecord): string { return record.pcId ?? record.wsUrl }
 export function sessionPCName(record: SessionRecord): string { return record.pcName ?? record.wsUrl.replace(/^wss?:\/\//, '').split('/')[0] }
 export function groupSessions(records: Array<SessionRecord>): Array<PCGroup> {
@@ -49,8 +49,8 @@ export interface PCProbeResult { key: string; host: string; reachable: boolean }
 export type PCConnectionStatus = 'connected' | 'connecting' | 'disconnected'
 
 export function computerAddress(computer: PCGroup, profiles: PCProfile[]): string {
-  return profiles.find((profile: PCProfile) => profile.key === computer.key)?.ip ??
-    (/^wss?:\/\/(\[[^\]]+\]|[^/:]+)/.exec(computer.sessions[0].wsUrl)?.[1] ?? '')
+  return profiles.find((profile: PCProfile) => profile.key === computer.key)?.ip ?? computer.address ??
+    (/^wss?:\/\/(\[[^\]]+\]|[^/:]+)/.exec(computer.sessions[0]?.wsUrl ?? '')?.[1] ?? '')
 }
 
 export function pcConnectionStatus(computer: PCGroup, host: string, probes: PCProbeResult[], pending: string[]): PCConnectionStatus {

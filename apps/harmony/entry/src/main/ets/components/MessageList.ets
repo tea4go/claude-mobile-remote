@@ -1,3 +1,4 @@
+import { LengthMetrics } from '@kit.ArkUI'
 import { copyVisibleText } from '../native/clipboard'
 import { pageSlide } from '../ui/transitions'
 import { nativeLifecycle } from '../native/lifecycle'
@@ -54,6 +55,10 @@ function answerTitle(answer: ResolvedAnswer): string {
 
 @Component
 export struct MessageList {
+  onFirst: () => Promise<void> = () => Promise.resolve()
+  @Prop loadingEarlier: boolean = false
+  @Prop earlierAvailable: boolean = false
+  onEarlier: () => void = () => {}
   @Prop @Watch('messagesChanged') messages: Array<FeedMessage> = []
   scroller: Scroller = new Scroller()
   onAtBottom: (value: boolean) => void = () => {}
@@ -69,15 +74,23 @@ export struct MessageList {
   private toolNames: Map<string, string> = new Map()
   private toolStatuses: Map<string, string> = new Map()
   private previousMessages: Array<FeedMessage> = []
+  private firstVisible: number = 0
+  private touched: boolean = false
+  private mounted: boolean = false
+  private jumping: boolean = false
   private followTimer: number = -1
 
   aboutToAppear(): void {
-    this.messagesChanged(); nativeLifecycle.messageBack = this.backHandler
-    setTimeout(() => {
-      if (this.source.totalCount() > 0) this.scroller.scrollToIndex(this.source.totalCount() - 1, false, ScrollAlign.END)
-    }, 500)
+    this.mounted = true
+    this.messagesChanged()
+    nativeLifecycle.messageBack = this.backHandler
   }
-  aboutToDisappear(): void { if (this.followTimer !== -1) clearTimeout(this.followTimer); this.followTimer = -1; messageSelection.close(); if (nativeLifecycle.messageBack === this.backHandler) nativeLifecycle.messageBack = null }
+  aboutToDisappear(): void {
+    this.mounted = false
+    clearTimeout(this.followTimer)
+    messageSelection.close()
+    if (nativeLifecycle.messageBack === this.backHandler) nativeLifecycle.messageBack = null
+  }
   private readonly backHandler: () => boolean = () => {
     if (messageSelection.close()) return true
     if (this.selectedActivity !== null) {
@@ -90,11 +103,12 @@ export struct MessageList {
   private messagesChanged(): void {
     const previous = this.previousMessages
     this.previousMessages = this.messages
-    if (this.atEnd && this.followTimer === -1) {
+    const initial = !this.touched && previous.length === 0 && this.messages.length > 0
+    if ((initial || this.atEnd) && this.messages.length > 0 && !this.jumping && this.followTimer === -1) {
       this.followTimer = setTimeout(() => {
         this.followTimer = -1
-        if (this.atEnd && this.source.totalCount() > 0) this.scroller.scrollToIndex(this.source.totalCount() - 1, false, ScrollAlign.END)
-      }, 50)
+        if (this.mounted && !this.jumping && (this.atEnd || (initial && !this.touched)) && this.source.totalCount() > 0) this.scroller.scrollToIndex(this.source.totalCount() - 1, false, ScrollAlign.END)
+      }, initial ? 0 : 50)
     }
     // A text delta cannot change the tool index or an open activity group.
     if (previous.length > 0 && previous.length === this.messages.length) {
@@ -117,7 +131,31 @@ export struct MessageList {
       const current = projectFeed(this.messages).find((row: FeedRow) => row.kind === 'activity' && row.requestId === selected.requestId && row.blocks[0]?.block.id === firstId)
       if (current !== undefined && current.kind === 'activity') this.selectedActivity = current
     }
+    const oldCount = this.source.totalCount()
+    const first = previous[0]
+    const prepend = this.touched && !this.jumping && first && this.messages.length > previous.length &&
+      this.messages[0].requestId !== first.requestId && this.messages.some(row => row.requestId === first.requestId)
+    const visible = this.firstVisible
+    const offset = prepend ? this.scroller.getItemRect(visible).y : 0
     this.source.replace(this.messages)
+    if (prepend) {
+      clearTimeout(this.followTimer)
+      this.followTimer = -1
+      const added = this.source.totalCount() - oldCount
+      if (added > 0) setTimeout(() => {
+        if (this.mounted && !this.jumping) this.scroller.scrollToIndex(visible + added, false, ScrollAlign.START, { extraOffset: LengthMetrics.vp(-offset) })
+      }, 0)
+    }
+  }
+  private async jump(top: boolean): Promise<void> {
+    if (this.jumping) return
+    this.jumping = true
+    try {
+      if (top) await this.onFirst()
+      if (this.mounted && this.source.totalCount() > 0) {
+        this.scroller.scrollToIndex(top ? 0 : this.source.totalCount() - 1, true, top ? ScrollAlign.START : ScrollAlign.END)
+      }
+    } finally { this.jumping = false }
   }
 
   private inputBubbleWidth(text: string, hasAttachments: boolean): Length {
@@ -137,7 +175,7 @@ export struct MessageList {
       .backgroundColor($r('app.color.surface')).border({ width: 1, color: '#dbe4ef' })
       .shadow({ radius: 8, offsetY: 2, color: '#1f0f172a' })
       .accessibilityText(top ? '到顶部' : '到底部')
-      .onClick(() => this.scroller.scrollEdge(top ? Edge.Top : Edge.Bottom))
+      .onClick(() => void this.jump(top))
   }
 
   build() {
@@ -254,10 +292,15 @@ export struct MessageList {
     .height('100%')
     .cachedCount(2)
     .clip(true)
+    .onTouch((event: TouchEvent) => { if (event.type === TouchType.Move) this.touched = true })
     .onScroll(() => { messageSelection.refresh(); this.atTop = this.scroller.currentOffset().yOffset <= 1; this.atEnd = this.scroller.isAtEnd(); this.onAtBottom(this.atEnd) })
+    .onScrollIndex((start: number) => { this.firstVisible = Math.max(0, start) })
     .onReachEnd(() => { this.atEnd = true; this.onAtBottom(true) })
-    .onReachStart(() => { this.atTop = true })
+    .onReachStart(() => { this.atTop = true; if (this.touched && !this.jumping && this.messages.length > 0) this.onEarlier() })
     Column({ space: 8 }) {
+      if (this.loadingEarlier && this.atTop) {
+        LoadingProgress().width(24).height(24)
+      }
       if (!this.atTop) {
         this.scrollButton(true)
       }
