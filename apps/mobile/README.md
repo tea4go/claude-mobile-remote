@@ -1,4 +1,4 @@
-# Claude Mobile Remote — 移动界面
+# ccPocket — 移动界面
 
 React + TypeScript 移动界面，是三端唯一的业务实现。原生壳（Capacitor iOS / Android）只加载它的构建产物。
 

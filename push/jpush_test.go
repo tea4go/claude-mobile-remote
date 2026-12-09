@@ -71,7 +71,7 @@ func TestJPushSendsOnlyScopedPrivateReminder(t *testing.T) {
 		if len(payload.Audience.Tag) != 0 || len(payload.Audience.RegistrationID) != 1 || payload.Audience.RegistrationID[0] != "010b81b3582" || payload.Notification.IOS.Extras.Topic != topic || payload.Notification.IOS.Extras.EventID != strings.Repeat("a", 32) || payload.Options.Production {
 			t.Fatal("wrong reminder scope")
 		}
-		if strings.Join(payload.Platform, ",") != "ios,android" || payload.Notification.Android.Alert != "Claude 已完成本轮任务" || payload.Notification.Android.Title != "ccBuddy" || payload.Notification.IOS.Alert.Title != "ccBuddy" {
+		if strings.Join(payload.Platform, ",") != "ios,android" || payload.Notification.Android.Alert != "Claude 已完成本轮任务" || payload.Notification.Android.Title != "ccPocket" || payload.Notification.IOS.Alert.Title != "ccPocket" {
 			t.Fatal("missing platform or non-fixed text")
 		}
 		if payload.Notification.Android.DisplayForeground != "0" || payload.Notification.Android.Extras.Topic != topic {

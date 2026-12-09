@@ -84,7 +84,7 @@ def sign(config_path, apk_path, push_enabled=False):
         raise SystemExit('Android Build Tools 36.0.0 are required.')
     with zipfile.ZipFile(apk_path) as apk:
         native = json.loads(apk.read('assets/capacitor.config.json'))
-        if native.get('appId') != APP_ID or native.get('appName') != 'ccBuddy':
+        if native.get('appId') != APP_ID or native.get('appName') != 'ccPocket':
             raise SystemExit('Unexpected Capacitor Android identity.')
         if native.get('server', {}).get('url') or native.get('android', {}).get('webContentsDebuggingEnabled') is not False:
             raise SystemExit('APK contains a development server or WebView debugging.')

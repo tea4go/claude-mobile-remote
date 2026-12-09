@@ -1300,7 +1300,7 @@ describe('App attachment transport', () => {
 
 test.each(['ios', 'android'] as const)('%s 首次配对展示最近正文及平台对应的构建信息', async (nativePlatform) => {
   const platform = vi.spyOn(Capacitor, 'getPlatform').mockReturnValue(nativePlatform)
-  const info = vi.spyOn(CapacitorApp, 'getInfo').mockResolvedValue({ name: 'ccBuddy', id: 'fixture', version: '1.0.9', build: '1' })
+  const info = vi.spyOn(CapacitorApp, 'getInfo').mockResolvedValue({ name: 'ccPocket', id: 'fixture', version: '1.0.9', build: '1' })
   try {
     window.location.hash = fragmentOf(PAIRING)
     const view = render(<App cache={null} experience={null} socketFactory={(url) => new FakeWebSocket(url)} />)
