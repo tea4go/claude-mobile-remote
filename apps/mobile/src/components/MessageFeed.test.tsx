@@ -565,3 +565,21 @@ test('重新进入 PC 历史会话后可从步骤打开 Agent 详情和结果', 
   fireEvent.click(screen.getByRole('button', { name: /检查配置/ }))
   expect(screen.getByRole('dialog')).toHaveTextContent('配置正确')
 })
+
+test('回复的厂商、模型和时间显示在正文下方', () => {
+  const messageAt = new Date(2026, 11, 9, 14, 38, 17).toISOString()
+  render(<MessageFeed messages={[claude({ text: '回复内容', status: 'done', model: 'm-1', provider: 'Prov', messageAt })]} />)
+  expect(screen.getByText('Claude')).toBeInTheDocument()
+  const time = screen.getByText('2026-12-09 14:38:17')
+  const meta = time.closest('div')!
+  expect(meta.textContent).toContain('Prov · m-1')
+  expect(meta.previousElementSibling?.textContent).toContain('回复内容')
+})
+
+test('用户消息时间使用本地 yyyy-MM-dd HH:mm:ss 并靠右', () => {
+  const messageAt = new Date(2026, 11, 9, 14, 38, 14).toISOString()
+  render(<MessageFeed messages={[input({ messageAt })]} />)
+  const time = screen.getByText('2026-12-09 14:38:14')
+  expect(time.tagName).toBe('TIME')
+  expect((time as HTMLElement).style.textAlign).toBe('right')
+})

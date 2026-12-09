@@ -84,12 +84,13 @@ test('筛选数量与完整缓存数量分别显示，复制保留全部日志',
 })
 
 
-test('步骤抽屉打开调试并在关闭日志后保留抽屉', () => {
+test('打开步骤抽屉后只保留全局调试入口', () => {
   debugLog.setEnabled(true)
   render(<><DebugPanel /><ActivityGroup activities={[{ kind: 'thinking', id: 'step', text: '思考' }]} /></>)
   fireEvent.click(screen.getByTestId('activity-group-summary'))
   const buttons = screen.getAllByRole('button', { name: '打开调试日志' })
-  fireEvent.click(buttons[1]!)
+  expect(buttons).toHaveLength(1)
+  fireEvent.click(buttons[0]!)
   expect(screen.getByRole('dialog')).toBeInTheDocument()
   fireEvent.click(screen.getByText('关闭'))
   expect(screen.getByTestId('activity-group')).toHaveAttribute('data-drawer', 'list')

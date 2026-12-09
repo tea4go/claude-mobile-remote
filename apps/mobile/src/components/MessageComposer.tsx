@@ -3,7 +3,7 @@ import TurnLoading from './TurnLoading'
 import type { TurnProgress } from '../protocol/types'
 import { encodeFile, needsPhotoPreparation, preparePickedFile, validateFiles } from '../native/attachments'
 import type { Attachment, AttachmentSendResult } from '../protocol/types'
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Button, ImageViewer, Popover, Space, TextArea, type TextAreaRef } from 'antd-mobile'
 import { CheckOutline } from 'antd-mobile-icons'
 import { MAX_TEXT_BYTES, type PermissionMode } from '../protocol/types'
@@ -34,6 +34,7 @@ interface MessageComposerProps {
   queueCount?: number
   queueOpen?: boolean
   onOpenQueue?: () => void
+  modelServices?: ReactNode
 }
 
 const SHELL_STYLE: CSSProperties = {
@@ -112,6 +113,7 @@ export default function MessageComposer({
   queueCount = 0,
   queueOpen = false,
   onOpenQueue,
+  modelServices,
 }: MessageComposerProps) {
   const [text, setText] = useState('')
   const speech = useSpeechDraft(experience, enabled, (value) => setText((draft) => draft + (draft.trim() ? '\n' : '') + value))
@@ -348,7 +350,8 @@ export default function MessageComposer({
               {selectedFiles.length > 0 && <Button aria-label="清除所有待发送的图片和附件" className="composer-icon-button" fill="none" style={ICON_BUTTON_STYLE} disabled={sendingAttachments || preparingAttachments} onClick={() => setSelectedFiles([])}><svg aria-hidden="true" width="19" height="19" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M2 4h12M5.33 4V2.67c0-.74.6-1.34 1.34-1.34h2.66c.74 0 1.34.6 1.34 1.34V4M3.33 4v9.33c0 .74.6 1.34 1.34 1.34h6.66c.74 0 1.34-.6 1.34-1.34V4M6.67 7.33v4M9.33 7.33v4" /></svg></Button>}
             </Space>
             <div style={{ flex: 1 }} />
-            <Space align="center" style={{ '--gap': '12px' }}>
+            <Space align="center" style={{ '--gap': modelServices ? '6px' : '12px' }}>
+              {modelServices}
               <Button
                 aria-label={experience === null ? '语音输入（原生能力预留）' : speech.finishing ? '正在识别语音' : speech.recording ? '结束语音输入' : '语音输入'}
                 aria-pressed={speech.recording}

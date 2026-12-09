@@ -180,7 +180,7 @@ test.each(['ios', 'android'])('%s 显示等待和实际模型，子代理工具�
   deliver(10, 'content_block', { block: { id: 'child', kind: 'tool_use', toolUseId: 'read', parentToolUseId: 'agent', toolClass: 'builtin', toolName: 'Read', titleSummary: 'example.go', detailAvailable: true } })
   deliver(11, 'content_block', { block: { id: 'child-result', kind: 'tool_result', toolUseId: 'read', parentToolUseId: 'agent', isError: false, detailAvailable: true } })
   deliver(12, 'text_delta', { text: '已找到文件', model: 'actual-model' })
-  expect(screen.getByText('Claude · actual-model')).toBeInTheDocument()
+  expect(screen.getByText('actual-model')).toBeInTheDocument()
   expect(sent().some(message => message.type === 'tool_detail_get')).toBe(false)
 
   fireEvent.click(screen.getByTestId('activity-group-summary'))

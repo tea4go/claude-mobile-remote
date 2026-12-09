@@ -27,6 +27,7 @@ interface SessionDetailProps {
   hideComposer?: boolean
   dynamicInputStatus?: boolean
   historyIds?: ReadonlySet<string>
+  modelServices?: ReactNode
   historyControls?: ReactNode
   onReachFirst?: () => Promise<void>
   onLoadOlder?: () => void
@@ -63,6 +64,7 @@ export default function SessionDetail({
   dynamicInputStatus,
   historyIds,
   historyControls,
+  modelServices,
   onLoadOlder,
   onReachFirst,
   experience,
@@ -238,6 +240,11 @@ export default function SessionDetail({
       </div>}
       <div style={{ padding: '0 16px' }}>
         {historyControls}
+        {onLoadOlder && scrollEdges.top && scrollEdges.bottom && (
+          <div style={{ display: 'flex', justifyContent: 'center', padding: '8px 0' }}>
+            <Button size="small" fill="outline" color="primary" shape="rounded" onClick={onLoadOlder}>加载更早消息</Button>
+          </div>
+        )}
         <MessageFeed dynamicInputStatus={dynamicInputStatus} historyIds={historyIds} messages={state.messages} subagentTasks={state.subagentTasks} scrollContainerRef={contentScrollRef} loadToolDetail={loadToolDetail} connected={state.connection === 'connected'} />
       </div>
       </div>
@@ -302,6 +309,7 @@ export default function SessionDetail({
           cancelEnabled={sessionUsable && commandReady && !cancelRequested}
           onCancelTurn={onCancelTurn}
           permissionPending={state.pendingAction?.kind === 'tool_approval'}
+          modelServices={modelServices}
         />}
       </div>
       <Popup visible={queueOpen && showQueue} onMaskClick={() => setQueueOpen(false)} onClose={() => setQueueOpen(false)} showCloseButton bodyStyle={{ borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: '70dvh', display: 'flex', flexDirection: 'column', padding: '20px 16px calc(16px + env(safe-area-inset-bottom, 0px))' }}>

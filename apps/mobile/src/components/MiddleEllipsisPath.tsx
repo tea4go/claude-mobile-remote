@@ -11,7 +11,14 @@ export function fitPath(path: string, width: number, measure: (text: string) => 
   if (firstSegment && suffix && firstSegment.length + suffix.length < path.length) {
     const firstSeparator = suffix[0]!
     const compact = `${firstSegment}${firstSeparator}...${suffix}`
-    if (measure(compact) <= width) return compact
+    if (measure(compact) <= width) {
+      let prefix = firstSegment + firstSeparator
+      for (const char of path.slice(prefix.length, path.length - suffix.length)) {
+        if (measure(prefix + char + '...' + suffix) > width) break
+        prefix += char
+      }
+      return prefix + '...' + suffix
+    }
   }
 
   // When even the outer directories are too long, retain characters from both ends.

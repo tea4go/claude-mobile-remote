@@ -9,6 +9,7 @@ import type { LoadToolDetail } from './ToolDetailPage'
 import { inputDisplayText } from '../session/inputDisplay'
 import SelectableMessage from './SelectableMessage'
 import { FONT_SIZE_COMPACT } from './ui'
+import { formatMessageTime } from './messageTime'
 import type { BlockMessage, Message } from '../session/reducer'
 import { projectSubagentBlocks, toolKey } from '../session/stepIndex'
 import type { SubagentTask } from '../protocol/types'
@@ -152,9 +153,25 @@ function buildDisplayItems(messages: Message[], subagentTasks: SubagentTask[], r
 
 // 易失消息流（D32）：本连接期内手机输入、来源标记、Claude 流式文本与失败反馈。
 // 用户输入和 Claude 文本均使用受限 Markdown 渲染。
-function ClaudeTitle({ model }: { model?: string }) {
-  return <div style={{ fontSize: FONT_SIZE_COMPACT, color: model ? '#68748a' : '#8c8c8c', overflowWrap: 'anywhere' }}>
-    <span className="claude-avatar"><SessionIcon name="logo" size={20} /></span>Claude{model && ` · ${model}`}
+function MessageTime({ at, align = 'left' }: { at?: string; align?: 'left' | 'right' }) {
+  const label = formatMessageTime(at)
+  if (label === '') return null
+  return <time dateTime={at} style={{ display: 'block', marginTop: 4, textAlign: align, fontSize: FONT_SIZE_COMPACT, color: '#68748a' }}>{label}</time>
+}
+
+function ClaudeHeader() {
+  return <div style={{ fontSize: FONT_SIZE_COMPACT, color: '#68748a' }}>
+    <span className="claude-avatar"><SessionIcon name="logo" size={20} /></span>Claude
+  </div>
+}
+
+// 厂商、模型和时间属于回复的元数据，放在正文下方；缺少厂商时不回填当前配置。
+function ClaudeMeta({ model, provider, at }: { model?: string; provider?: string; at?: string }) {
+  const time = formatMessageTime(at)
+  const details = [provider, model].filter(Boolean).join(' · ')
+  if (details === '' && time === '') return null
+  return <div style={{ marginTop: 6, fontSize: FONT_SIZE_COMPACT, color: '#8c8c8c', overflowWrap: 'anywhere' }}>
+    {details}{details !== '' && time !== '' && ' · '}{time !== '' && <time dateTime={at}>{time}</time>}
   </div>
 }
 
@@ -258,7 +275,7 @@ export default function MessageFeed({ messages, historyIds, subagentTasks = [], 
         }
         if (group && index === group.first && expandedTurns.has(id!)) {
           // The toggle precedes the first item without changing its position.
-          return <div key={`expanded-${id}`}><button type="button" onClick={() => setExpandedTurns(current => { const next = new Set(current); next.delete(id!); return next })}>收起执行过程</button>{item.kind === 'activities' ? steps(item, 'card') : item.message.kind === 'claude' && <><ClaudeTitle model={item.message.model} />{item.message.text !== '' && <ClaudeReply text={item.message.text} />}</>}</div>
+          return <div key={`expanded-${id}`}><button type="button" onClick={() => setExpandedTurns(current => { const next = new Set(current); next.delete(id!); return next })}>收起执行过程</button>{item.kind === 'activities' ? steps(item, 'card') : item.message.kind === 'claude' && <><ClaudeHeader />{item.message.text !== '' && <ClaudeReply text={item.message.text} />}<ClaudeMeta model={item.message.model} provider={item.message.provider} at={item.message.messageAt} /></>}</div>
         }
         if (item.kind === 'activities') {
           // 结构化活动是行式摘要（参考图），占满行宽而不是气泡宽度。
@@ -294,6 +311,7 @@ export default function MessageFeed({ messages, historyIds, subagentTasks = [], 
                   <span style={{ fontSize: FONT_SIZE_COMPACT }}>{attachment.name}</span>
                 </div>)}
               </SelectableMessage>
+              <MessageTime at={message.messageAt} align="right" />
               {tip && <div style={{ fontSize: FONT_SIZE_COMPACT, color: '#888', textAlign: 'right' }}>{tip}</div>}
             </div>
           )
@@ -317,8 +335,9 @@ export default function MessageFeed({ messages, historyIds, subagentTasks = [], 
         // Claude正文使用浅灰气泡，保留全宽Markdown和横向滚动空间。
         return (
           <div key={historyId ? `history-${historyId}` : `message-${index}`} data-history-id={historyId} style={{ alignSelf: 'stretch' }}>
-            <ClaudeTitle model={message.model} />
+            <ClaudeHeader />
             {message.text !== '' && <ClaudeReply text={message.text} />}
+            <ClaudeMeta model={message.model} provider={message.provider} at={message.messageAt} />
             {/* 取消生效与“已请求取消”必须可区分（B2 §7）：此标记只在终态出现。 */}
             {message.status === 'cancelled' && <Tag color="warning">已取消</Tag>}
             {message.status === 'failed' && message.error !== null && (

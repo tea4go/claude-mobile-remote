@@ -127,7 +127,7 @@ it('keeps cached summaries usable offline and never restores message bodies', as
     await screen.findByText('无法连接电脑或读取目录')
     expect(screen.queryByRole('button', { name: '重新连接' })).toBeNull()
     expect(screen.getByLabelText('当前电脑 Offline Mac')).toBeInTheDocument()
-    expect(screen.getByRole('img', { name: '状态待同步' })).toBeInTheDocument()
+    expect(screen.queryByRole('img', { name: '状态待同步' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByText('离线会话'))
     expect(screen.getByText('连接电脑后可读取会话详情')).toBeInTheDocument()
     expect(screen.queryByText('旧正文')).not.toBeInTheDocument()

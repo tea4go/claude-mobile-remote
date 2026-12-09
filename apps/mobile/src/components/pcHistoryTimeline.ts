@@ -3,6 +3,9 @@ import type { Message } from '../session/reducer'
 import type { Attachment, ContentBlock } from '../protocol/types'
 
 interface HistoryMessage {
+  messageAt?: string
+  model?: string
+  provider?: string
   blocks?: Exclude<ContentBlock, { kind: 'thinking' }>[]
   attachments?: Attachment[]
   id: string
@@ -63,10 +66,10 @@ export function mergePCHistory(history: HistoryMessage[], live: Message[], basel
   for (const message of history.slice(0, end)) {
     if (message.role === 'user' && (message.text || message.attachments?.length || !message.blocks?.length)) {
       turn = message.id
-      earlier.push({ kind: 'input', requestId: turn, source: 'terminal', text: message.text, attachments: message.attachments, status: null })
+      earlier.push({ kind: 'input', messageAt: message.messageAt, requestId: turn, source: 'terminal', text: message.text, attachments: message.attachments, status: null })
     }
     for (const block of message.blocks ?? []) earlier.push({ kind: 'block', requestId: turn, block })
-    if (message.role === 'assistant' && message.text) earlier.push({ kind: 'claude', requestId: message.id, source: 'terminal', text: message.text, status: 'done', error: null })
+    if (message.role === 'assistant' && message.text) earlier.push({ kind: 'claude', messageAt: message.messageAt, model: message.model, provider: message.provider, requestId: message.id, source: 'terminal', text: message.text, status: 'done', error: null })
   }
   const storedInputs = history.slice(end).filter(message => message.role === 'user' && (message.text || message.attachments?.length || !message.blocks?.length))
   let index = 0

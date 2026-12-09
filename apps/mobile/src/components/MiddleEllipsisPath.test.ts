@@ -11,6 +11,7 @@ test.each([
 ])('路径按宽度保留首尾目录 %s', (path, compact) => {
   expect(fitPath(path, measure(path), measure)).toBe(path)
   expect(fitPath(path, measure(compact), measure)).toBe(compact)
+  expect(measure(fitPath(path, measure(compact) + 2, measure))).toBe(measure(compact) + 2)
   const narrow = fitPath(path, 8, measure)
   expect(narrow).toContain('...')
   expect(measure(narrow)).toBeLessThanOrEqual(8)

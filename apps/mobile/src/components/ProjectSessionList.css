@@ -116,6 +116,7 @@
 .project-session-list--revised .project-session-list__group .adm-list-body-inner { background: transparent; }
 .project-session-list--revised .project-session-list__group .project-session-list__swipe,
 .project-session-list--revised .project-session-list__group .adm-list-item { border-radius: 12px; }
+.project-session-list--revised .project-session-list__group .project-session-list__swipe .adm-list-item { border-radius: 0; }
 .project-session-list--revised .project-session-list__project-heading { align-items: flex-start; }
 .project-session-list--revised .project-session-list__project-add { display: grid; place-items: center; margin-top: -11px; }
 .project-session-list--revised .project-session-list__group .adm-list-body { background: transparent; }

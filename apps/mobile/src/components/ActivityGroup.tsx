@@ -1,8 +1,7 @@
 import './ActivityGroup.css'
 import AiNotice from './AiNotice'
 import SessionIcon from './SessionIcon'
-import { useCallback, useId, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
-import { debugLog } from '../debug/log'
+import { useCallback, useId, useState, type CSSProperties, type ReactNode } from 'react'
 import { Tag } from 'antd-mobile'
 import BottomDrawer from './BottomDrawer'
 import ToolDetailPage, { ToolDetailContent, type LoadToolDetail } from './ToolDetailPage'
@@ -207,13 +206,11 @@ function DrawerHeader({
   status,
   onBack,
   onClose,
-  showDebug,
 }: {
   title: string
   status?: ActivityStatus | null
   onBack?: () => void
   onClose: () => void
-  showDebug?: boolean
 }) {
   return (
     <div className="activity-drawer-header" style={DRAWER_HEADER_STYLE}>
@@ -244,7 +241,6 @@ function DrawerHeader({
           </Tag>
         )}
       </span>
-      {showDebug && <button type="button" aria-label="打开调试日志" className="activity-drawer-action" style={ICON_BUTTON_STYLE} onClick={() => window.dispatchEvent(new Event('mobile-open-debug'))}><SessionIcon name="debug" size={20} /></button>}
       <button type="button" aria-label="关闭" data-activity-drawer-close className="activity-drawer-action" style={ICON_BUTTON_STYLE} onClick={onClose}>
         ✕
       </button>
@@ -396,7 +392,6 @@ export default function ActivityGroup({ activities, variant = 'inline', requestI
   loadToolDetail?: LoadToolDetail
   drawerOnly?: boolean
 }) {
-  const { enabled: debugEnabled } = useSyncExternalStore(debugLog.subscribe, debugLog.getSnapshot)
   const [drawer, setDrawer] = useState<DrawerState | null>(drawerOnly ? { open: true, view: { kind: 'list' } } : null)
   const close = () => setDrawer(current => current && { ...current, open: false })
   const openList = useCallback(() => setDrawer({ open: true, view: { kind: 'list' } }), [])
@@ -429,7 +424,7 @@ export default function ActivityGroup({ activities, variant = 'inline', requestI
       >
         {drawer !== null && (revised || detail === undefined ? (
           <>
-            <DrawerHeader title={summary} onClose={close} showDebug={debugEnabled} />
+            <DrawerHeader title={summary} onClose={close} />
             <AiNotice execution />
             <div
               data-testid="activity-list"

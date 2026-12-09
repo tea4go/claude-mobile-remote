@@ -30,3 +30,11 @@ it('does not hide a persisted reply the live stream has not observed', () => {
   const history = [{ id: 'a', role: 'user', text: '继续' }, { id: 'b', role: 'assistant', text: '完整回复' }]
   expect(mergePCHistory(history, [input('1', '继续'), reply('1', '完整')], new Set())).toHaveLength(4)
 })
+
+it('keeps timestamp and provider attached to the original reply after a switch', () => {
+  const at = '2026-12-09T01:02:03Z'
+  const result = mergePCHistory([{ id: 'one', role: 'assistant', text: 'first', messageAt: at, model: 'model', provider: 'original' },
+    { id: 'two', role: 'assistant', text: 'second' }], [])
+  expect(result[0]).toMatchObject({ messageAt: at, model: 'model', provider: 'original' })
+  expect(result[1]).toHaveProperty('provider', undefined)
+})

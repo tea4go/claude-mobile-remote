@@ -46,6 +46,8 @@ type PCRequest =
   | { type: 'catalog'; created?: string[] }
   | ({ type: 'history'; before?: string; limit?: number } & SessionTarget)
   | ({ type: 'rename_session'; text: string } & SessionTarget)
+  | ({ type: 'model_services' } & SessionTarget)
+  | ({ type: 'select_model_service'; serviceId: string } & SessionTarget)
   | ({ type: 'delete_session' | 'suggest_title' } & SessionTarget)
   | { type: 'create'; directory: string }
   | { type: 'create_status'; createRequestId: string }
@@ -90,6 +92,7 @@ const operationNames = {
   browse_directory: '浏览电脑目录',
   auth: '验证授权', pair: '扫码配对', catalog: '同步目录', history: '读取历史', create: '新建会话',
   create_status: '查询新建结果', subscribe: '订阅会话', unsubscribe: '取消订阅', rename_session: '重命名会话',
+  model_services: '读取模型服务', select_model_service: '切换模型服务',
   suggest_title: '生成会话标题', tool_detail_get: '读取工具详情', delete_session: '删除会话', send_text: '发送文本', send_attachments: '发送附件', set_permission_mode: '设置权限模式',
   cancel_turn: '停止当前任务', cancel_queued: '取消排队', steer_queued: '优先处理排队消息', resolve_action: '处理待办',
 } satisfies Record<PCRequest['type'] | 'pair' | 'auth', string>
@@ -107,6 +110,8 @@ export class PCRemoteConnection {
   private readonly pending = new Map<string, Pending>()
   private onCatalogChanged?: () => void
   private nextRequest = 0
+  onModelServicesChanged?: () => void
+  modelServices = false
   private directoryBrowsing = false
 
   get canBrowseDirectories() { return this.directoryBrowsing }
@@ -165,6 +170,7 @@ export class PCRemoteConnection {
           const auth = async () => {
             if ('token' in credential) {
               const reply = object(await connection.send({ type: 'auth', pcId, watchCatalog: onCatalogChanged ? true : undefined, deviceId: credential.deviceId, token: credential.token }, 'auth'))
+              connection.modelServices = reply?.modelServices === true
               connection.directoryBrowsing = reply?.directoryBrowsing === true
               const pcName = readPCName(reply?.pcName)
               return { ...credential, ...(pcName ? { pcName } : {}), ...(typeof reply?.pcOS === "string" ? { pcOS: reply.pcOS } : {}) }
@@ -173,6 +179,7 @@ export class PCRemoteConnection {
             const reply = object(await connection.send({ type: 'pair', pcId, watchCatalog: onCatalogChanged ? true : undefined, code: credential.code, deviceName }, 'pair'))
             if (typeof reply?.deviceId !== 'string' || !reply.deviceId ||
                 typeof reply.token !== 'string' || !reply.token) throw new Error('电脑授权响应无效')
+            connection.modelServices = reply.modelServices === true
             connection.directoryBrowsing = reply.directoryBrowsing === true
             const pcName = readPCName(reply.pcName)
             return { pcId, wsUrl, deviceId: reply.deviceId, token: reply.token, ...(typeof reply.pcOS === "string" ? { pcOS: reply.pcOS } : {}), ...(pcName ? { pcName } : {}) }
@@ -237,6 +244,10 @@ export class PCRemoteConnection {
     let reply: Record<string, unknown> | undefined
     try { reply = object(JSON.parse(event.data)) } catch { return }
     if (reply?.version !== version) return
+    if (reply.type === 'model_services_changed') {
+      this.onModelServicesChanged?.()
+      return
+    }
     if (reply.type === 'catalog_changed') {
       this.onCatalogChanged?.()
       return

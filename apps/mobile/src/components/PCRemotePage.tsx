@@ -8,6 +8,7 @@ import type { ExperiencePort } from '../native/experience'
 import { pcGrants } from '../native/pcGrants'
 import { PCRemoteConnection, PCRemoteRequestError, type PCCatalog, type PCGrant, type PCInvitation } from '../protocol/pcRemote'
 import type { Attachment, ToolDetail, DomainEvent, SessionSnapshot } from '../protocol/types'
+import PCModelServices from './PCModelServices'
 import SessionDetail from './SessionDetail'
 import { mergePCHistory, type HistoryPage } from './pcHistoryTimeline'
 import HomeButton from './HomeButton'
@@ -325,7 +326,7 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
       pages.push(page)
       cursor = page.before
      } while (cursor && currentTarget.current === next && (reachFirst ||
-      (before && !pages.some(page => page.messages?.some(message => message.text || message.attachments?.length)))))
+      !pages.some(page => page.messages?.some(message => message.text || message.attachments?.length))))
     const cached = detailCache.get(key)?.history
     const latest = pages.reverse().flatMap(page => page.messages ?? [])
     const stored = cached?.messages ?? []
@@ -547,7 +548,7 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
   if (target) {
     const subscribed = live.sessionId === target.sessionId
     const cancelTarget = connection && subscribed ? live.progressRequestId || null : null
-    return renderPage(<SessionDetail loadToolDetail={loadToolDetail} dynamicInputStatus key={target.sessionId}
+    return renderPage(<SessionDetail modelServices={connection?.modelServices && <PCModelServices connection={connection} directory={target.directory} sessionId={target.sessionId} />} loadToolDetail={loadToolDetail} dynamicInputStatus key={target.sessionId}
       record={{ sessionId: target.sessionId, name: target.title || target.sessionId, wsUrl: invitation.wsUrl,
         pairToken: '', expiresAt: '', lastConnectedAt: null, status: connection ? 'connected' : 'disconnected' }}
       state={{ ...live, phase: connection ? live.phase : 'disconnected',

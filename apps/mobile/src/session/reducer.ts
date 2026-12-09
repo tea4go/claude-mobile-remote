@@ -40,6 +40,7 @@ export interface ClaudeMessage {
   // 服务端不为取消单独发事件，只靠 turnStatus 区分。
   status: 'streaming' | 'done' | 'failed' | 'cancelled'
   text: string
+  provider?: string
   model?: string
   error: ErrorInfo | null
 }

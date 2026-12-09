@@ -254,3 +254,10 @@ describe('attachment sending', () => {
     expect(screen.queryByRole('button', { name: '移除 large.pdf' })).not.toBeInTheDocument()
   })
 })
+
+test('模型服务入口位于麦克风左侧', () => {
+  render(<MessageComposer enabled onSend={vi.fn()} modelServices={<span data-testid="model-slot" />} />)
+  const slot = screen.getByTestId('model-slot')
+  const voice = screen.getByTestId('voice-input')
+  expect(slot.compareDocumentPosition(voice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+})
