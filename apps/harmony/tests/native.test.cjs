@@ -526,7 +526,7 @@ test('rescanning the paired PC at a new address reuses its grant and only enable
   page.socket = {}
   let savedAgain, request
   page.saveGrant = async grant => { savedAgain = grant }
-  page.send = async req => { request = req; return JSON.stringify({ data: { directoryBrowsing: true, pcName: 'Desktop' } }) }
+  page.send = async req => { request = req; return JSON.stringify({ data: { directoryBrowsing: true, modelServices: true, pcName: 'Desktop', pcOS: 'windows' } }) }
   page.refresh = async () => {}
   await page.authenticate(page.socket)
   assert.equal(request.type, 'auth')
@@ -535,10 +535,65 @@ test('rescanning the paired PC at a new address reuses its grant and only enable
   assert.equal(savedAgain.deviceId, saved.deviceId)
   assert.equal(savedAgain.wsUrl, page.invitation.wsUrl)
   assert.equal(page.browseEnabled, true)
+  assert.equal(page.modelServicesAvailable, true)
+  assert.equal(page.pcOS, 'windows')
+  assert.equal(savedAgain.pcOS, 'windows')
   page.send = async () => JSON.stringify({ data: {} })
   await page.authenticate(page.socket)
   assert.equal(page.browseEnabled, false)
+  assert.equal(page.modelServicesAvailable, false)
   clearInterval(page.poll)
+})
+
+test('initial PC history keeps reading pure-step pages until readable content arrives', async () => {
+  const page = pcPageForTest()
+  page.ready = true
+  page.invitation = { pcId: 'history-loop', deviceId: 'device' }
+  page.selected = 'session'
+  page.directory = '/work'
+  page.toast = () => {}
+  const pages = [
+    { messages: [{ id: 's1', role: 'assistant', text: '', blocks: [{ id: 'b1', kind: 'tool_use', toolUseId: 't1' }] }], before: 'b1' },
+    { messages: [{ id: 'u1', role: 'user', text: 'hello', messageAt: '2026-12-09T06:38:14.000Z' }], before: '' },
+  ]
+  const requests = []
+  page.send = async req => {
+    assert.equal(req.type, 'history')
+    requests.push({ ...req })
+    return JSON.stringify({ data: pages.shift() })
+  }
+  await page.history(false)
+  assert.equal(requests.length, 2)
+  assert.equal(requests[1].before, 'b1')
+  const messages = page.display.messages
+  assert.equal(messages.some(message => message.kind === 'input' && message.text === 'hello'), true)
+  assert.equal(page.earlierAvailable, false)
+})
+
+test('PC model services report capability, map choices and reject when unavailable', async () => {
+  const page = pcPageForTest()
+  page.selected = 'session'
+  page.directory = '/work'
+  const sent = []
+  page.send = async req => {
+    sent.push(req)
+    return JSON.stringify({ data: {
+      services: [{ id: 'a', name: 'First', model: 'one' }, { id: 'b', name: 'Second', model: 'two' }],
+      selectedId: req.serviceId ?? 'a',
+    } })
+  }
+  page.ready = true
+  page.modelServicesAvailable = true
+  const list = await page.loadModelServices()
+  assert.deepEqual(sent[0], { type: 'model_services', version: 1, requestId: '', sessionId: 'session', directory: '/work' })
+  assert.equal(list.services.length, 2)
+  assert.equal(list.selectedId, 'a')
+  const selected = await page.selectModelService('b')
+  assert.equal(sent[1].type, 'select_model_service')
+  assert.equal(sent[1].serviceId, 'b')
+  assert.equal(selected.selectedId, 'b')
+  page.modelServicesAvailable = false
+  await assert.rejects(page.loadModelServices(), /模型服务不可用/)
 })
 
 test('title suggestions preserve input edited while the host was generating a title', async () => {

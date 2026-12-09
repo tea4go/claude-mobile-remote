@@ -305,6 +305,7 @@ function cloneFeedMessage(message: FeedMessage): FeedMessage {
       text: message.text,
       error: cloneErrorInfo(message.error),
       model: message.model,
+      provider: message.provider,
       messageAt: message.messageAt,
     }
     return next

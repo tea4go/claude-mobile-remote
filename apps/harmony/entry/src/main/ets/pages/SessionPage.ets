@@ -22,6 +22,7 @@ import { type ActivityFeedGroup } from '../ui/feedDataSource'
 import { StatusBar } from '../components/StatusBar'
 import { projectSubagentBlocks } from '../session/stepIndex'
 import { formatTurnElapsed } from '../ui/activityTime'
+import { emptyModelServices, type ModelServiceInfo, type ModelServiceList } from '../session/modelServices'
 
 function progressLabel(phase: ProgressPhase): string {
   switch (phase) {
@@ -73,6 +74,10 @@ export struct SessionPage {
   @Prop loadingEarlier: boolean = false
   @Prop earlierAvailable: boolean = false
   onEarlier: () => void = () => {}
+  @Prop modelServicesAvailable: boolean = false
+  @Prop @Watch('modelRevisionChanged') modelRevision: number = 0
+  onLoadModelServices: () => Promise<ModelServiceList> = () => Promise.resolve(emptyModelServices())
+  onSelectModelService: (serviceId: string) => Promise<ModelServiceList> = (_serviceId: string) => Promise.resolve(emptyModelServices())
   onRefreshHistory: () => void = () => {}
   onDraft: (text: string) => void = () => {}
   onSelect: (kind: string) => void = () => {}
@@ -84,6 +89,11 @@ export struct SessionPage {
   @State private selectedActivity: ActivityFeedGroup | null = null
   @State private selectedStep: number = -1
   @State private sheet: string = ''
+  @State private modelsOpen: boolean = false
+  @State private modelServices: ModelServiceList = emptyModelServices()
+  @State private modelsLoading: boolean = false
+  @State private modelsSaving: boolean = false
+  @State private modelsError: string = ''
   @State private pageHeight: number = 720
   private beganAtEdge: boolean = false
   private menuController: CustomDialogController = new CustomDialogController({
@@ -170,10 +180,12 @@ export struct SessionPage {
 
   aboutToAppear(): void {
     this.stateChanged()
+    if (this.modelServicesAvailable) void this.loadModels()
     nativeLifecycle.detailBack = this.backHandler
   }
   private readonly backHandler: () => boolean = () => {
       if (this.previewImage.length > 0) { this.previewImage = ''; return true }
+      if (this.modelsOpen) { this.modelsOpen = false; return true }
       if (this.sheet.length === 0 && nativeLifecycle.messageBack?.()) return true
       if (this.sheet.length === 0) return false
       this.closeSheet(); return true
@@ -200,6 +212,32 @@ export struct SessionPage {
   }
   private closeSheet(): void {
     this.sheet = ''
+  }
+  private openModels(): void {
+    if (!this.modelServicesAvailable) return
+    this.modelsOpen = true
+    void this.loadModels()
+  }
+  private async loadModels(): Promise<void> {
+    if (!this.modelServicesAvailable) return
+    this.modelsLoading = true
+    this.modelsError = ''
+    try { this.modelServices = await this.onLoadModelServices() }
+    catch (_) { this.modelsError = '读取模型服务失败' }
+    finally { this.modelsLoading = false }
+  }
+  private modelRevisionChanged(): void {
+    if (this.modelsOpen) void this.loadModels()
+  }
+  private async chooseModel(serviceId: string): Promise<void> {
+    if (this.modelsSaving) return
+    this.modelsSaving = true
+    this.modelsError = ''
+    try {
+      this.modelServices = await this.onSelectModelService(serviceId)
+      this.modelsOpen = false
+    } catch (_) { this.modelsError = '切换失败，请刷新后重试' }
+    finally { this.modelsSaving = false }
   }
   private cancelAction(): void {
     if (this.sheet === 'action' && this.state.pendingAction !== null) {
@@ -253,6 +291,59 @@ export struct SessionPage {
             .border({ width: 1, color: $r('app.color.border'), radius: 16 })
             .enabled(this.commandReady()).onClick(() => this.cancelAction())
         }.width('100%').padding({ left: 16, right: 16, top: 8, bottom: 12 })
+      }
+    }.width('100%').backgroundColor($r('app.color.surface')).borderRadius({ topLeft: 20, topRight: 20 }).transition(pageFade())
+  }
+  @Builder
+  private modelsDrawer() {
+    Column() {
+      Blank().width(36).height(5).backgroundColor($r('app.color.border')).borderRadius(3).margin({ top: 10, bottom: 4 })
+      Row({ space: 8 }) {
+        Text('模型服务').fontSize(18).fontWeight(FontWeight.Medium).layoutWeight(1)
+        Button(this.modelsLoading ? '刷新中' : '刷新', { type: ButtonType.Normal }).height(40).fontSize(14)
+          .fontColor(PRIMARY).backgroundColor(Color.Transparent).borderRadius(8).hoverEffect(HoverEffect.Highlight).clip(true)
+          .accessibilityText('刷新模型服务').enabled(!this.modelsLoading && !this.modelsSaving)
+          .onClick(() => { void this.loadModels() })
+        Button('关闭', { type: ButtonType.Normal }).height(40).fontSize(14).fontColor(SECONDARY)
+          .backgroundColor(Color.Transparent).borderRadius(8).hoverEffect(HoverEffect.Highlight).clip(true)
+          .onClick(() => { this.modelsOpen = false })
+      }.width('100%').padding({ left: 16, right: 16, top: 4, bottom: 8 })
+      if (this.modelsError.length > 0) {
+        Text(this.modelsError).fontSize(12).fontColor($r('app.color.danger')).width('100%').padding({ left: 16, right: 16, bottom: 8 })
+      }
+      if (this.modelsLoading && this.modelServices.services.length === 0) {
+        Row({ space: 8 }) { LoadingProgress().width(20).height(20); Text('正在读取…').fontSize(13).fontColor(SECONDARY) }
+          .width('100%').padding(16)
+      } else if (this.modelServices.services.length === 0) {
+        Text('电脑上暂无可用服务').fontSize(13).fontColor(SECONDARY).width('100%').padding(16)
+      } else {
+        Scroll() {
+          Column({ space: 2 }) {
+            ForEach(this.modelServices.services, (item: ModelServiceInfo) => {
+              Button({ type: ButtonType.Normal }) {
+                Row({ space: 10 }) {
+                  Column({ space: 2 }) {
+                    Text(item.name).fontSize(15).fontWeight(FontWeight.Medium).width('100%')
+                      .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                    if (item.model.length > 0) {
+                      Text(item.model).fontSize(12).fontColor(SECONDARY).width('100%')
+                        .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                    }
+                  }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+                  if (item.id === this.modelServices.selectedId) {
+                    Text('✓').fontSize(16).fontColor(PRIMARY).accessibilityText('当前使用')
+                  }
+                }.width('100%')
+              }.width('100%').padding({ left: 12, right: 12, top: 10, bottom: 10 })
+                .backgroundColor(item.id === this.modelServices.selectedId ? $r('app.color.surface_blue') : Color.Transparent)
+                .borderRadius(12).enabled(!this.modelsSaving)
+                .onClick(() => { void this.chooseModel(item.id) })
+            }, (item: ModelServiceInfo) => item.id)
+            if (this.modelsSaving) {
+              Text('正在切换…').fontSize(12).fontColor(SECONDARY).width('100%').padding({ left: 12, top: 6 })
+            }
+          }.width('100%').padding({ left: 8, right: 8, bottom: 12 })
+        }.width('100%').constraintSize({ maxHeight: this.pageHeight * 0.6 }).align(Alignment.TopStart)
       }
     }.width('100%').backgroundColor($r('app.color.surface')).borderRadius({ topLeft: 20, topRight: 20 }).transition(pageFade())
   }
@@ -313,6 +404,8 @@ export struct SessionPage {
             }.width('100%').constraintSize({ maxHeight: 120 }).padding({ left: 8, right: 8 })
           }
           MessageComposer({ textOnly: this.textOnly, draft: this.draft, composerEnabled: this.state.canSend,
+            modelServicesEnabled: this.modelServicesAvailable && this.state.connection === ConnectionStage.READY,
+            onModelServices: () => this.openModels(),
             queueCount: this.state.canSteerQueue ? this.state.queuedRequests.length : 0,
             onQueue: () => { this.sheet = 'queue' },
             onPreviewImage: (value: string) => { this.previewImage = value },
@@ -335,6 +428,10 @@ export struct SessionPage {
         Column().width('100%').height('100%').backgroundColor('#66000000').onClick(() => { if (this.sheet !== 'action') this.closeSheet() }).transition(pageFade())
         this.drawer()
       }
+      if (this.modelsOpen) {
+        Column().width('100%').height('100%').backgroundColor('#66000000').onClick(() => { this.modelsOpen = false }).transition(pageFade())
+        this.modelsDrawer()
+      }
       if (this.previewImage.length > 0) {
         Column() {
           Row() {
@@ -354,7 +451,7 @@ export struct SessionPage {
       .onAreaChange((_old: Area, area: Area) => { this.pageHeight = Number(area.height) })
       .parallelGesture(PanGesture({ direction: PanDirection.Right, distance: 12 })
         .onActionStart((event: GestureEvent) => {
-          this.beganAtEdge = this.selectedActivity === null && !this.sheet && !this.previewImage &&
+          this.beganAtEdge = this.selectedActivity === null && !this.sheet && !this.modelsOpen && !this.previewImage &&
             event.fingerList.length > 0 && event.fingerList[0].localX - event.offsetX <= 24
         }).onActionEnd((event: GestureEvent) => {
           if (this.beganAtEdge && event.offsetX >= 65 && !this.backHandler()) this.onBack()

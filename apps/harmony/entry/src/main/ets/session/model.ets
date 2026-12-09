@@ -34,6 +34,7 @@ export interface ClaudeFeedMessage {
   messageAt?: string
   kind: 'claude'
   model?: string
+  provider?: string
   requestId: string
   source: InputSource
   status: ClaudeMessageStatus

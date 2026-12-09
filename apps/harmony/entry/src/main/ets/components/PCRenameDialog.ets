@@ -20,8 +20,12 @@ export struct PCRenameDialog {
           .enabled(this.ready && !this.suggesting).accessibilityText('生成标题').onClick(() => this.onSuggest())
       }.width('100%')
       Row({ space: 12 }) {
-        Button('取消').layoutWeight(1).onClick(() => this.onCancel())
-        Button('保存').layoutWeight(1).enabled(!!this.title.trim()).onClick(() => this.onSave())
+        Button('取消', { type: ButtonType.Normal }).layoutWeight(1).height(44).borderRadius(8)
+          .border({ width: 1, color: $r('app.color.border'), radius: 8 })
+          .backgroundColor($r('app.color.surface')).fontColor($r('app.color.text')).onClick(() => this.onCancel())
+        Button('保存', { type: ButtonType.Normal }).layoutWeight(1).height(44).borderRadius(8)
+          .backgroundColor($r('app.color.primary_fill')).fontColor(Color.White)
+          .enabled(!!this.title.trim()).onClick(() => this.onSave())
       }.width('100%')
     }.padding(24).width('90%').backgroundColor($r('app.color.surface')).borderRadius(18)
   }

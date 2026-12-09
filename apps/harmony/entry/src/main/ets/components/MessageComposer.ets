@@ -18,7 +18,9 @@ export struct MessageComposer {
   @Prop permissionMode: PermissionMode = 'default'
   @Prop permissionEnabled: boolean = false
   @Prop queueCount: number = 0
+  @Prop modelServicesEnabled: boolean = false
   onQueue: () => void = () => {}
+  onModelServices: () => void = () => {}
   onPreviewImage: (value: string) => void = () => {}
   onPermissionMode: (mode: PermissionMode) => void = () => {}
   onSend: () => void = () => {}
@@ -137,6 +139,13 @@ export struct MessageComposer {
             }
           }
           Blank()
+          if (!this.textOnly && this.modelServicesEnabled) {
+            Button({ type: ButtonType.Normal }) {
+              Image($r('app.media.choose_model')).width(20).height(20)
+            }.width(40).height(40).padding(0).borderRadius(20).backgroundColor(Color.Transparent)
+              .accessibilityText('模型服务').enabled(this.composerEnabled)
+              .onClick(() => this.onModelServices())
+          }
           if (!this.textOnly) {
             Button({ type: ButtonType.Normal }) {
               Image($r('app.media.composer_microphone')).width(20).height(20)

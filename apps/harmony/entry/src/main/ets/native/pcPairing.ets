@@ -4,7 +4,7 @@ import { PCInvitation } from '../protocol/pcInvitation'
 import { debugLog } from '../debug/log'
 
 interface PairRequest { version: number; type: string; requestId: string; pcId: string; deviceId?: string; token?: string; code?: string; deviceName?: string }
-interface PairData { deviceId?: string; token?: string; pcName?: string }
+interface PairData { deviceId?: string; token?: string; pcName?: string; pcOS?: string }
 interface PairReply { version: number; requestId: string; error?: string; data?: PairData }
 
 export async function pairPC(invitation: PCInvitation, saved?: PCInvitation): Promise<PCInvitation> {
@@ -60,7 +60,8 @@ export async function pairPC(invitation: PCInvitation, saved?: PCInvitation): Pr
           clearTimeout(timer)
           log('配对认证成功', 'authenticated')
           resolve({ version: 1, scope: 'pc', pcId: invitation.pcId, wsUrl: invitation.wsUrl,
-            code: '', expiresAt: '', deviceId, token, pcName: reply.data?.pcName || saved?.pcName })
+            code: '', expiresAt: '', deviceId, token, pcName: reply.data?.pcName || saved?.pcName,
+            pcOS: reply.data?.pcOS || saved?.pcOS })
         } catch (_) { fail('电脑返回的配对数据无效') }
       })
       log('开始配对', 'connect')

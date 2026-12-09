@@ -5,6 +5,9 @@ export interface PCHistoryMessage {
   id: string
   text: string
   role: string
+  messageAt?: string
+  model?: string
+  provider?: string
   attachments?: Attachment[]
   blocks?: ContentBlock[]
 }
@@ -16,7 +19,7 @@ export function historyFeed(rows: PCHistoryMessage[]): FeedMessage[] {
     if (row.role === 'user' && (row.text || row.attachments?.length || !row.blocks?.length)) {
       turn = row.id
       const input: InputFeedMessage = { kind: 'input', source: 'terminal', requestId: turn,
-        text: row.text, attachments: row.attachments, status: '' }
+        text: row.text, attachments: row.attachments, status: '', messageAt: row.messageAt }
       messages.push(input)
     }
     for (const block of row.blocks ?? []) {
@@ -25,7 +28,7 @@ export function historyFeed(rows: PCHistoryMessage[]): FeedMessage[] {
     }
     if (row.role === 'assistant' && row.text) {
       const answer: ClaudeFeedMessage = { kind: 'claude', source: 'terminal', requestId: row.id,
-        text: row.text, status: 'done', error: null }
+        text: row.text, status: 'done', error: null, messageAt: row.messageAt, model: row.model, provider: row.provider }
       messages.push(answer)
     }
   }

@@ -15,8 +15,16 @@ export function formatActivityTime(value: string, now: Date = new Date()): strin
   return monthDay
 }
 
-export function formatTurnElapsed(now: number, startedAt: number): string {
-  const total = Math.max(0, Math.floor((now - startedAt) / 1000))
+// 会话消息时间统一使用本地时间 yyyy-MM-dd HH:mm:ss。
+export function formatMessageTime(value: string): string {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+}
+
+export function formatTurnElapsed(now: number, startedAt: number): string {  const total = Math.max(0, Math.floor((now - startedAt) / 1000))
   if (total < 60) return `${total}s`
   const parts: string[] = []
   const hours = Math.floor(total / 3600)

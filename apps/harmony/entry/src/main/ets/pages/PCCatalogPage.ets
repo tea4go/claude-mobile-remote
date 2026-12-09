@@ -1,4 +1,5 @@
 import { PCRenameDialog } from '../components/PCRenameDialog'
+import { FittedPath } from '../components/FittedPath'
 import { maskPairToken } from '../session/projectGroups'
 import { deviceInfo } from '@kit.BasicServicesKit'
 import { decodePCSnapshot, decodeDiagnostic } from '../protocol/decode'
@@ -20,6 +21,7 @@ import { debugLog } from '../debug/log'
 import { ComposerDraft, emptyDraft, validateAttachments } from '../session/attachments'
 import { Attachment, ActionDecision, CommandKind, PermissionMode, QuestionAnswer, ToolDetail } from '../protocol/types'
 import { cloneState, commandStarted, commandAccepted, commandUnknown } from '../session/reducer'
+import type { ModelServiceInfo, ModelServiceList } from '../session/modelServices'
 
 
 import { webSocket } from '@kit.NetworkKit'
@@ -36,6 +38,9 @@ interface DirectoryReply { data: DirectoryListing }
 interface Payload {
   pcOS?: string
   directoryBrowsing?: boolean
+  modelServices?: boolean
+  services?: Array<ModelServiceInfo>
+  selectedId?: string
   turnRequestId?: string
   directory?: string
   sessionId?: string
@@ -74,6 +79,7 @@ interface Request {
   actionId?: string
   toolUseId?: string
   limit?: number
+  serviceId?: string
 }
 
 interface Transcript { baseline: Set<string>; rows: PCHistoryMessage[]; before: string }
@@ -134,6 +140,8 @@ export struct PCCatalogPage {
   @State private choosingDirectory: boolean = false
   @State private browsing: boolean = false
   @State private browseEnabled: boolean = false
+  @State private modelServicesAvailable: boolean = false
+  @State private modelRevision: number = 0
   @State private reading: boolean = false
   @State private browseFailed: boolean = false
   @State private listing: DirectoryListing | null = null
@@ -194,6 +202,7 @@ export struct PCCatalogPage {
     this.ready = false
     this.onlinePaths = []
     this.browseEnabled = false
+    this.modelServicesAvailable = false
     this.navigation++
     this.reading = false
     this.listing = null
@@ -225,6 +234,7 @@ export struct PCCatalogPage {
   }
   aboutToAppear(): void {
     this.mounted = true
+    this.pcOS = this.grant?.pcOS ?? this.invitation.pcOS ?? ''
     this.projects = catalogCache.get(this.invitation.pcId) ?? []
     if (this.projects.length) this.expanded = [this.projects[0].path]
     nativeLifecycle.pcBack = () => { if (this.choosingDirectory) { this.leavePicker(); return true }; if (!this.selected) return false; this.back(); return true }
@@ -290,6 +300,7 @@ export struct PCCatalogPage {
         const reply = JSON.parse(raw) as Reply
         if (reply.version !== 1) return
         if (reply.type === 'catalog_changed') { if (this.selected || this.choosingDirectory) this.catalogDirty = true; else void this.refresh(false); return }
+        if (reply.type === 'model_services_changed') { this.modelRevision += 1; return }
         if (reply.type === 'event') {
           const frame = JSON.parse(raw) as EventReply
           if (!this.selected || frame.sessionId !== this.selected || frame.data.sessionId !== this.selected) return
@@ -324,20 +335,22 @@ export struct PCCatalogPage {
       throw new Error((cause as Error).message)
     }
     if (socket !== this.socket) return
+    const pcOS = typeof data?.pcOS === 'string' && data.pcOS.length > 0 ? data.pcOS : (pc.pcOS ?? '')
     if (reuse) {
-      const updated: PCInvitation = { version: 1, scope: 'pc', pcId: pc.pcId, deviceId: pc.deviceId, token: pc.token, wsUrl: this.invitation.wsUrl, pcName: data?.pcName || pc.pcName, code: '', expiresAt: '' }
+      const updated: PCInvitation = { version: 1, scope: 'pc', pcId: pc.pcId, deviceId: pc.deviceId, token: pc.token, wsUrl: this.invitation.wsUrl, pcName: data?.pcName || pc.pcName, pcOS, code: '', expiresAt: '' }
       await this.saveGrant(updated)
       this.grant = updated
     } else if (!pc.token) {
       if (!data?.deviceId || !data.token) throw new Error('配对失败')
-      const grant: PCInvitation = { version: 1, scope: 'pc', pcId: pc.pcId, wsUrl: pc.wsUrl, code: '', expiresAt: '', deviceId: data.deviceId, token: data.token, pcName: data.pcName }
+      const grant: PCInvitation = { version: 1, scope: 'pc', pcId: pc.pcId, wsUrl: pc.wsUrl, code: '', expiresAt: '', deviceId: data.deviceId, token: data.token, pcName: data.pcName, pcOS }
       await this.saveGrant(grant)
       this.grant = grant
     }
     if (socket !== this.socket) return
     const generation = this.generation
     this.browseEnabled = data?.directoryBrowsing === true
-    this.pcOS = data?.pcOS ?? ''
+    this.modelServicesAvailable = data?.modelServices === true
+    this.pcOS = pcOS
     this.ready = true
     if (this.browsing && this.browseEnabled) void this.browse(this.requestedPath)
     await this.refresh(!this.selected && !this.choosingDirectory)
@@ -488,7 +501,7 @@ export struct PCCatalogPage {
         rows = (data.messages ?? []).concat(rows)
         next = data.before ?? ''
         req.before = next
-      } while (next && (all || (earlier && !rows.some(row => !!row.text.trim() || !!row.attachments?.length))))
+      } while (next && (all || !rows.some(row => !!row.text.trim() || !!row.attachments?.length)))
       const join = !earlier && rows.length ? saved?.rows.findIndex(row => row.id === rows[0].id) ?? -1 : -1
       const combined = earlier ? rows.concat(saved?.rows ?? []) : (saved?.rows.slice(0, Math.max(0, join)) ?? []).concat(rows)
       const unique = new Map<string, PCHistoryMessage>()
@@ -497,6 +510,18 @@ export struct PCCatalogPage {
         before: join >= 0 && saved ? saved.before : next })
       this.redraw()
     } catch (_) { if (gen === this.generation) this.toast('读取会话历史失败') }
+  }
+  private async loadModelServices(): Promise<ModelServiceList> {
+    if (!this.ready || !this.modelServicesAvailable) throw new Error('模型服务不可用')
+    const data = (JSON.parse(await this.send(this.target('model_services'))) as Reply).data
+    return { services: data?.services ?? [], selectedId: data?.selectedId ?? '' }
+  }
+  private async selectModelService(serviceId: string): Promise<ModelServiceList> {
+    if (!this.ready || !this.modelServicesAvailable) throw new Error('模型服务不可用')
+    const req = this.target('select_model_service')
+    req.serviceId = serviceId
+    const data = (JSON.parse(await this.send(req)) as Reply).data
+    return { services: data?.services ?? [], selectedId: data?.selectedId ?? '' }
   }
   private open(path: string, id: string, title: string): void {
     if (!nativeLifecycle.foreground) { this.onRequireAccount(() => this.open(path, id, title)); return }
@@ -804,9 +829,9 @@ export struct PCCatalogPage {
       Column({ space: 2 }) {
         Row({ space: 6 }) {
           Image(this.expanded.includes(path) ? $r('app.media.folder_open') : $r('app.media.folder_closed')).width(16).height(16)
-          Text(path.split(/[\\/]/).filter(part => !!part).pop() || path).fontSize(17).fontWeight(FontWeight.Bold).maxLines(1)
+        Text(path.split(/[\\/]/).filter(part => !!part).pop() || path).fontSize(17).fontWeight(FontWeight.Bold).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         }
-        Text(path).fontSize(12).fontColor($r('app.color.text_secondary')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        FittedPath({ path: path })
       }.alignItems(HorizontalAlign.Start).layoutWeight(1).onClick(() => {
         this.expanded = this.expanded.includes(path) ? this.expanded.filter(value => value !== path) : this.expanded.concat([path])
       })
@@ -816,7 +841,10 @@ export struct PCCatalogPage {
   @Builder destination(name: string) {
     NavDestination() {
     if (name === 'detail') {
-      SessionPage({ loadingEarlier: this.loadingEarlier, managementFeedback: this.detailNotice, earlierAvailable: this.ready && this.earlierAvailable, debugEnabled: this.debugEnabled, onDebugOpen: this.onDebugOpen, title: this.title, state: this.display, draft: this.draft, questionAnswers: this.answers,
+      SessionPage({ loadingEarlier: this.loadingEarlier, managementFeedback: this.detailNotice, earlierAvailable: this.ready && this.earlierAvailable,
+        modelServicesAvailable: this.ready && this.modelServicesAvailable, modelRevision: this.modelRevision,
+        onLoadModelServices: () => this.loadModelServices(), onSelectModelService: (id: string) => this.selectModelService(id),
+        debugEnabled: this.debugEnabled, onDebugOpen: this.onDebugOpen, title: this.title, state: this.display, draft: this.draft, questionAnswers: this.answers,
         selecting: this.selecting, speechActive: this.speechActive,
         onEarlier: () => { void this.history(true) }, onFirst: () => this.history(true, true), onRefreshHistory: () => { void this.history(false) },
         onBack: () => this.back(), onHome: this.onExit,
@@ -881,7 +909,7 @@ export struct PCCatalogPage {
                 Text(this.invitation.wsUrl.split('/')[2].replace(/:[0-9]+$/, '')).fontSize(12).fontColor($r('app.color.text_secondary'))
                 Text(this.ready ? '● 已连接' : '暂未连接').fontSize(11).fontColor(this.ready ? $r('app.color.success') : $r('app.color.text_secondary'))
               }.alignItems(HorizontalAlign.End)
-            }.width('100%').height(64).padding(10).borderRadius(16).backgroundColor($r('app.color.surface'))
+            }.width('100%').height(64).padding(10).backgroundColor($r('app.color.surface'))
           }.swipeAction({ end: this.editComputerButton() }).borderRadius(18).clip(true)
         }.height(64)
         Refresh({ refreshing: this.refreshing }) {
@@ -906,7 +934,7 @@ export struct PCCatalogPage {
                         if (item.lastModified > 0 && item.lastModified <= 8.64e15) {
                           Text(formatPCActivityTime(new Date(item.lastModified).toISOString())).fontSize(12)
                         }
-                      }.padding(12).borderRadius(12).backgroundColor($r('app.color.surface')).onClick(() => this.open(project.path, item.sessionId, item.title))
+                      }.padding(12).backgroundColor($r('app.color.surface')).onClick(() => this.open(project.path, item.sessionId, item.title))
                     }.swipeAction({ end: this.actions(project.path, item) }).borderRadius(12).clip(true).margin({ top: 4, bottom: 4 })
                   }, (item: SessionSummary) => JSON.stringify(item))
                 }

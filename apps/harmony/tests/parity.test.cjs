@@ -1301,6 +1301,46 @@ test('PC history keeps image bytes and tool results in the originating turn', ()
   assert.equal(rows[1].requestId, rows[2].requestId)
 })
 
+test('PC history keeps message time, model and recorded provider', () => {
+  const { historyFeed } = load('session/pcHistory')
+  const rows = historyFeed([
+    { id: 'u', role: 'user', text: 'hi', messageAt: '2026-12-09T06:38:14.000Z' },
+    { id: 'a', role: 'assistant', text: 'yo', messageAt: '2026-12-09T06:38:17.000Z', model: 'm-1', provider: 'Prov' },
+  ])
+  assert.equal(rows[0].messageAt, '2026-12-09T06:38:14.000Z')
+  assert.equal(rows[1].model, 'm-1')
+  assert.equal(rows[1].provider, 'Prov')
+  assert.equal(rows[1].messageAt, '2026-12-09T06:38:17.000Z')
+})
+
+test('directory paths keep the first and last segments, including Windows paths', () => {
+  const { fitPath } = load('session/pathFit')
+  const measure = (value) => Array.from(value).length
+  const cases = [
+    ['/Users/person/project/test-connect', '/Users/.../test-connect'],
+    ['/home/person/work/data', '/home/.../data'],
+    ['C:\\Users\\person\\work\\data', 'C:\\...\\data'],
+    ['\\\\server\\share\\dir\\project', '\\\\server\\...\\project'],
+  ]
+  for (const [path, compact] of cases) {
+    assert.equal(fitPath(path, measure(path), measure), path)
+    assert.equal(fitPath(path, measure(compact), measure), compact)
+    const wider = fitPath(path, measure(compact) + 2, measure)
+    assert.equal(measure(wider), measure(compact) + 2)
+    const narrow = fitPath(path, 8, measure)
+    assert.ok(narrow.includes('...'))
+    assert.ok(measure(narrow) <= 8)
+    assert.ok(path.endsWith(narrow.split('...')[1]))
+  }
+})
+
+test('message time uses local yyyy-MM-dd HH:mm:ss and rejects invalid values', () => {
+  const { formatMessageTime } = load('ui/activityTime')
+  assert.equal(formatMessageTime(new Date(2026, 11, 9, 14, 38, 17).toISOString()), '2026-12-09 14:38:17')
+  assert.equal(formatMessageTime(''), '')
+  assert.equal(formatMessageTime('invalid'), '')
+})
+
 test('PC catalog can finish after history and stale replies cannot settle another request', async () => {
   const requests = new (load('protocol/pcRequests').PCRequests)()
   const catalog = requests.wait('catalog', 500)

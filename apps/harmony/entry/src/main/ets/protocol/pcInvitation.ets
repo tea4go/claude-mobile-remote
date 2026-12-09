@@ -7,6 +7,7 @@ export interface PCInvitation {
   deviceId?: string
   token?: string
   pcName?: string
+  pcOS?: string
   expiresAt: string
 }
 

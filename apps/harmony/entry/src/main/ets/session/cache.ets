@@ -63,7 +63,9 @@ function displayMessage(message: FeedMessage): FeedMessage | null {
       })
       return { kind: 'input', requestId: message.requestId, source: message.source, text: message.text, messageAt, attachments, processingStarted: message.processingStarted !== false, status: message.status === 'unknown' ? 'unknown' : 'accepted' }
     }
-    return { kind: 'claude', requestId: message.requestId, source: message.source, text: message.text, messageAt, model: validText(message.model, 128) ? message.model : undefined,
+    return { kind: 'claude', requestId: message.requestId, source: message.source, text: message.text, messageAt,
+      model: validText(message.model, 128) ? message.model : undefined,
+      provider: validText(message.provider, 128) ? message.provider : undefined,
       status: message.status === 'failed' || message.status === 'cancelled' ? message.status : 'done', error: null }
   }
   if (message.kind === 'block' || message.kind === 'answer') {

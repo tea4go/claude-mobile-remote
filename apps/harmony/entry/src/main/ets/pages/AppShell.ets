@@ -1235,7 +1235,7 @@ export struct AppShell {
       } catch (_) { promptAction.showToast({ message: '修改后的地址未找到原电脑，请检查连接设置' }); return }
     }
     const target: PCInvitation = { version: 1, scope: 'pc', code: '', expiresAt: '', pcId: pc.pcId,
-      deviceId: pc.deviceId, token: pc.token, pcName: profile?.name || pc.pcName,
+      deviceId: pc.deviceId, token: pc.token, pcName: profile?.name || pc.pcName, pcOS: pc.pcOS,
       wsUrl }
     if (this.alive && nativeLifecycle.foreground) this.getUIContext().animateTo({ duration: 220 }, () => { this.pcPair = target })
   }
@@ -1269,7 +1269,7 @@ export struct AppShell {
         if (pc && profile.ip !== pc.wsUrl.split('/')[2]) {
           const checked = await verifyPCAddress(profile.ip, pc)
           const updated: PCInvitation = { version: 1, scope: 'pc', pcId: pc.pcId, deviceId: pc.deviceId,
-            token: pc.token, wsUrl: checked.wsUrl, pcName: pc.pcName, code: '', expiresAt: '' }
+            token: pc.token, wsUrl: checked.wsUrl, pcName: pc.pcName, pcOS: pc.pcOS, code: '', expiresAt: '' }
           if (!this.storage) throw new Error('安全存储不可用')
           this.pcComputers = await this.storage.saveComputer(updated)
         }

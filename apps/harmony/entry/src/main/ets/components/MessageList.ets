@@ -8,12 +8,13 @@ import { FeedDataSource, feedRenderKey, projectFeed, type FeedRow, type Activity
 import { toolNamesByTurn, toolNameForResult, toolStatusesByTurn } from '../session/stepIndex'
 import { messageSelection } from '../ui/messageSelection'
 import { inputDisplayText } from '../session/inputDisplay'
+import { formatMessageTime } from '../ui/activityTime'
 import type {
   Attachment,
   ContentBlock,
   ResolvedAnswer, SubagentTask, ToolDetail, ToolResultContentBlock,
 } from '../protocol/types'
-import type { FeedMessage, BlockFeedMessage } from '../session/model'
+import type { FeedMessage, BlockFeedMessage, ClaudeFeedMessage } from '../session/model'
 
 function blockTitle(block: ContentBlock, requestId: string, tools: Map<string, string>): string {
   if (block.kind === 'thinking') return '思考过程'
@@ -78,6 +79,7 @@ export struct MessageList {
   private touched: boolean = false
   private mounted: boolean = false
   private jumping: boolean = false
+  private earlierRequested: boolean = false
   private followTimer: number = -1
 
   aboutToAppear(): void {
@@ -104,6 +106,7 @@ export struct MessageList {
     const previous = this.previousMessages
     this.previousMessages = this.messages
     const initial = !this.touched && previous.length === 0 && this.messages.length > 0
+    if (initial) this.earlierRequested = false
     if ((initial || this.atEnd) && this.messages.length > 0 && !this.jumping && this.followTimer === -1) {
       this.followTimer = setTimeout(() => {
         this.followTimer = -1
@@ -166,6 +169,30 @@ export struct MessageList {
     return Math.ceil(width) + 24
   }
 
+  private messageTime(at: string | undefined): string {
+    return formatMessageTime(at ?? '')
+  }
+
+  private showEarlierButton(): boolean {
+    return this.earlierAvailable && this.atTop && this.atEnd
+  }
+
+  private requestEarlier(): void {
+    if (!this.earlierAvailable || this.loadingEarlier || this.jumping || !this.touched || this.earlierRequested) return
+    this.earlierRequested = true
+    this.onEarlier()
+  }
+
+  // 厂商、模型和时间属于回复的元数据，放在正文下方；缺少厂商时不回填当前配置。
+  private replyMeta(message: ClaudeFeedMessage): string {
+    const parts: Array<string> = []
+    if (message.provider !== undefined && message.provider.length > 0) parts.push(message.provider)
+    if (message.model !== undefined && message.model.length > 0) parts.push(message.model)
+    const time = this.messageTime(message.messageAt)
+    if (time.length > 0) parts.push(time)
+    return parts.join(' · ')
+  }
+
   @Builder
   private scrollButton(top: boolean): void {
     Button({ type: ButtonType.Circle }) {
@@ -202,6 +229,10 @@ export struct MessageList {
                 }.padding({ left: 12, right: 12, top: 8, bottom: 8 })
                   .width(this.inputBubbleWidth(inputDisplayText(message.text), (message.attachments?.length ?? 0) > 0))
                   .constraintSize({ maxWidth: '100%' }).backgroundColor($r('app.color.primary_fill')).borderRadius(16)
+                if (this.messageTime(message.messageAt).length > 0) {
+                  Text(this.messageTime(message.messageAt)).fontSize(12).fontColor($r('app.color.text_secondary'))
+                    .width('100%').textAlign(TextAlign.End)
+                }
                 if (inputStatusLabel(message, this.connected).length > 0) {
                   Text(inputStatusLabel(message, this.connected)).fontSize(12).fontColor($r('app.color.text_secondary')).width('100%').textAlign(TextAlign.End)
                 }
@@ -248,7 +279,7 @@ export struct MessageList {
             Text('步骤').fontSize(13)
           } else if (message.text.trim().length > 0 || message.status === 'streaming' || message.status === 'failed' || message.status === 'cancelled') {
             Column({ space: 8 }) {
-              Row({ space: 6 }) { Image($r('app.media.claude_mark')).width(18).height(18); Text(message.model ? 'Claude · ' + message.model : 'Claude').fontSize(12).fontColor($r('app.color.text_secondary')) }.width('100%')
+              Row({ space: 6 }) { Image($r('app.media.claude_mark')).width(18).height(18); Text('Claude').fontSize(12).fontColor($r('app.color.text_secondary')) }.width('100%')
 
               if (message.text.trim().length > 0) {
                 Column({ space: 10 }) {
@@ -259,6 +290,11 @@ export struct MessageList {
                     .backgroundColor($r('app.color.surface_blue')).borderRadius(8)
                 }.padding(14).width('100%').alignItems(HorizontalAlign.Start)
                   .backgroundColor($r('app.color.surface')).borderRadius(16)
+              }
+
+              if (this.replyMeta(message).length > 0) {
+                Text(this.replyMeta(message)).fontSize(12).fontColor($r('app.color.text_secondary'))
+                  .width('100%').maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
               }
 
               if (message.status === 'streaming') { LoadingProgress().width(20).height(20) }
@@ -290,17 +326,23 @@ export struct MessageList {
     .id('message-list')
     .width('100%')
     .height('100%')
+    .padding({ top: this.showEarlierButton() ? 52 : 0 })
     .cachedCount(2)
     .clip(true)
     .onTouch((event: TouchEvent) => { if (event.type === TouchType.Move) this.touched = true })
-    .onScroll(() => { messageSelection.refresh(); this.atTop = this.scroller.currentOffset().yOffset <= 1; this.atEnd = this.scroller.isAtEnd(); this.onAtBottom(this.atEnd) })
+    .onScroll(() => {
+      messageSelection.refresh()
+      const y = this.scroller.currentOffset().yOffset
+      this.atTop = y <= 1
+      this.atEnd = this.scroller.isAtEnd()
+      this.onAtBottom(this.atEnd)
+      if (y > 48) this.earlierRequested = false
+      else this.requestEarlier()
+    })
     .onScrollIndex((start: number) => { this.firstVisible = Math.max(0, start) })
     .onReachEnd(() => { this.atEnd = true; this.onAtBottom(true) })
-    .onReachStart(() => { this.atTop = true; if (this.touched && !this.jumping && this.messages.length > 0) this.onEarlier() })
+    .onReachStart(() => { this.atTop = true; this.requestEarlier() })
     Column({ space: 8 }) {
-      if (this.loadingEarlier && this.atTop) {
-        LoadingProgress().width(24).height(24)
-      }
       if (!this.atTop) {
         this.scrollButton(true)
       }
@@ -308,6 +350,18 @@ export struct MessageList {
         this.scrollButton(false)
       }
     }.padding({ right: 16, bottom: 12 })
+    Column() {
+      if (this.loadingEarlier) {
+        LoadingProgress().width(24).height(24).accessibilityText('正在加载更早消息')
+      } else if (this.showEarlierButton()) {
+        Button('加载更早消息', { type: ButtonType.Normal })
+          .height(36).padding({ left: 18, right: 18 }).fontSize(14)
+          .fontColor($r('app.color.primary')).backgroundColor($r('app.color.surface'))
+          .border({ width: 1, color: $r('app.color.primary'), radius: 18 })
+          .enabled(!this.loadingEarlier).onClick(() => this.onEarlier())
+      }
+    }.width('100%').alignItems(HorizontalAlign.Center).padding({ top: 8 })
+      .align(Alignment.Top).hitTestBehavior(HitTestMode.Transparent)
     }.width('100%').height('100%')
   }
 }
@@ -591,7 +645,6 @@ export struct ActivityOverlay {
             Blank().width(36).height(5).backgroundColor($r('app.color.border')).borderRadius(3).margin({ top: 10, bottom: 10 })
             Row({ space: 8 }) {
               Text(stepSummary(this.selectedActivity as ActivityFeedGroup)).fontSize(18).fontWeight(FontWeight.Medium).layoutWeight(1)
-              if (this.debugEnabled) { Button('调试').height(44).onClick(() => this.onDebugOpen()) }
               Button({ type: ButtonType.Normal }) { Image($r('app.media.drawer_close')).width(18).height(18) }
                 .width(40).height(40).padding(0).border({ width: 1, color: '#e9eef5', radius: 20 })
                 .backgroundColor('#f8fafc').accessibilityText('关闭步骤')

@@ -10,6 +10,7 @@ import { nativeLifecycle } from '../native/lifecycle'
 import { defaultSessionName, type SessionRecord } from '../session/records'
 import { computerAddress, groupSessions, maskPairToken, type PCGroup, type PCProbeResult, type ProjectGroup, type PCProfile } from '../session/projectGroups'
 import { ProjectListDataSource, projectListRows, type ProjectListRow } from '../ui/projectListDataSource'
+import { FittedPath } from '../components/FittedPath'
 
 function titleOf(record: SessionRecord): string {
   if (record.customName === true || (record.customName === undefined && record.name !== defaultSessionName(record.sessionId))) return record.name
@@ -395,10 +396,8 @@ export struct SessionListPage {
                   Column() {
                     Row({ space: 8 }) {
                       Column({ space: 4 }) {
-                        Row({ space: 6 }) { Image(this.collapsed.indexOf((row.project as ProjectGroup).key) >= 0 ? $r('app.media.directory_collapse') : $r('app.media.directory_expand')).width(16).height(16); Text((row.project as ProjectGroup).title).fontSize(15).fontWeight(FontWeight.Medium).layoutWeight(1).maxLines(1) }.width('100%')
-                        Text(row.project.cwd.length > 0 ? row.project.cwd : '工作目录未知').fontSize(12)
-                          .fontColor(SECONDARY).maxLines(1).ellipsisMode(EllipsisMode.CENTER)
-                          .textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+                        Row({ space: 6 }) { Image(this.collapsed.indexOf((row.project as ProjectGroup).key) >= 0 ? $r('app.media.directory_collapse') : $r('app.media.directory_expand')).width(16).height(16); Text((row.project as ProjectGroup).title).fontSize(15).fontWeight(FontWeight.Medium).layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }) }.width('100%')
+                        FittedPath({ path: row.project.cwd.length > 0 ? row.project.cwd : '工作目录未知' })
                       }.layoutWeight(1).alignItems(HorizontalAlign.Start).onClick(() => {
                         const project = row.project as ProjectGroup
                         this.collapsed = this.collapsed.indexOf(project.key) >= 0 ? this.collapsed.filter((key: string) => key !== project.key) : this.collapsed.concat([project.key])
