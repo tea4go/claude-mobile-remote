@@ -62,7 +62,15 @@ func runPC(ctx context.Context, args []string, input io.Reader, output, errOut i
 	sessions := &pcSessions{ctx: sessionCtx, build: buildHost, active: make(map[string]*session.Controller)}
 	defer sessions.Close()
 	defer cancelSessions()
-	service, err := pcremote.NewServiceWithCreator(id, filepath.Join(dir, "claude-mobile-remote", "pc-devices.json"), sessions)
+	store, err := pcremote.DefaultDeviceStorePath()
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	// Keep grants from older CLI versions and share them with a desktop host
+	// exposing the same PC identity.
+	_ = pcremote.MigrateDeviceGrants(id, store, filepath.Join(dir, "claude-mobile-remote", "pc-devices.json"))
+	service, err := pcremote.NewServiceWithCreator(id, store, sessions)
 	if err == nil {
 		err = servePC(ctx, ln, service, "ws://"+net.JoinHostPort(*host, "8766")+"/pc", input, output)
 	}

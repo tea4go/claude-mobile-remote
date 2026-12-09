@@ -45,12 +45,22 @@ func Name() string {
 	return name
 }
 
-func PCID() (string, error) {
+// ConfigDir is the host-independent directory shared by the CLI and desktop
+// hosts. Identity and device grants must outlive a host build or brand change.
+func ConfigDir() (string, error) {
 	configDir, err := os.UserConfigDir()
 	if err != nil {
 		return "", fmt.Errorf("resolve user config directory: %w", err)
 	}
-	return loadOrCreatePCID(filepath.Join(configDir, "claude-mobile-remote", "pc-id"))
+	return filepath.Join(configDir, "claude-mobile-remote"), nil
+}
+
+func PCID() (string, error) {
+	dir, err := ConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return loadOrCreatePCID(filepath.Join(dir, "pc-id"))
 }
 
 func loadOrCreatePCID(path string) (string, error) {
