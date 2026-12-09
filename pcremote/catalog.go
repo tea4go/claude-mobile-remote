@@ -71,6 +71,9 @@ func ReadCatalog(created []string) (Catalog, error) {
 }
 
 type TextMessage struct {
+	MessageAt   string                  `json:"messageAt,omitempty"`
+	Provider    string                  `json:"provider,omitempty"`
+	Model       string                  `json:"model,omitempty"`
 	Blocks      []protocol.ContentBlock `json:"blocks,omitempty"`
 	Attachments []protocol.Attachment   `json:"attachments,omitempty"`
 	ID          string                  `json:"id"`
@@ -137,7 +140,13 @@ func (c Catalog) History(directory, id, before string, limit int) (HistoryPage, 
 			}
 		}
 		if body := strings.Join(parts, "\n"); body != "" || len(images) > 0 || len(blocks) > 0 {
-			visible = append(visible, TextMessage{ID: m.UUID, Role: m.Type, Text: body, Attachments: images, Blocks: blocks})
+			var at string
+			if timed, ok := any(m).(interface{ TranscriptTimestamp() string }); ok {
+				at = timed.TranscriptTimestamp()
+			}
+			model, _ := m.RawMessage["model"].(string)
+			provider, _ := m.RawMessage["provider"].(string)
+			visible = append(visible, TextMessage{MessageAt: at, Model: model, Provider: provider, ID: m.UUID, Role: m.Type, Text: body, Attachments: images, Blocks: blocks})
 		}
 	}
 	end := len(visible)
