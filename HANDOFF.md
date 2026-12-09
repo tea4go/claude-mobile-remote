@@ -4,7 +4,19 @@
 
 ## 当前执行
 
-- **iOS / Android 改名（2026-12-09）**：统一应用显示名为 ccPocket，核对极光和 TestFlight 的现有应用记录。本地名称和 Android 发包校验已更新，Web 构建及双端 cap copy 通过。用户已在 App Store Connect 将名称改为 ccPocket。edo 推送标题源码及测试已更新，push 和 notify-server 测试通过。已通过 SSH 6443 部署 edo，保留旧程序备份，服务及桥接 active，healthz 204。名称检查覆盖三端源码、原生资源及发包脚本，应用可见位置未发现旧名称；开发脚本、签名证书名称和历史资料保留旧文字。桌面名称和实际推送标题待真机验收，尚未发包。
+- **SDK v0.1.7（2026-12-09）**：`claude-agent-sdk-go` 已发布 v0.1.7，包含逐条消息 `timestamp` 与 `TranscriptTimestamp()`。本仓库 `go.mod` / `go.mod.base` 已升级到 v0.1.7，PC 历史时间读取使用 SDK 新接口。SDK 仓库 `main` 提交 `db20330`，tag 由用户完成发布；共享 `pcremote`、`hostinfo` 及 CLI 包测试通过。
+
+- **12 月 9 日 Harmony 真机问题 1–4（2026-12-09）**：设备授权改为永久有效并存入与 PC 身份同级的稳定目录，独立 CLI 与 WhaleTerm 共用，宿主启动时合并旧 WhaleTerm/QShell/`pc-devices.json` 中同一 PC 身份的设备授权；需重新构建 WhaleTerm 后生效，已丢失的授权仍需重新配对一次。Harmony 授权保存 `pcOS`，断开或冷启动仍显示原系统图标。详情距顶部 48vp 即自动加载更早历史，加载动画移到顶部居中。重命名会话弹窗“取消”改为描边次要按钮。Harmony 140 项测试、29 个文件检查、共享 `pcremote`/`hostinfo` Go 测试、CLI 包测试及 WhaleTerm 主程序编译通过；本机无 DevEco 工具链，ArkUI 编译与 HAP 未执行。[问题记录](docs/testing/2026-12-09-pc-wide-harmony-follow-up.md#12-月-9-日-harmonyos-真机问题)。
+
+- **Harmony 真机安装（2026-12-09）**：当前源码隔离构建调试包 1000056，包完整性、签名和 Profile 校验通过；HDC 保留数据覆盖安装并启动成功。界面及 PC 联调待用户真机验收。
+
+- **12 月 9 日 iOS 问题同步 Harmony（2026-12-09）**：已同步目录尾段优先截断（含 Windows 路径）、PC 目录左滑内层圆角、首屏纯步骤页继续向前查询与居中补加载按钮、消息时间与回复厂商/模型/时间置底、移除步骤抽屉调试按钮，以及模型服务能力位、通知、读取/切换请求与输入栏单层面板。已读取认证 `modelServices` 能力位，收到 `model_services_changed` 时刷新面板。Harmony 逻辑测试 140 项和 29 个协议/状态文件检查通过；本机无 DevEco 工具链，ArkUI 编译与 HAP 构建未执行，真机与 PC 联调待用户验证。[同步记录](docs/testing/2026-12-09-pc-wide-harmony-follow-up.md)。
+
+- **12 月 9 日 iOS 测试问题2**：历史补加载按钮改为居中描边按钮；模型服务入口改为输入栏麦克风左侧的 choose-model 图标，抽屉改为单层列表，保留刷新、切换和桌面配置变化通知；消息时间统一为 yyyy-MM-dd HH:mm:ss，回复的厂商、模型和时间移到正文下方。缺少厂商的历史只显示模型和时间，未按当前配置回填。移动端 791 项测试、生产构建和 iOS 资源复制通过；真机样式与交互待复测。[测试记录](docs/testing/2026-12-09-pc-wide-ios-follow-up.md#测试问题2-处理)。
+
+- **12 月 9 日 iOS 跟进**：已接入项目配置优先、全局兜底的桌面模型服务切换、配置变化通知和手机单面板刷新。共享服务 Go 竞态、WhaleTerm 宿主包、SDK 历史测试、项目/全局配置模拟、移动端 786 项测试及生产构建通过，已复制 iOS 资源。指定会话全部 157 条记录有时间、81 条有模型、无提供商字段，无法追溯实际提供商。本地构建使用工作区依赖。待真机验证桌面与手机互切后的实际调用、目录和历史交互。[测试记录](docs/testing/2026-12-09-pc-wide-ios-follow-up.md)。
+
+- **iOS / Android 改名（2026-12-09）**：统一应用显示名为 ccPocket，核对极光和 TestFlight 的现有应用记录。本地名称和 Android 发包校验已更新，Web 构建及双端 cap copy 通过。用户已在 App Store Connect 将名称改为 ccPocket。edo 推送标题源码及测试已更新，push 和 notify-server 测试通过。已通过 SSH 6443 部署 edo，保留旧程序备份，服务及桥接 active，healthz 204。名称检查覆盖三端源码、原生资源及发包脚本，应用可见位置未发现旧名称；开发脚本、签名证书名称和历史资料保留旧文字。iOS TestFlight 构建与上传已增加归档和 IPA 名称校验，旧名称归档会被拒绝，6 项脚本测试通过。历史签名归档保留原样，改名需重新构建签名包。桌面名称和实际推送标题待真机验收，尚未发包。
 
 - **1.2.0 三端测试发包（2026-12-08）**：iOS 26 已获 Apple 接收并开始处理；HarmonyOS 1000055 邀请测试 APP、Android 14 华为推送 APK 已签名验签并归档。共享端 784 项测试、Harmony 135 项及 27 文件逻辑检查、三包完整性核验通过；修正一个已移除状态占位图标的旧测试断言。更新列表、产物和校验值位于 `.local-tools/releases/20261208-v1.2.0-test/run/`；TestFlight 测试组、两端后台分发及真机验收待完成。[发包记录](docs/testing/2026-12-08-mobile-1.2.0-test-release.md)。
 
@@ -135,7 +147,7 @@
 
 - **新版 PC 服务**：检查换 IP 保持原授权、自动或下拉重连、目录省略号、返回手势、真实 Claude 原 ID 持久化、活跃轮次历史重叠、原生媒体和桌面双向状态。按[测试清单](docs/testing/2026-12-03-pc-wide-ios-follow-up.md)逐项记录；Android 待真机验收，HarmonyOS 待移植。
 - **第 2.5 项**：测试问题5已接入宿主改名和删除方法，待使用测试会话验收。
-- **SDK 依赖**：本地 `go.mod` 使用工作区 SDK 替换。正式依赖基准待 SDK 新版本发布后更新。
+- **SDK 依赖**：已升级到 `claude-agent-sdk-go v0.1.7`，`go.mod.base` 同步；本机 `go.mod` 不含本地替换。下载依赖时若 `sum.golang.org` 超时，使用 `GOPROXY=direct GOSUMDB=off`。
 - **旧协议兼容**：继续跟踪移动端重连消息顺序问题。v17 改造曾暂停并回退，恢复前重新确认方案。旧端真机复测涉及离线冷启动、锁屏续答、工具详情、旧 PC 降级和 VPN 门禁，详见归档与对应测试记录。
 - **分发**：Android 13 和 HarmonyOS 1000037 测试包已签名归档，待后台分发和设备验收。HarmonyOS 正式包、隐私入口和设备类型的验收按[正式发包手册](docs/harmony-release.md)及归档跟踪。[1.1.6 发包记录](docs/testing/2026-12-02-mobile-1.1.6-test-release.md)
 
@@ -145,7 +157,7 @@
 | --- | --- |
 | PC 配对、目录、历史、续聊 | [PC 级设计](docs/specs/2026-12-03-pc-wide-remote-service-design.md)、[实施计划](docs/plans/2026-12-03-pc-wide-remote-service-plan.md)、D144–D147 |
 | iOS 当前问题和复测步骤 | [iOS 第二轮测试清单](docs/testing/2026-12-03-pc-wide-ios-follow-up.md) |
-| HarmonyOS 当前问题和复测步骤 | [HarmonyOS 测试问题清单](docs/testing/2026-12-07-pc-wide-harmony-follow-up.md)、[功能复核与真机验收](docs/testing/2026-12-07-harmony-pc-parity.md) |
+| HarmonyOS 当前问题和复测步骤 | [HarmonyOS 测试问题清单](docs/testing/2026-12-07-pc-wide-harmony-follow-up.md)、[功能复核与真机验收](docs/testing/2026-12-07-harmony-pc-parity.md)、[12 月 9 日 iOS 问题同步](docs/testing/2026-12-09-pc-wide-harmony-follow-up.md) |
 | 旧版与发布的详细执行记录 | [2026-12-03 快照](docs/HANDOFF-archive-2026-12-03.md)、[2026-11-25 快照](docs/HANDOFF-archive-2026-11-25.md)、[早期归档](docs/HANDOFF-archive.md) |
 | 旧版遗留事项 | 快照内搜索「待验收与后续」「重连」「HarmonyOS」或对应阶段、版本。包括图片重启恢复、SDK 超限、Intel Mac、旧版 PC 标识和断线 replay。 |
 
