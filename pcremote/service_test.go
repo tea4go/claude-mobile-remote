@@ -314,6 +314,10 @@ func (h actionTestHost) ActionSession(dir, id string) (ActionSession, error) {
 	return h.action, nil
 }
 
+func (h actionTestHost) ClaudeModelServices(_ context.Context, dir, id, selected string) (ModelServices, error) {
+	return ModelServices{Services: []ModelService{{ID: "test", Name: "Service"}}, SelectedID: selected}, nil
+}
+
 func TestPCMultiplexesSessions(t *testing.T) {
 	live := multiplexTestHost{streams: map[string]chan protocol.Event{
 		"a": make(chan protocol.Event, 1),
@@ -363,6 +367,10 @@ func TestPCMultiplexesSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	send(request{Type: "pair", Code: code, WatchCatalog: true})
+	selected := send(request{Type: "select_model_service", Directory: "dir", SessionID: "a", ServiceID: "test"})
+	if selected["data"].(map[string]any)["selectedId"] != "test" {
+		t.Fatal("selection lost")
+	}
 	host.changes.Notify()
 	if frame := read(); frame["type"] != "catalog_changed" || len(frame) != 2 {
 		t.Fatalf("unexpected notification %v", frame)
@@ -371,13 +379,19 @@ func TestPCMultiplexesSessions(t *testing.T) {
 		Answers: []protocol.QuestionAnswer{{QuestionID: "scope", Values: []string{"chosen"}}}}
 	bad := answer
 	bad.SessionID = "b"
-	for _, invalid := range []request{bad, {Type: "resolve_action", Directory: "dir", SessionID: "a", ActionID: "expired", Decision: protocol.DecisionDeny}} {
+	for _, invalid := range []request{bad, {Type: "select_model_service", Directory: "other", SessionID: "a", ServiceID: "test"}, {Type: "select_model_service", Directory: "dir", SessionID: "a"}, {Type: "resolve_action", Directory: "dir", SessionID: "a", ActionID: "expired", Decision: protocol.DecisionDeny}} {
 		invalid.Version, invalid.RequestID = 1, "reject"
 		if err := conn.WriteJSON(invalid); err != nil {
 			t.Fatal(err)
 		}
 		var frame map[string]any
-		if err := conn.ReadJSON(&frame); err != nil || frame["error"] != "action_rejected" {
+		expected := "action_rejected"
+		if invalid.Directory == "other" {
+			expected = "session_unavailable"
+		} else if invalid.Type == "select_model_service" {
+			expected = "invalid_service"
+		}
+		if err := conn.ReadJSON(&frame); err != nil || frame["error"] != expected {
 			t.Fatalf("expected action rejection, got %v (%v)", frame, err)
 		}
 	}

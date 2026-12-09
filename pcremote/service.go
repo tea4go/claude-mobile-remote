@@ -247,7 +247,23 @@ func (s *Service) Close() {
 	}
 }
 
+type ModelService struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Model string `json:"model"`
+}
+
+type ModelServices struct {
+	Services   []ModelService `json:"services"`
+	SelectedID string         `json:"selectedId"`
+}
+
+type ModelServiceHost interface {
+	ClaudeModelServices(context.Context, string, string, string) (ModelServices, error)
+}
+
 type request struct {
+	ServiceID                                                                  string                    `json:"serviceId"`
 	WatchCatalog                                                               bool                      `json:"watchCatalog,omitempty"`
 	ToolUseID                                                                  string                    `json:"toolUseId,omitempty"`
 	TurnRequestID                                                              string                    `json:"turnRequestId,omitempty"`
@@ -472,22 +488,31 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				terminate = true
 			} else {
 				authenticated = true
-				if host, ok := s.creator.(interface{ CatalogChanges() *CatalogChanges }); ok && req.WatchCatalog {
-					changes, stop := host.CatalogChanges().subscribe()
-					defer stop()
+				watchChanges := func(source *CatalogChanges, kind string) func() {
+					changes, stop := source.subscribe()
 					go func() {
 						for range changes {
-							if write(map[string]any{"version": 1, "type": "catalog_changed"}) != nil {
+							if write(map[string]any{"version": 1, "type": kind}) != nil {
 								c.Close()
 								return
 							}
 						}
 					}()
+					return stop
+				}
+				if host, ok := s.creator.(interface{ CatalogChanges() *CatalogChanges }); ok && req.WatchCatalog {
+					defer watchChanges(host.CatalogChanges(), "catalog_changed")()
+				}
+				if host, ok := s.creator.(interface{ ModelServiceChanges() *CatalogChanges }); ok && req.WatchCatalog {
+					defer watchChanges(host.ModelServiceChanges(), "model_services_changed")()
 				}
 				c.SetReadLimit(int64(protocol.MaxAttachmentWireBytes))
 				data := make(map[string]any, len(credentials)+1)
 				for key, value := range credentials {
 					data[key] = value
+				}
+				if _, ok := s.creator.(ModelServiceHost); ok {
+					data["modelServices"] = true
 				}
 				if canBrowse {
 					data["directoryBrowsing"] = true
@@ -640,6 +665,22 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					s.applyCatalogLiveStatuses(&next)
 					catalog = next
 					response["data"] = catalog
+				}
+			case "model_services", "select_model_service":
+				host, ok := s.creator.(ModelServiceHost)
+				if !ok || !s.maySubscribe(device, req, catalog) {
+					response["error"] = "session_unavailable"
+					break
+				}
+				if (req.Type == "select_model_service") != (req.ServiceID != "") {
+					response["error"] = "invalid_service"
+					break
+				}
+				result, err := host.ClaudeModelServices(r.Context(), req.Directory, req.SessionID, req.ServiceID)
+				if err != nil {
+					response["error"] = "model_service_unavailable"
+				} else {
+					response["data"] = result
 				}
 			case "suggest_title":
 				page, err := catalog.History(req.Directory, req.SessionID, "", 16)
