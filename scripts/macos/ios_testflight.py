@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 MOBILE = ROOT / 'apps/mobile'
 TEAM = '2WTXVQNV99'
 BUNDLE = 'com.tea4go.claudemobileremote'
+APP_NAME = 'ccPocket'
 
 
 def run(args, **kwargs):
@@ -32,6 +33,11 @@ def archive_info(archive):
     props = info['ApplicationProperties']
     if props['CFBundleIdentifier'] != BUNDLE:
         raise ValueError('Archive Bundle ID mismatch')
+    app = archive / 'Products/Applications/App.app'
+    app_info = plistlib.loads((app / 'Info.plist').read_bytes())
+    config = json.loads((app / 'capacitor.config.json').read_text())
+    if app_info.get('CFBundleDisplayName') != APP_NAME or config.get('appName') != APP_NAME:
+        raise ValueError('Archive app name mismatch')
     return props
 
 
@@ -48,6 +54,8 @@ def verify(ipa, dist):
         config = json.loads(package.read(prefix + 'capacitor.config.json'))
         if config.get('server', {}).get('url'):
             raise ValueError('Development server URL found')
+        if info.get('CFBundleDisplayName') != APP_NAME or config.get('appName') != APP_NAME:
+            raise ValueError('IPA app name mismatch')
         for source in dist.rglob('*'):
             if source.is_file() and package.read(prefix + 'public/' + source.relative_to(dist).as_posix()) != source.read_bytes():
                 raise ValueError('Embedded web resource mismatch')

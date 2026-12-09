@@ -46,6 +46,22 @@ class ReleaseSafetyTests(unittest.TestCase):
                 release.main()
             run.assert_not_called()
 
+    def test_archive_rejects_old_app_name(self):
+        with tempfile.TemporaryDirectory() as directory:
+            archive = Path(directory)
+            (archive / 'Info.plist').write_bytes(plistlib.dumps({
+                'ApplicationProperties': {'CFBundleIdentifier': release.BUNDLE}
+            }))
+            app = archive / 'Products/Applications/App.app'
+            app.mkdir(parents=True)
+            (app / 'Info.plist').write_bytes(plistlib.dumps({'CFBundleDisplayName': 'ccBuddy'}))
+            (app / 'capacitor.config.json').write_text(json.dumps({'appName': 'ccBuddy'}))
+            with self.assertRaisesRegex(ValueError, 'Archive app name mismatch'):
+                release.archive_info(archive)
+            (app / 'Info.plist').write_bytes(plistlib.dumps({'CFBundleDisplayName': 'ccPocket'}))
+            (app / 'capacitor.config.json').write_text(json.dumps({'appName': 'ccPocket'}))
+            self.assertEqual(release.archive_info(archive)['CFBundleIdentifier'], release.BUNDLE)
+
     def test_verify_rejects_development_server(self):
         with tempfile.TemporaryDirectory() as directory:
             ipa = Path(directory) / 'App.ipa'
