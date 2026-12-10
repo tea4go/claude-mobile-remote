@@ -176,7 +176,7 @@ struct Index {
                   })
               }.width('100%').justifyContent(FlexAlign.Center)
             }.width('100%').margin({ bottom: 24 })
-          }.width('100%').constraintSize({ maxWidth: 460, minHeight: '100%' }).padding({ left: 24, right: 24 })
+          }.width('100%').constraintSize({ minHeight: '100%' }).padding({ left: 24, right: 24 })
         }.width('100%').height('100%').align(Alignment.Top)
           .backgroundColor($r('app.color.surface'))
       }
