@@ -421,3 +421,6 @@ body {
   font-size: 22px;
 }
 .quick-pair-ios__feedback-close:active { background: #0000000d; }
+
+.history-compact-divider { display: flex; align-items: center; gap: 10px; color: #68748a; font-size: 12px; }
+.history-compact-divider::before, .history-compact-divider::after { content: ''; flex: 1; border-top: 1px solid #dfe3ea; }

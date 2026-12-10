@@ -1,5 +1,15 @@
-import { expect, it } from 'vitest'
-import { decodePCCatalog, refreshedPCCache } from './pcCatalogCache'
+import { expect, it, vi } from 'vitest'
+import { decodePCCatalog, refreshedPCCache, detailKey, loadDetail, saveDetail, removePCCatalogCache } from './pcCatalogCache'
+
+vi.mock('@capacitor/preferences', () => {
+  const data = new Map<string, string>()
+  return { Preferences: {
+    set: async ({ key, value }: { key: string; value: string }) => data.set(key, value),
+    get: async ({ key }: { key: string }) => ({ value: data.get(key) ?? null }),
+    keys: async () => ({ keys: [...data.keys()] }),
+    remove: async ({ key }: { key: string }) => data.delete(key),
+  } }
+})
 
 const session = (sessionId: string) => ({ sessionId, title: sessionId, lastModified: 1 })
 
@@ -21,4 +31,13 @@ it('drops missing sessions and creation IDs on a successful refresh', () => {
   const catalog = { directories: [{ path: '/a', sessions: [session('live')] }], unresolved: ['gone'] }
   const previous = { directories: [{ path: '/b', sessions: [session('gone')] }], unresolved: [] }
   expect(refreshedPCCache({ catalog: previous, created: ['gone', 'live'] }, catalog)).toEqual({ catalog, created: ['live'] })
+})
+
+it('restores visible text across reads and clears it when forgetting its PC', async () => {
+  const key = detailKey('pc', '/work', 'one')
+  await saveDetail(key, [{ kind: 'input', requestId: 'one', text: 'hello', source: 'mobile', status: null },
+    { kind: 'block', requestId: 'one', block: { kind: 'thinking', id: 't', thinking: 'private' } }])
+  expect(await loadDetail(key)).toMatchObject([{ kind: 'input', text: 'hello' }, { kind: 'block', block: { kind: 'thinking', thinking: '' } }])
+  await removePCCatalogCache('pc')
+  expect(await loadDetail(key)).toEqual([])
 })

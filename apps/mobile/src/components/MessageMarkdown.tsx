@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { FONT_SIZE_BODY, FONT_SIZE_SECONDARY } from './ui'
@@ -90,7 +91,7 @@ const components: Components = {
 // Claude 文本的受限 Markdown 渲染（B1）：只支持 Markdown 文本、GFM
 // 表格/删除线和代码块；HarmonyOS NEXT 复用同一受限语法语义，不复用本组件。
 // 表格与代码块不擅自折行，溢出由容器提供横向滚动，便于阅读。
-export default function MessageMarkdown({ text }: MessageMarkdownProps) {
+function MessageMarkdown({ text }: MessageMarkdownProps) {
   return (
     <div>
       <Markdown
@@ -103,3 +104,5 @@ export default function MessageMarkdown({ text }: MessageMarkdownProps) {
     </div>
   )
 }
+
+export default memo(MessageMarkdown)

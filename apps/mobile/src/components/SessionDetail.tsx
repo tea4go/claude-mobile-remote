@@ -2,7 +2,7 @@ import type { Attachment, AttachmentSendResult } from '../protocol/types'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { ExperiencePort } from '../native/experience'
 import HomeButton from './HomeButton'
-import { Button, NavBar, Popup, Toast } from 'antd-mobile'
+import { Button, NavBar, Popup, SpinLoading, Toast } from 'antd-mobile'
 import { LeftOutline } from 'antd-mobile-icons'
 import MessageComposer from './MessageComposer'
 import MessageFeed from './MessageFeed'
@@ -31,6 +31,7 @@ interface SessionDetailProps {
   historyControls?: ReactNode
   onReachFirst?: () => Promise<void>
   onLoadOlder?: () => void
+  loadingOlder?: boolean
   experience?: ExperiencePort | null
   record: SessionRecord
   state: MobileState
@@ -66,6 +67,7 @@ export default function SessionDetail({
   historyControls,
   modelServices,
   onLoadOlder,
+  loadingOlder = false,
   onReachFirst,
   experience,
   record,
@@ -115,6 +117,52 @@ export default function SessionDetail({
     if (contentRef.current) observer?.observe(contentRef.current)
     update()
     return () => { element.removeEventListener('scroll', update); observer?.disconnect() }
+  }, [record.sessionId])
+  // 贴顶加载更早历史沿用 InfiniteScroll 的判定模型：顶部哨兵真正进入可视区才加载，
+  // 离开可视区后才重新武装。按位置判断而不是按滚动距离判断，向下滚动、内容补位
+  // 触发的滚动都不会命中，也不会在补位后连续翻页。
+  const sentinelRef = useRef<HTMLDivElement>(null)
+  const loadOlderState = useRef<{ load?: () => void; loading: boolean }>({ loading: false })
+  useEffect(() => { loadOlderState.current = { load: onLoadOlder, loading: loadingOlder } })
+  useEffect(() => {
+    const container = contentScrollRef.current
+    const sentinel = sentinelRef.current
+    if (!container || !sentinel || typeof IntersectionObserver === 'undefined') return
+    let armed = true
+    let pullStart: number | undefined
+    const requestPage = () => {
+      const { load, loading } = loadOlderState.current
+      if (!load || loading) return
+      pullStart = undefined
+      armed = false
+      load()
+    }
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) armed = true
+        else if (armed) requestPage()
+      }
+    }, { root: container })
+    // A collapsed tool batch can leave the sentinel visible. A fresh pull
+    // at the top may advance without an artificial trip away from the edge.
+    const startPull = (event: TouchEvent) => {
+      pullStart = !armed && !loadOlderState.current.loading && container.scrollTop <= 1 &&
+        event.touches.length === 1 ? event.touches[0].clientY : undefined
+    }
+    const movePull = (event: TouchEvent) => {
+      if (pullStart === undefined || event.touches.length !== 1) return
+      const distance = event.touches[0].clientY - pullStart
+      if (container.scrollTop > 1 || distance < -8) pullStart = undefined
+      else if (distance >= 16) requestPage()
+    }
+    observer.observe(sentinel)
+    container.addEventListener('touchstart', startPull, { passive: true })
+    container.addEventListener('touchmove', movePull, { passive: true })
+    return () => {
+      observer.disconnect()
+      container.removeEventListener('touchstart', startPull)
+      container.removeEventListener('touchmove', movePull)
+    }
   }, [record.sessionId])
   const [queueOpen, setQueueOpen] = useState(false)
   const showQueue = state.canSteerQueue && state.queuedRequests.length > 0
@@ -204,12 +252,9 @@ export default function SessionDetail({
       <div
         ref={contentScrollRef}
         data-testid="detail-scroll" data-message-scroll=""
-        onScroll={onLoadOlder ? event => {
-          const element = event.currentTarget
-          if (element.scrollHeight > element.clientHeight && element.scrollTop <= 24) onLoadOlder()
-        } : undefined}
         style={{ height: '100%', overflowY: 'auto', overflowX: 'hidden', overflowAnchor: 'none', overscrollBehavior: 'none', position: 'relative', isolation: 'isolate' }}
       >
+      <div ref={sentinelRef} aria-hidden="true" data-testid="history-sentinel" style={{ height: 1 }} />
       <div ref={contentRef}>
       {showDetailNotices && <div style={{ flexShrink: 0, padding: '8px 16px', display: 'flex', flexDirection: 'column', gap: 8 }}>
         <SessionStatus
@@ -240,15 +285,17 @@ export default function SessionDetail({
       </div>}
       <div style={{ padding: '0 16px' }}>
         {historyControls}
-        {onLoadOlder && scrollEdges.top && scrollEdges.bottom && (
+        {onLoadOlder && (
           <div style={{ display: 'flex', justifyContent: 'center', padding: '8px 0' }}>
-            <Button size="small" fill="outline" color="primary" shape="rounded" onClick={onLoadOlder}>加载更早消息</Button>
+            <Button size="small" fill="outline" color="primary" shape="rounded" disabled={loadingOlder} onClick={onLoadOlder}>加载更早消息</Button>
           </div>
         )}
         <MessageFeed dynamicInputStatus={dynamicInputStatus} historyIds={historyIds} messages={state.messages} subagentTasks={state.subagentTasks} scrollContainerRef={contentScrollRef} loadToolDetail={loadToolDetail} connected={state.connection === 'connected'} />
       </div>
       </div>
       </div>
+      {/* 加载指示悬浮在顶部，避免插入占位后正文跳动。 */}
+      {loadingOlder && <div className="detail-history-loading" role="status" aria-label="加载更早消息"><SpinLoading color="primary" /></div>}
       {(!scrollEdges.top || !scrollEdges.bottom) && <div className="detail-scroll-navigation">
         {(!scrollEdges.top || onReachFirst) && <button type="button" className="composer-scroll-button" aria-label="到顶部" onClick={async () => {
           const scroll = () => contentScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })

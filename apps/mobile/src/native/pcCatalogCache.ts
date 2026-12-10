@@ -51,8 +51,15 @@ export async function readPCCatalogCache(pcId: string): Promise<PCCatalogCache> 
 }
 
 export async function writePCCatalogCache(pcId: string, cache: PCCatalogCache): Promise<void> {
+  const catalog = decodePCCatalog(cache.catalog)
+  if (catalog) {
+    const active = new Set((catalog.directories ?? []).flatMap(directory =>
+      (directory.sessions ?? []).map(session => detailKey(pcId, directory.path, session.sessionId))))
+    const { keys } = await Preferences.keys()
+    await Promise.all(keys.filter(key => key.startsWith(detailPrefix(pcId)) && !active.has(key)).map(removeDetail))
+  }
   await Preferences.set({ key: key(pcId), value: JSON.stringify({
-    catalog: decodePCCatalog(cache.catalog),
+    catalog,
     created: cache.created,
   }) })
 }
@@ -65,5 +72,39 @@ export function directoriesByActivity(catalog?: PCCatalog) {
 }
 
 export async function removePCCatalogCache(pcId: string): Promise<void> {
+  const prefix = detailPrefix(pcId)
+  const { keys } = await Preferences.keys()
+  await Promise.all(keys.filter(item => item.startsWith(prefix)).map(key => Preferences.remove({ key })))
   await Preferences.remove({ key: key(pcId) })
+}
+
+const detailPrefix = (pcId: string) => 'cmr.pc-detail.v1.' + encodeURIComponent(pcId) + ':'
+export const detailKey = (pcId: string, directory: string, id: string) =>
+  detailPrefix(pcId) + JSON.stringify([directory, id])
+export const removeDetail = (key: string) => Preferences.remove({ key })
+
+type Message = import('../session/reducer').Message
+export async function saveDetail(key: string, messages: Message[]) {
+  const visible = messages.flatMap((message): Message[] => {
+    if (message.kind === 'compact') return [message]
+    if (message.kind === 'input') return [{ ...message, attachments: undefined }]
+    if (message.kind === 'claude') return [{ ...message, error: null }]
+    if (message.kind === 'block') {
+      const { block, requestId } = message
+      if (block.kind === 'thinking') return [{ kind: 'block', requestId, cachedSummaryOnly: true, block: { kind: 'thinking', id: block.id, thinking: '' } }]
+      if (block.kind === 'tool_use') {
+        const { id, kind, toolUseId, toolClass, toolName, mcpServer, parentToolUseId } = block
+        return [{ kind: 'block', requestId, cachedSummaryOnly: true, block: { id, kind, toolUseId, toolClass, toolName, mcpServer, parentToolUseId } }]
+      }
+    }
+    return []
+  })
+  await Preferences.set({ key, value: JSON.stringify(visible) })
+}
+export async function loadDetail(key: string): Promise<Message[]> {
+  const { value } = await Preferences.get({ key })
+  const rows: unknown = JSON.parse(value ?? '[]')
+  return Array.isArray(rows) ? rows.filter(row => row && ((row.kind === 'compact' && typeof row.requestId === 'string') || (typeof row.text === 'string' &&
+    (row.kind === 'claude' || row.kind === 'input')) || (row.kind === 'block' &&
+    (row.block?.kind === 'thinking' || row.block?.kind === 'tool_use')))) : []
 }

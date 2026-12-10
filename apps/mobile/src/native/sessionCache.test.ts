@@ -118,7 +118,7 @@ test('reconnecting with a truncated snapshot keeps known positions and persists 
   restarted.getState().dispatchSession('a', snapshotReceived({ ...snapshot, seq: 4, turn: { ...snapshot.turn,
     message: 'firstfinal', display: { truncated: true, items: [{ text: 'first' }, { text: 'final' }] } } }))
   const messages = restarted.getState().sessions.a!.messages
-  expect(messages.map(item => item.kind === 'block' ? item.block.id : item.kind === 'answer' ? '' : item.text)).toEqual([
+  expect(messages.map(item => item.kind === 'block' ? item.block.id : 'text' in item ? item.text : '')).toEqual([
     'question', '[较早的执行过程未同步]', 'first', 'step', 'final',
   ])
   expect(messages[0]).toMatchObject({ messageAt: inputAt })

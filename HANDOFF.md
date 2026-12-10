@@ -1,8 +1,22 @@
 # HANDOFF.md — Claude Mobile Remote 当前交接
 
-更新于 2026-12-08。新会话阅读规则见 [AGENTS.md](AGENTS.md)。
+更新于 2026-12-10。新会话阅读规则见 [AGENTS.md](AGENTS.md)。
 
 ## 当前执行
+
+- **iOS 录屏复测**：详情首屏支持缓存预览与首批工具即时展示。普通上翻每次最多读两页，仍贴顶可再下拉一次或点按钮。移动端 800 项测试、生产构建和 iOS 资源复制通过；用户已完成 iPhone 复测：滚动加载正常，初始化白屏和加载缓慢均未再出现。
+
+- **iOS 问题6**：会话执行中，同一轮回复被拆成两块面板（执行过程+正文 / 只有执行过程）。原因是按 `requestId` 分组，而同一轮在历史与实时中的 `requestId` 不同。改为按用户输入划分一轮：两个输入或上下文压缩之间的所有 Claude 活动与正文属于同一块面板；同轮多段 `requestId` 使用摘要 + 分割线 + 正文布局，只保留一行摘要。工具活动记录自身轮次，抽屉加载详情不受合并影响。`tsc -b`、lint 和移动端 799 项测试通过，真机复测待用户。[测试记录](docs/testing/2026-12-09-pc-wide-ios-follow-up.md#12月10日-ios测试问题6-处理结果)。
+
+- **iOS 问题5**：会话详情贴顶补历史重做为 InfiniteScroll 的哨兵可见性模型——滚动区顶部 1px 哨兵，用 `IntersectionObserver` 观察，只有哨兵真正进入可视区才补一页；补页后锚点把哨兵顶出可视区，需再次进入才继续。取消滚动距离和手势轮次阈值，向下滚动或补位滚动不会触发。未直接使用 antd-mobile `InfiniteScroll`（其几何判定只覆盖列表末尾，顶部哨兵恒为真会连发）。加载指示器悬浮在顶部不占位，加载期间手动按钮禁用；`setupTests.ts` 提供可驱动 IO 替身。`tsc -b` 和移动端 797 项测试通过，真机复测待用户。[测试记录](docs/testing/2026-12-09-pc-wide-ios-follow-up.md#12月10日-ios测试问题5-处理结果)。
+
+- **iOS 问题4**：已安装 WhaleTerm 使用 SDK v0.1.8。相同会话使用该版本读取仅返回 3 行、0 条助手正文且无前页；改用修复 SDK 后最近页返回 8 行，含助手正文及前页游标，逐页核对共 2 个压缩边界。iOS 在边界显示“上下文已压缩”，支持离线缓存。一次到顶只取一页，离开顶部区域再返回才重新触发。SDK session、pcremote、移动端 796 项测试、生产构建及 iOS 资源复制通过。已使用本地依赖构建并验签独立 WhaleTerm 联调包（.local-tools/ios-compact-follow-up/WhaleTerm.app）。正式依赖发布、iOS 真机验收待完成。
+
+- **iOS 问题3**：指定会话跨越压缩边界，SDK 原先沿 parentUuid 回溯时丢失早期历史。SDK 工作区已修复 compact_boundary 的 logicalParentUuid 回溯。实测返回 1123 条 assistant 记录、595 条 user 记录，PC 历史最新 8 条含 1 条助手正文并带前页游标。顶部增加可见性监听，历史分页独立于操作锁；断网冷启动保留执行过程入口，工具输入输出和思考正文不落盘。SDK session、共享 pcremote 和移动端 794 项测试通过，生产构建及 iOS 资源复制通过。本地 go.mod 使用 SDK 工作区，正式 SDK 版本、WhaleTerm 重建及 iOS 真机联调待完成。
+
+- **iOS 问题2**：历史正文与工具按用户输入归入同一轮次；PC 目录发现通过 SDK 在工作目录及祖先目录定位历史所属项目；原生端按 PC、目录、会话保存已加载的问答文本，在线重读并更新，目录刷新、会话移除及删除 PC 时清理。离线只保存文本和消息元信息。共享 pcremote 测试及移动端 794 项测试通过，生产构建和 iOS 资源复制通过。待使用包含本次共享服务的 WhaleTerm 和更新后的 iOS 包真机联调。
+
+- **12 月 10 日 iOS 执行过程展示（2026-12-10）**：会话详情按 PC 单气泡结构重排 Claude 回复：同一轮次的文本、工具、思考和结果收进一块面板，折叠条件与 PC 一致（执行中超长过程、完成后有工具且有最终回答、未完成且长过程）；仅完成且成功时显示“最终回答”和分割线，摘要行点击仍打开原步骤抽屉。已完成轮次的结构不随会话是否正在执行变化。`tsc -b` 和移动端 793 项测试通过，真机与 Harmony 同步待处理。[测试记录](docs/testing/2026-12-09-pc-wide-ios-follow-up.md#12月10日-ios-问题处理)。
 
 - **设备授权文件移除（2026-12-10）**：PC 配对改为无状态 HMAC 令牌，只保留与 `pc-id` 同目录的 `pairing-key`，删除 `devices.json`、设备名和撤销接口；`devices.json` 在服务首次启动时删除。三端协议不变，升级后已配对手机需重新配对一次，之后永久有效。其他 GUI 宿主仍传旧设备库路径时会被识别并原地替换为密钥；共用 `hostinfo.PCID()` 与 `pcremote.DefaultPairingKeyPath()` 才能跨宿主复用配对。WhaleTerm「连接管理」只显示服务运行状态和在线连接数，独立 CLI 改为 `status` 命令。共享 `pcremote`、`hostinfo`、CLI Go 测试及 WhaleTerm `backend/pcremote` 测试通过；移动端与 ArkUI 未构建，真机复测待用户。[测试记录](docs/testing/2026-12-09-pc-wide-harmony-follow-up.md#设备授权文件移除2026-12-10)。
 

@@ -40,6 +40,7 @@ function historyOverlap(history: HistoryMessage[], live: Message[], baseline: Re
       const replies: string[] = []
       while (cursor < history.length) {
         const row = history[cursor]
+        if (row.role === 'compact') break
         if (row.role === 'user' && (row.text || row.attachments?.length || !row.blocks?.length)) break
         if (row.blocks?.some(block => !live.some(message => message.kind === 'block' && message.requestId === input.requestId &&
           message.block.kind === block.kind && message.block.toolUseId === block.toolUseId))) break
@@ -64,12 +65,17 @@ export function mergePCHistory(history: HistoryMessage[], live: Message[], basel
   let turn = history[0]?.id ?? ''
   const earlier: Message[] = []
   for (const message of history.slice(0, end)) {
+    if (message.role === 'compact') {
+      turn = message.id
+      earlier.push({ kind: 'compact', requestId: turn })
+      continue
+    }
     if (message.role === 'user' && (message.text || message.attachments?.length || !message.blocks?.length)) {
       turn = message.id
       earlier.push({ kind: 'input', messageAt: message.messageAt, requestId: turn, source: 'terminal', text: message.text, attachments: message.attachments, status: null })
     }
     for (const block of message.blocks ?? []) earlier.push({ kind: 'block', requestId: turn, block })
-    if (message.role === 'assistant' && message.text) earlier.push({ kind: 'claude', messageAt: message.messageAt, model: message.model, provider: message.provider, requestId: message.id, source: 'terminal', text: message.text, status: 'done', error: null })
+    if (message.role === 'assistant' && message.text) earlier.push({ kind: 'claude', messageAt: message.messageAt, model: message.model, provider: message.provider, requestId: turn, source: 'terminal', text: message.text, status: 'done', error: null })
   }
   const storedInputs = history.slice(end).filter(message => message.role === 'user' && (message.text || message.attachments?.length || !message.blocks?.length))
   let index = 0

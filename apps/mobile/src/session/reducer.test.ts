@@ -1174,7 +1174,7 @@ test.each(['', '扫码前尾段'])('中途配对保留旧快照正文（有序�
     display: { truncated: true, items: [{ block: { id: 'step', kind: 'thinking', thinking: 'task' } }, ...(tail ? [{ text: tail }] : [])] } }
   let state = reducer(createInitialState(), snapshotReceived(snapshot({ turn })))
   state = reducer(state, eventReceived(event('text_delta', 11, { requestId: 'running', text: '扫码后正文' })))
-  expect(state.messages.map(item => item.kind === 'block' ? item.block.id : item.kind === 'answer' ? '' : item.text)).toEqual([
+  expect(state.messages.map(item => item.kind === 'block' ? item.block.id : 'text' in item ? item.text : '')).toEqual([
     '当前问题', '[较早的执行过程未同步]', '扫码前正文', 'step', tail + '扫码后正文',
   ])
 })

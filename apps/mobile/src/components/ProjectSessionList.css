@@ -112,7 +112,6 @@
 .pc-catalog-refresh .adm-pull-to-refresh-head-content { top: 0; bottom: auto; }
 .pc-catalog-refresh--active .adm-pull-to-refresh-head { min-height: 44px; }
 
-.pc-history-loading { display: flex; justify-content: center; align-items: center; height: 44px; }
 .project-session-list--revised .project-session-list__group .adm-list-body-inner { background: transparent; }
 .project-session-list--revised .project-session-list__group .project-session-list__swipe,
 .project-session-list--revised .project-session-list__group .adm-list-item { border-radius: 12px; }

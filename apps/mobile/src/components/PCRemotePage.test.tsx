@@ -3,6 +3,7 @@ import { expect, it, vi } from 'vitest'
 import { PCRemoteConnection, PCRemoteRequestError } from '../protocol/pcRemote'
 import { PCRemotePage } from './PCRemotePage'
 import { Preferences } from '@capacitor/preferences'
+import { lastIntersectionObserver } from '../setupTests'
 import { pcGrants } from '../native/pcGrants'
 
 vi.mock('@capacitor/preferences', () => ({ Preferences: { get: vi.fn(), set: vi.fn() } }))
@@ -41,17 +42,47 @@ it('pages history on scroll, reuses it after remount, without a manual refresh c
     expect(request).toHaveBeenCalledWith({
       type: 'history', directory: '/project', sessionId: 'session', before: undefined, limit: 8,
     })
-    const scroll = screen.getByTestId('detail-scroll')
-    Object.defineProperties(scroll, { scrollHeight: { value: 800 }, clientHeight: { value: 200 } })
-    fireEvent.scroll(scroll, { target: { scrollTop: 10 } })
+    act(() => lastIntersectionObserver()!.trigger(true))
     expect(await screen.findByText('更早正文')).toBeInTheDocument()
     view.unmount()
     render(<PCRemotePage {...props} />)
     fireEvent.click(await screen.findByText('旧会话'))
     expect(await screen.findByText('更早正文')).toBeInTheDocument()
-    expect(request.mock.calls.filter(([message]) => message.type === 'history')).toHaveLength(2)
+    expect(request.mock.calls.filter(([message]) => message.type === 'history')).toHaveLength(3)
     expect(screen.queryByRole('button', { name: '刷新历史' })).toBeNull()
   } finally {
+    connect.mockRestore()
+  }
+})
+
+it('shows the first tool batch before the next request finishes and bounds automatic backfill', async () => {
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const sessionId = 'dense-tools'
+  const cursors: (string | undefined)[] = []
+  const request = vi.fn(async ({ type, before }: { type: string; before?: string }) => {
+    if (type === 'catalog') return { directories: [{ path: '/project', sessions: [{ sessionId, title: '工具密集', lastModified: 1 }] }] }
+    if (type === 'subscribe') throw new PCRemoteRequestError('session_read_only')
+    cursors.push(before)
+    if (before === '1') await gate
+    const id = String(cursors.length)
+    return { before: id, messages: [{ id, role: 'assistant', blocks: [{ id: 'use:' + id, kind: 'tool_use', toolUseId: id, toolName: 'Read', toolClass: 'builtin' }] }] }
+  })
+  const grant = { pcId: sessionId, wsUrl: 'ws://192.0.2.1:8766/pc', deviceId: 'device', token: 'fixture' }
+  const connect = vi.spyOn(PCRemoteConnection, 'connect').mockResolvedValue({
+    grant, connection: { request, close: vi.fn(), onDisconnect: vi.fn() } as unknown as PCRemoteConnection,
+  })
+  try {
+    render(<PCRemotePage invitation={grant} native={false} onGrant={vi.fn()} onBack={vi.fn()} />)
+    fireEvent.click(await screen.findByText('工具密集'))
+    await waitFor(() => expect(cursors).toEqual([undefined, '1']))
+    expect(screen.getByTestId('message-feed')).toHaveTextContent('运行 1 个工具')
+    await act(async () => release())
+    fireEvent.click(await screen.findByRole('button', { name: '加载更早消息' }))
+    await waitFor(() => expect(cursors).toEqual([undefined, '1', '2', '3']))
+    expect(await screen.findByRole('button', { name: '加载更早消息' })).toBeEnabled()
+  } finally {
+    release?.()
     connect.mockRestore()
   }
 })
@@ -213,6 +244,8 @@ it('sends to the original history session and displays a rejected send', async (
 })
 
 it('keeps old history alongside a live turn and collapses the persisted overlap on refresh', async () => {
+  let finishPage!: () => void
+  const pageGate = new Promise<void>(resolve => { finishPage = resolve })
   const sessionId = 'live-history'
   const earlier = { id: 'older', role: 'assistant', text: '较早回复' }
   const request = vi.fn(async ({ type, before }: { type: string; before?: string }) => {
@@ -223,6 +256,8 @@ it('keeps old history alongside a live turn and collapses the persisted overlap 
         turn: { requestId: 'turn', status: 'running', source: 'terminal', inputText: '新问题', message: '新回复', pendingAction: null, error: null },
       }
       case 'history':
+        if (before) await pageGate
+        if (before === 'older') return { messages: [{ id: 'tool-row', role: 'assistant', blocks: [{ id: 'use:t', kind: 'tool_use', toolUseId: 't', toolName: 'Read' }] }], before: 'tool-row' }
         if (before) return { messages: [{ id: 'oldest', role: 'user', text: '更早问题' }], before: '' }
         return {
           messages: request.mock.calls.filter(([message]) => message.type === 'history').length === 1
@@ -245,9 +280,10 @@ it('keeps old history alongside a live turn and collapses the persisted overlap 
     expect(screen.getByText('较早回复')).toBeInTheDocument()
     expect(screen.getAllByText('新问题')).toHaveLength(1)
     expect(screen.getAllByText('新回复')).toHaveLength(1)
-    const scroll = screen.getByTestId('detail-scroll')
-    Object.defineProperty(scroll, 'scrollHeight', { value: 800 })
-    fireEvent.scroll(scroll)
+    act(() => lastIntersectionObserver()!.trigger(true))
+    expect(await screen.findByRole('status', { name: '加载更早消息' })).toBeInTheDocument()
+    expect(screen.getByTestId('attachment-toggle')).toBeEnabled()
+    await act(async () => finishPage())
     expect(await screen.findByText('更早问题')).toBeInTheDocument()
     expect(screen.getAllByText('新回复')).toHaveLength(1)
     view.unmount()
@@ -256,7 +292,7 @@ it('keeps old history alongside a live turn and collapses the persisted overlap 
     await waitFor(() => expect(screen.getByTestId('attachment-toggle')).toBeEnabled())
     expect(screen.getByText('更早问题')).toBeInTheDocument()
     expect(screen.getAllByText('新回复')).toHaveLength(1)
-    expect(request.mock.calls.filter(([message]) => message.type === 'history')).toHaveLength(3)
+    expect(request.mock.calls.filter(([message]) => message.type === 'history')).toHaveLength(5)
     expect(request.mock.calls.filter(([message]) => message.type === 'subscribe')).toHaveLength(2)
   } finally {
     connect.mockRestore()

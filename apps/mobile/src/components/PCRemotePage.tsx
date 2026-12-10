@@ -3,7 +3,7 @@ import MiddleEllipsisPath from './MiddleEllipsisPath'
 import { recordDomainDiagnostic } from '../debug/log'
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { Button, NavBar, PullToRefresh, SpinLoading, Toast } from 'antd-mobile'
-import { decodePCCatalog, refreshedPCCache, readPCCatalogCache, writePCCatalogCache, type PCCatalogCache } from '../native/pcCatalogCache'
+import { saveDetail, loadDetail, removeDetail, detailKey, decodePCCatalog, refreshedPCCache, readPCCatalogCache, writePCCatalogCache, type PCCatalogCache } from '../native/pcCatalogCache'
 import type { ExperiencePort } from '../native/experience'
 import { pcGrants } from '../native/pcGrants'
 import { PCRemoteConnection, PCRemoteRequestError, type PCCatalog, type PCGrant, type PCInvitation } from '../protocol/pcRemote'
@@ -35,6 +35,10 @@ function updateDetailCache(key: string, value: Partial<DetailCache>) {
     if (!oldest.done) detailCache.delete(oldest.value)
   }
 }
+function pageHasReadingContent(page: HistoryPage) {
+  return page.messages?.some(message => message.role === 'compact' || message.text?.trim() || message.attachments?.length)
+}
+
 const historyPageSize = 8
 
 interface Target {
@@ -60,6 +64,7 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
   const wakeCatalog = useRef<(() => void) | undefined>(undefined)
   const [catalog, setCatalog] = useState<PCCatalog>()
   const [target, setTarget] = useState<Target>()
+  const [previewMessages, setPreviewMessages] = useState<Awaited<ReturnType<typeof loadDetail>>>([])
   const [history, setHistory] = useState<HistoryPage>()
   const lastStatuses = useRef(new Map<string, SessionListStatus>())
   const [pickerDirection, setPickerDirection] = useState<'forward' | 'back'>('forward')
@@ -83,6 +88,7 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
   const [pendingCreate, setPendingCreate] = useState<{ id: string; directory: string }>()
   const [readOnly, setReadOnly] = useState(false)
   const [refreshing, setRefreshing] = useState(true)
+  const pagingTarget = useRef<Target | undefined>(undefined)
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [busy, setBusy] = useState(false)
   const operationInFlight = useRef(false)
@@ -296,10 +302,12 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
 
   async function applyCatalog(result: PCCatalog) {
     lastStatuses.current.clear()
-    const sessions = new Set((result.directories ?? []).flatMap(dir => (dir.sessions ?? []).map(session => session.sessionId)))
+    const sessions = new Set((result.directories ?? []).flatMap(dir => (dir.sessions ?? []).map(session => JSON.stringify([dir.path, session.sessionId]))))
     for (const dir of cache.current.catalog?.directories ?? []) {
       for (const session of dir.sessions ?? []) {
-        if (!sessions.has(session.sessionId)) detailCache.delete(historyKey({ ...session, directory: dir.path }))
+        if (!sessions.has(JSON.stringify([dir.path, session.sessionId]))) {
+          detailCache.delete(historyKey({ ...session, directory: dir.path }))
+        }
       }
     }
     cache.current = refreshedPCCache(cache.current, result)
@@ -321,12 +329,17 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
     do {
       if (cursor && seen.has(cursor)) throw new Error('Repeated history cursor')
       if (cursor) seen.add(cursor)
-      const page = await socket.request({ type: 'history', directory: next.directory, sessionId: next.sessionId, before: cursor, limit: reachFirst ? 100 : historyPageSize }) as HistoryPage
+      const page = await socket.request({ type: 'history', directory: next.directory, sessionId: next.sessionId, before: cursor, limit: reachFirst || cursor ? 100 : historyPageSize }) as HistoryPage
       if (!page || (!Array.isArray(page.messages) && page.messages !== null)) throw new Error('Invalid history response')
       pages.push(page)
       cursor = page.before
-     } while (cursor && currentTarget.current === next && (reachFirst ||
-      !pages.some(page => page.messages?.some(message => message.text || message.attachments?.length))))
+      if (cursor && seen.has(cursor)) throw new Error('Repeated history cursor')
+      if (!before && pages.length === 1 && cursor && !pageHasReadingContent(page) &&
+          currentTarget.current === next && !detailCache.get(key)?.history) {
+        setPreviewMessages(mergePCHistory(page.messages ?? [], []))
+      }
+    } while (cursor && currentTarget.current === next && (reachFirst ||
+      pages.length < 2 && !pageHasReadingContent(pages[pages.length - 1])))
     const cached = detailCache.get(key)?.history
     const latest = pages.reverse().flatMap(page => page.messages ?? [])
     const stored = cached?.messages ?? []
@@ -344,6 +357,7 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
   async function openSession(socket: PCRemoteConnection, next: Target, restore = false) {
     currentTarget.current = next
     setTarget(next)
+    setPreviewMessages([])
     const key = historyKey(next)
     const cached = detailCache.get(key)
     setHistory(cached?.history)
@@ -351,6 +365,11 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
     dispatch(sessionOpened(cached?.live ?? null))
     setReadOnly(false)
     setError('')
+    if (native && !next.draft && !cached?.history) {
+      void loadDetail(detailKey(invitation.pcId, next.directory, next.sessionId)).then(rows => {
+        if (currentTarget.current === next) setPreviewMessages(previous => previous.length ? previous : rows.slice(-32))
+      }).catch(() => undefined)
+    }
     let baseline = cached?.history
     if (!next.draft && !baseline) {
       try { baseline = await read(socket, next) } catch { /* Retry after subscribing. */ }
@@ -366,13 +385,29 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
     } catch (cause) {
       if (!(cause instanceof PCRemoteRequestError) || cause.code !== 'session_read_only') throw cause
       if (currentTarget.current === next) setReadOnly(true)
-      if (baseline && !restore) return
+      if (baseline && !cached?.history && !restore) return
     }
-    if (!next.draft && (restore || !cached?.history) && currentTarget.current === next) {
+    if (!next.draft && currentTarget.current === next) {
       try {
         await read(socket, next, undefined, true)
       } catch {
         if (!baseline && currentTarget.current === next) setError('无法读取会话历史')
+      }
+    }
+  }
+
+  async function loadOlder(reachFirst = false) {
+    if (!target || !connection || !history?.before || pagingTarget.current === target) return
+    pagingTarget.current = target
+    setLoadingOlder(true)
+    try {
+      await read(connection, target, history.before, false, reachFirst)
+    } catch {
+      if (currentTarget.current === target) setError('无法读取更早的会话历史')
+    } finally {
+      if (pagingTarget.current === target) {
+        pagingTarget.current = undefined
+        setLoadingOlder(false)
       }
     }
   }
@@ -443,6 +478,7 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
       const scope = { directory: directory.path, sessionId: id }
       await connection.request(title === undefined ? { ...scope, type: 'delete_session' } : { ...scope, type: 'rename_session', text: title })
       if (title === undefined) {
+        if (native) await removeDetail(detailKey(invitation.pcId, scope.directory, id))
         detailCache.delete(historyKey({ ...scope, title: '' }))
         cache.current.created = cache.current.created.filter(item => item !== id)
       }
@@ -470,6 +506,13 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
     }
   }, [target, live])
 
+  useEffect(() => {
+    if (!native || !target || !connection || (!history && live.sessionId !== target.sessionId)) return
+    const messages = mergePCHistory(history?.messages ?? [], live.sessionId === target.sessionId ? live.messages : [], historyBaseline)
+    if (history || messages.length) void saveDetail(detailKey(invitation.pcId, target.directory, target.sessionId), messages)
+      .catch(() => setError('无法保存离线详情'))
+  }, [native, target, connection, history, live, historyBaseline, invitation.pcId])
+
   function closeSession() {
     const sessionId = watch.current?.id
     if (connection && sessionId) {
@@ -479,6 +522,8 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
       const status = sessionListStatus(live)
       if (status) lastStatuses.current.set(target.sessionId, status)
     }
+    pagingTarget.current = undefined
+    setLoadingOlder(false)
     currentTarget.current = undefined
     watch.current = null
     setTarget(undefined)
@@ -552,7 +597,7 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
       record={{ sessionId: target.sessionId, name: target.title || target.sessionId, wsUrl: invitation.wsUrl,
         pairToken: '', expiresAt: '', lastConnectedAt: null, status: connection ? 'connected' : 'disconnected' }}
       state={{ ...live, phase: connection ? live.phase : 'disconnected',
-        messages: mergePCHistory(history?.messages ?? [], subscribed ? live.messages : [], historyBaseline),
+        messages: !history && !live.messages.length ? previewMessages : mergePCHistory(history?.messages ?? [], subscribed ? live.messages : [], historyBaseline),
         canSend: Boolean(connection && subscribed && !readOnly && live.canSend && !busy),
         canResolveAction: Boolean(connection && subscribed && live.canResolveAction && !busy) }}
       experience={experience}
@@ -583,22 +628,16 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
       }}
       onSendAttachments={sendInput}
       onSend={text => { void sendInput(text) }}
-      onLoadOlder={history?.before && connection && !busy ? () => {
-        const before = history.before
-        if (operationInFlight.current) return
-        setLoadingOlder(true)
-        void run(() => read(connection, target, before), '无法读取会话历史').finally(() => setLoadingOlder(false))
-      } : undefined}
-      onReachFirst={connection && !busy && history?.before ? async () => {
-        await run(() => read(connection, target, history.before, false, true), '无法读取完整会话历史')
-      } : undefined}
+      onLoadOlder={history?.before && connection ? () => { void loadOlder() } : undefined}
+      onReachFirst={history?.before && connection && !busy ? () => loadOlder(true) : undefined}
+      loadingOlder={loadingOlder}
       historyIds={new Set(history?.messages?.map(message => message.id))}
       historyControls={<>
 
         {error && <p role="alert">{error}</p>}
-        {!connection && <p>连接电脑后可读取会话详情</p>}
+        {connection && !target.draft && !history && !live.messages.length && !error && <p role="status">正在读取会话历史…</p>}
+        {!connection && <p>{previewMessages.length || history?.messages?.length || live.messages.length ? '离线 · 显示已缓存的详情' : '连接电脑后可读取会话详情'}</p>}
         {readOnly && <p role="status">当前电脑服务未持有此会话，只能查看历史。</p>}
-        {loadingOlder && <div className="pc-history-loading" role="status" aria-label="加载更早消息"><SpinLoading color="primary" /></div>}
         {readOnly && history?.messages?.length === 0 && <p>暂无历史消息</p>}
       </>}
     />)
@@ -698,6 +737,10 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
               else {
                 currentTarget.current = next
                 setTarget(next)
+                setPreviewMessages([])
+                if (native) void loadDetail(detailKey(invitation.pcId, next.directory, id)).then(rows => {
+                  if (currentTarget.current === next) setPreviewMessages(rows)
+                }).catch(() => setError('无法读取离线详情'))
                 const cached = detailCache.get(historyKey(next))
                 setHistory(cached?.history)
                 setHistoryBaseline(cached?.baseline)

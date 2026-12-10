@@ -17,8 +17,8 @@ function claude(overrides: Partial<Extract<Message, { kind: 'claude' }>> = {}): 
   }
 }
 
-function block(b: Extract<Message, { kind: 'block' }>['block']): Message {
-  return { kind: 'block', requestId: 'req-1', block: b }
+function block(b: Extract<Message, { kind: 'block' }>['block'], requestId = 'req-1'): Message {
+  return { kind: 'block', requestId, block: b }
 }
 
 function input(overrides: Partial<Extract<Message, { kind: 'input' }>> = {}): Message {
@@ -68,7 +68,7 @@ describe('MessageFeed', () => {
     }
     const view = render(<Detail ids={[]} />)
     const scroll = screen.getByTestId('scroll')
-    Object.defineProperties(scroll, { scrollHeight: { value: 900 }, clientHeight: { value: 300 } })
+    Object.defineProperties(scroll, { scrollHeight: { value: 900, configurable: true }, clientHeight: { value: 300 } })
     const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const index = Array.from(scroll.querySelectorAll('[data-history-id]')).indexOf(this)
       return { top: index < 0 ? 0 : index * 200 - scroll.scrollTop } as DOMRect
@@ -82,6 +82,9 @@ describe('MessageFeed', () => {
       fireEvent.scroll(scroll, { target: { scrollTop: 10 } })
       view.rerender(<Detail ids={['older', 'a', 'b']} />)
       expect(scroll.scrollTop).toBe(210)
+      Object.defineProperty(scroll, 'scrollHeight', { value: 1200 })
+      view.rerender(<Detail ids={['turn-start', 'a', 'b']} />)
+      expect(scroll.scrollTop).toBe(510)
     } finally { rect.mockRestore() }
   })
 
@@ -237,7 +240,7 @@ describe('MessageFeed：Markdown 渲染边界（B1）', () => {
 })
 
 describe('MessageFeed：结构化活动分组（B2 §6）', () => {
-  test('长任务默认收起过程，展开后按顺序展示且可再次收起', () => {
+  test('执行过程与最终回复合并为一块面板，点击标题打开步骤抽屉', () => {
     const messages: Message[] = []
     for (let i = 0; i < 8; i += 1) {
       messages.push(claude({ text: `过程${i}` }))
@@ -245,16 +248,91 @@ describe('MessageFeed：结构化活动分组（B2 §6）', () => {
     }
     messages.push(claude({ text: '最终答复', status: 'done' }))
     render(<MessageFeed messages={messages} />)
-    expect(screen.getByText('最终答复')).toBeInTheDocument()
-    expect(screen.queryByText('过程0')).not.toBeInTheDocument()
-    fireEvent.click(screen.getByText('展开执行过程'))
-    expect(screen.getByText('过程0')).toBeInTheDocument()
-    expect(screen.getByText('过程7')).toBeInTheDocument()
-    const content = screen.getByTestId('message-feed').textContent ?? ''
-    expect(content.indexOf('过程0')).toBeLessThan(content.indexOf('过程7'))
-    expect(content.indexOf('过程7')).toBeLessThan(content.indexOf('最终答复'))
-    fireEvent.click(screen.getByText('收起执行过程'))
-    expect(screen.queryByText('过程0')).not.toBeInTheDocument()
+    const panel = screen.getByTestId('turn-panel')
+    expect(within(panel).getByText('执行过程')).toBeInTheDocument()
+    expect(within(panel).getByText('查看 8 个步骤')).toBeInTheDocument()
+    expect(within(panel).getByText('最终答复')).toBeInTheDocument()
+    expect(screen.queryByText('展开执行过程')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('activity-group-summary'))
+    expect(screen.getAllByTestId('activity-row')).toHaveLength(8)
+    expect(screen.queryByText('收起执行过程')).not.toBeInTheDocument()
+  })
+
+  test('同一轮的历史段与实时段属于同一块回复面板', () => {
+    const tool = { kind: 'tool_use' as const, toolClass: 'builtin' as const, toolName: 'Bash', mcpServer: '' }
+    render(<MessageFeed messages={[
+      input({ requestId: 'turn-live', text: '问题' }),
+      block({ ...tool, id: 'h1', toolUseId: 'hu-1' }, 'turn-history'),
+      claude({ requestId: 'turn-history', text: '已完成的段落', status: 'done' }),
+      block({ ...tool, id: 'l1', toolUseId: 'lu-1', toolName: 'Read' }, 'turn-live'),
+      claude({ requestId: 'turn-live', text: '继续输出', status: 'streaming' }),
+    ]} />)
+    const panels = screen.getAllByTestId('turn-panel')
+    expect(panels).toHaveLength(1)
+    expect(within(panels[0]!).getAllByText('执行过程')).toHaveLength(1)
+    expect(within(panels[0]!).getByText('查看 2 个步骤，运行 2 个工具')).toBeInTheDocument()
+    expect(within(panels[0]!).getByText('已完成的段落')).toBeInTheDocument()
+    expect(within(panels[0]!).getByText('继续输出')).toBeInTheDocument()
+    expect(within(panels[0]!).queryByText('最终回答')).not.toBeInTheDocument()
+  })
+
+  test('新的用户输入另起一块回复面板', () => {
+    const tool = { kind: 'tool_use' as const, toolClass: 'builtin' as const, toolName: 'Bash', mcpServer: '' }
+    render(<MessageFeed messages={[
+      input({ requestId: 'first', text: '第一问' }),
+      block({ ...tool, id: 't1', toolUseId: 'tu-1' }, 'first'),
+      claude({ requestId: 'first', text: '第一答', status: 'done' }),
+      input({ requestId: 'second', text: '第二问' }),
+      block({ ...tool, id: 't2', toolUseId: 'tu-2' }, 'second'),
+      claude({ requestId: 'second', text: '第二答', status: 'streaming' }),
+    ]} />)
+    const panels = screen.getAllByTestId('turn-panel')
+    expect(panels).toHaveLength(2)
+    expect(within(panels[0]!).getByText('第一答')).toBeInTheDocument()
+    expect(within(panels[0]!).getByText('最终回答')).toBeInTheDocument()
+    expect(within(panels[1]!).getByText('第二答')).toBeInTheDocument()
+    expect(within(panels[1]!).queryByText('最终回答')).not.toBeInTheDocument()
+  })
+
+  test('已完成轮次的结构不随会话是否正在执行而变化', () => {
+    const finished: Message[] = [
+      block({ id: 'tool-1', kind: 'tool_use', toolUseId: 'tu-1', toolClass: 'builtin', toolName: 'Bash', mcpServer: '' }, 'done-turn'),
+      claude({ requestId: 'done-turn', text: '旧回答', status: 'done' }),
+    ]
+    const view = render(<MessageFeed messages={finished} />)
+    const idlePanel = view.getByTestId('turn-panel')
+    expect(within(idlePanel).getByText('查看 1 个步骤，运行 1 个工具')).toBeInTheDocument()
+    expect(within(idlePanel).getByText('最终回答')).toBeInTheDocument()
+    view.rerender(<MessageFeed messages={[
+      ...finished,
+      input({ requestId: 'running-turn', text: '新问题' }),
+      block({ id: 'tool-2', kind: 'tool_use', toolUseId: 'tu-2', toolClass: 'builtin', toolName: 'Read', mcpServer: '' }, 'running-turn'),
+      claude({ requestId: 'running-turn', text: '处理中', status: 'streaming' }),
+    ]} />)
+    const panels = view.getAllByTestId('turn-panel')
+    expect(panels).toHaveLength(2)
+    expect(within(panels[0]!).getByText('查看 1 个步骤，运行 1 个工具')).toBeInTheDocument()
+    expect(within(panels[0]!).getByText('最终回答')).toBeInTheDocument()
+    expect(within(panels[1]!).queryByText('最终回答')).not.toBeInTheDocument()
+  })
+
+  test('流式执行时新步骤实时并入执行过程，回复仍留在同一面板', () => {
+    const messages: Message[] = []
+    for (let i = 0; i < 12; i += 1) {
+      messages.push(block({ id: `step-${i}`, kind: 'thinking', thinking: `思考${i}` }))
+    }
+    messages.push(claude({ text: '处理中', status: 'streaming' }))
+    const { rerender } = render(<MessageFeed messages={messages} />)
+    expect(within(screen.getByTestId('turn-panel')).getByText('查看 12 个步骤')).toBeInTheDocument()
+    expect(screen.queryByText('最终回答')).not.toBeInTheDocument()
+    rerender(<MessageFeed messages={[
+      ...messages,
+      block({ id: 'tool-13', kind: 'tool_use', toolUseId: 'tu-13', toolClass: 'builtin', toolName: 'Bash', mcpServer: '' }),
+    ]} />)
+    const panel = screen.getByTestId('turn-panel')
+    expect(within(panel).getByText('查看 13 个步骤，运行 1 个工具')).toBeInTheDocument()
+    expect(within(panel).getByText('处理中')).toBeInTheDocument()
+    expect(screen.getAllByTestId('turn-panel')).toHaveLength(1)
   })
 
   test('只依据工具所属轮次判定未收到结果，并隔离相同工具 ID', () => {
@@ -267,11 +345,9 @@ describe('MessageFeed：结构化活动分组（B2 §6）', () => {
       { kind: 'block', requestId: 'new', block: { id: 'result', kind: 'tool_result', toolUseId: 'shared', isError: false } },
     ]} />)
     const groups = screen.getAllByTestId('activity-group-summary')
-    expect(groups).toHaveLength(2)
+    expect(groups).toHaveLength(1)
     fireEvent.click(groups[0]!)
     expect(screen.getByText('结果未收到')).toBeInTheDocument()
-    fireEvent.click(screen.getByLabelText('关闭'))
-    fireEvent.click(groups[1]!)
     expect(screen.getByText('成功')).toBeInTheDocument()
   })
 
@@ -302,11 +378,11 @@ describe('MessageFeed：结构化活动分组（B2 §6）', () => {
     expect(screen.getByText('查看 4 个步骤，运行 2 个工具')).toBeInTheDocument()
   })
 
-  test('摘要行按到达顺序排在两段文本之间', () => {
+  test('执行过程摘要始终位于该轮最终回复之前', () => {
     const { container } = render(
       <MessageFeed
         messages={[
-          claude({ text: '开始处理' }),
+          claude({ text: '开始处理', status: 'done' }),
           block({
             id: 'b2',
             kind: 'tool_use',
@@ -320,8 +396,8 @@ describe('MessageFeed：结构化活动分组（B2 §6）', () => {
       />,
     )
     const text = container.textContent ?? ''
-    expect(text.indexOf('开始处理')).toBeLessThan(text.indexOf('查看 1 个步骤'))
-    expect(text.indexOf('查看 1 个步骤')).toBeLessThan(text.indexOf('处理完成'))
+    expect(text.indexOf('查看 1 个步骤')).toBeLessThan(text.indexOf('开始处理'))
+    expect(text.indexOf('开始处理')).toBeLessThan(text.indexOf('处理完成'))
   })
 
   test('turn_started 的空占位消息不切开活动摘要与正文', () => {
@@ -479,7 +555,7 @@ test('快照子代理跟随其原轮次，观察到真实步骤后改用实际�
   const load = vi.fn()
   const { rerender } = render(<MessageFeed messages={[first, reply, second]} subagentTasks={[task]} loadToolDetail={load} />)
   const precedes = (first: Element, second: Element) => Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING)
-  expect(precedes(screen.getByText('原轮正文'), screen.getByTestId('activity-group-summary'))).toBe(true)
+  expect(precedes(screen.getByTestId('activity-group-summary'), screen.getByText('原轮正文'))).toBe(true)
   expect(precedes(screen.getByTestId('activity-group-summary'), screen.getByText('问题二'))).toBe(true)
   rerender(<MessageFeed messages={[first, root, reply, second]} subagentTasks={[task]} loadToolDetail={load} />)
   expect(precedes(screen.getByTestId('activity-group-summary'), screen.getByText('原轮正文'))).toBe(true)
@@ -502,7 +578,7 @@ test('离线缓存的子工具和父工具结果只出现在原轮次的子代�
     connected={false} loadToolDetail={load} />)
   const summary = screen.getByTestId('activity-group-summary')
   expect(summary).toHaveTextContent('查看 1 个步骤')
-  expect(screen.getByText(originalText).compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(summary.compareDocumentPosition(screen.getByText(originalText)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(summary.compareDocumentPosition(screen.getByText(nextQuestion)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   fireEvent.click(summary)
   fireEvent.click(screen.getByRole('button', { name: /^子代理/ }))

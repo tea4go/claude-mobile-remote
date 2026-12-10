@@ -209,7 +209,8 @@ test.each(['ios', 'android'])('%s 显示等待和实际模型，子代理工具�
     deliver(seq++, 'text_delta', { text: `片段 ${index}` })
   }
   deliver(seq, 'turn_completed', { turnStatus: 'completed' })
-  expect(screen.getByRole('button', { name: '展开执行过程' })).toBeInTheDocument()
+  // Growing a long turn keeps the merged process summary without closing the drawer.
+  expect(screen.getByTestId('activity-group-summary')).toBeInTheDocument()
   expect(screen.getByRole('dialog', { name: '子代理 · 分析目录' })).toBe(detail)
   const swipe = (node: Element, x: number) => {
     fireEvent.touchStart(node, { touches: [{ clientX: x, clientY: 100 }] })

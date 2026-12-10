@@ -62,6 +62,7 @@ export interface InputMessage {
 // 结构化内容块消息（B2 §4.1）：按 content_block 到达顺序追加，与 Claude
 // 文本共用一条消息流，重连后不由 snapshot 补造历史块。
 export interface BlockMessage {
+  cachedSummaryOnly?: boolean
   kind: 'block'
   requestId: string
   block: ContentBlock
@@ -77,7 +78,7 @@ export interface AnswerMessage {
   answers: ResolvedAnswer[]
 }
 
-export type Message = ClaudeMessage | InputMessage | BlockMessage | AnswerMessage
+export type Message = { kind: 'compact'; requestId: string } | ClaudeMessage | InputMessage | BlockMessage | AnswerMessage
 
 // 单在途命令（B2 §5）：所有 kind 共用一个槽位。targetId 按 kind 指向
 // actionId 或 requestId，text 只对 send_text 有意义。

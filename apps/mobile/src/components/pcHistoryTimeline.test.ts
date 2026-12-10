@@ -12,7 +12,7 @@ it('keeps identical earlier turns and folds newly persisted text into the stream
   const history = [...earlier, { id: 'new-input', role: 'user', text: '继续' }, { id: 'new-reply', role: 'assistant', text: '好的' }]
   const live = [input('turn', '继续'), reply('turn', '好的，开始处理')]
   expect(mergePCHistory(history, live, new Set(earlier.map(item => item.id))).map(item => item.requestId))
-    .toEqual(['old-input', 'old-reply', 'turn', 'turn'])
+    .toEqual(['old-input', 'old-input', 'turn', 'turn'])
 })
 
 it('preserves history when a repeated turn makes the overlap ambiguous or the baseline is missing', () => {
@@ -37,4 +37,15 @@ it('keeps timestamp and provider attached to the original reply after a switch',
     { id: 'two', role: 'assistant', text: 'second' }], [])
   expect(result[0]).toMatchObject({ messageAt: at, model: 'model', provider: 'original' })
   expect(result[1]).toHaveProperty('provider', undefined)
+})
+
+it('keeps the compact separator between pre- and post-compaction replies', () => {
+  const messages = mergePCHistory([
+    { id: 'before', role: 'assistant', text: 'before' },
+    { id: 'boundary', role: 'compact', text: '' },
+    { id: 'after', role: 'assistant', text: 'after' },
+  ], [])
+  expect(messages.map(message => [message.kind, message.requestId])).toEqual([
+    ['claude', 'before'], ['compact', 'boundary'], ['claude', 'boundary'],
+  ])
 })

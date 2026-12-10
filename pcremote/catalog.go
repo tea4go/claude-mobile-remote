@@ -3,6 +3,7 @@ package pcremote
 
 import (
 	"errors"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -52,6 +53,16 @@ func ReadCatalog(created []string) (Catalog, error) {
 			continue
 		}
 		path := *info.Cwd
+		// A session can report a working directory below its owning project.
+		for candidate := filepath.Clean(path); ; candidate = filepath.Dir(candidate) {
+			if transcript, err := sdk.FindSessionTranscript(info.SessionID, sdk.WithSessionDirectory(candidate), sdk.WithIncludeWorktrees(false)); err == nil && transcript != "" {
+				path = candidate
+				break
+			}
+			if filepath.Dir(candidate) == candidate {
+				break
+			}
+		}
 		if len(groups[path]) >= 5 && !wanted[info.SessionID] {
 			continue
 		}
@@ -103,6 +114,15 @@ func (c Catalog) History(directory, id, before string, limit int) (HistoryPage, 
 	}
 	var visible []TextMessage
 	for _, m := range messages {
+		if compact, ok := any(m).(interface{ TranscriptCompaction() (string, bool) }); ok {
+			boundary, summary := compact.TranscriptCompaction()
+			if boundary != "" {
+				visible = append(visible, TextMessage{ID: boundary, Role: "compact"})
+			}
+			if summary {
+				continue
+			}
+		}
 		if m.Content == nil {
 			continue
 		}

@@ -23,8 +23,8 @@ type ToolResult = Extract<ContentBlock, { kind: 'tool_result' }>
 // `result` 变体只用于重连后孤立的 tool_result（找不到对应 tool_use）。
 export type Activity =
   | { kind: 'thinking'; id: string; text: string }
-  | { kind: 'tool'; id: string; tool: ToolUse; result?: ToolResult; turnEnded?: boolean; subagent?: SubagentTask; answers?: string; children?: Activity[] }
-  | { kind: 'result'; id: string; toolName: string; result: ToolResult }
+  | { kind: 'tool'; id: string; requestId?: string; tool: ToolUse; result?: ToolResult; turnEnded?: boolean; subagent?: SubagentTask; answers?: string; children?: Activity[] }
+  | { kind: 'result'; id: string; requestId?: string; toolName: string; result: ToolResult }
 
 type ActivityStatus = 'running' | 'success' | 'failed' | 'cancelled' | 'missing'
 
@@ -295,7 +295,8 @@ function detailContentProps(activity: Activity, requestId: string, load?: LoadTo
     thinking: activity.kind === 'thinking' ? activity.text : undefined,
     answers: activity.kind === 'tool' ? activity.answers : undefined,
     fallback: { input: tool?.preview, output: result?.output, outputTruncated: result?.truncated },
-    requestId,
+    // 同一轮可能由历史与实时两段 requestId 组成，优先用活动自身的轮次。
+    requestId: (activity.kind === 'thinking' ? undefined : activity.requestId) ?? requestId,
     toolUseId: tool?.toolUseId ?? result?.toolUseId,
     resultId: result?.id,
     load: tool?.detailAvailable || result?.detailAvailable ? load : undefined,
@@ -332,6 +333,8 @@ export function ActivitySummary({ activities, variant = 'inline', onOpen }: {
     onClick={onOpen}
   >
     <SessionIcon name="steps" size={18} style={{ color: '#3478f6', marginRight: 6 }} />
+    <span style={{ flexShrink: 0, color: '#34435b' }}>执行过程</span>
+    <span aria-hidden="true" style={{ flexShrink: 0 }}>·</span>
     <span style={{ flex: 1, wordBreak: 'break-word' }}>{summaryOf(activities)}</span>
     <Chevron direction="right" />
   </button>

@@ -1,7 +1,7 @@
 import './PendingActionCard.css'
 import SessionIcon from './SessionIcon'
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { ImageViewer, Tag } from 'antd-mobile'
+import { ImageViewer, Tag, Toast } from 'antd-mobile'
 import MessageMarkdown from './MessageMarkdown'
 import AiNotice from './AiNotice'
 import ActivityGroup, { ActivitySummary, type Activity } from './ActivityGroup'
@@ -43,12 +43,28 @@ type DisplayItem =
   | { kind: 'message'; message: Exclude<Message, { kind: 'block' }> }
   | { kind: 'activities'; requestId: string; activities: Activity[] }
 type ActivityItem = Extract<DisplayItem, { kind: 'activities' }>
+type ClaudeStatus = Extract<Message, { kind: 'claude' }>['status']
+
+// 一轮 Claude 回复在 PC 端是一块气泡：过程可折叠，正文是气泡内的文本部分。
+// 手机按 requestId 还原同样的结构，折叠条件与 PC 保持一致。
+interface TurnView {
+  requestId: string
+  activities: Activity[]
+  indices: number[]
+  textIndices: number[]
+  status: ClaudeStatus | null
+  lastMessage?: Extract<Message, { kind: 'claude' }>
+  finalIndex: number | null
+  collapsed: boolean
+  // 同一轮由多段 requestId 拼成（历史 + 实时）时走摘要布局，避免出现两行「执行过程」。
+  merged: boolean
+}
 
 // turn_started 会先追加一条空文本的 Claude 占位消息，随后的文本事件因为中间夹了
 // 内容块而另起一条（reducer）。占位消息没有任何可展示内容，渲染出来只是一个孤立的
 // 「Claude」标记，反而把活动摘要与正文切开，因此在展示层跳过。
 function hasVisibleContent(message: Exclude<Message, { kind: 'block' }>): boolean {
-  if (message.kind === 'input') return true
+  if (message.kind === 'input' || message.kind === 'compact') return true
   // 答案回显只在有答案时入流（reducer），到这里必然可展示。
   if (message.kind === 'answer') return true
   if (message.text !== '') return true
@@ -103,6 +119,7 @@ function buildDisplayItems(messages: Message[], subagentTasks: SubagentTask[], r
       const activity: Extract<Activity, { kind: 'tool' }> = {
         kind: 'tool',
         id: revised ? key : block.id,
+        requestId: message.requestId,
         tool: block,
         result: earlyResults.get(key),
         subagent: tasks.get(key) ?? (message.cachedAgentStatus ? {
@@ -132,7 +149,7 @@ function buildDisplayItems(messages: Message[], subagentTasks: SubagentTask[], r
       earlyResults.set(key, block)
       continue
     }
-    const activity: Activity = { kind: 'result', id: revised ? 'result:' + key : block.id, toolName: resolveToolName(messages, index, block.toolUseId), result: block }
+    const activity: Activity = { kind: 'result', id: revised ? 'result:' + key : block.id, requestId: message.requestId, toolName: resolveToolName(messages, index, block.toolUseId), result: block }
     if (parent) (parent.children ??= []).push(activity)
     else items.push({ kind: 'activities', requestId: message.requestId, activities: [activity] })
   }
@@ -175,12 +192,24 @@ function ClaudeMeta({ model, provider, at }: { model?: string; provider?: string
   </div>
 }
 
-function ClaudeReply({ text }: { text: string }) {
-  return <div style={{ marginTop: 4, background: '#fff', border: '1px solid #e0e7f1', color: '#34435b', borderRadius: 20, padding: '14px 16px', wordBreak: 'break-word' }}>
+function ClaudeReply({ text, plain = false }: { text: string; plain?: boolean }) {
+  return <div style={plain
+    ? { padding: '6px 16px 14px', color: '#34435b', wordBreak: 'break-word' }
+    : { marginTop: 4, background: '#fff', border: '1px solid #e0e7f1', color: '#34435b', borderRadius: 20, padding: '14px 16px', wordBreak: 'break-word' }}>
     <SelectableMessage><MessageMarkdown text={text} /></SelectableMessage>
     <AiNotice />
   </div>
 }
+
+// 执行过程与最终回答共用一块面板：标题行打开原步骤抽屉，面板内用分割线
+// 隔开正文，与 PC 端一致。
+const TURN_PANEL_STYLE = {
+  background: '#fff',
+  border: '1px solid #e0e7f1',
+  borderRadius: 20,
+  overflow: 'hidden',
+} as const
+
 
 export default function MessageFeed({ messages, historyIds, subagentTasks = [], scrollContainerRef, loadToolDetail, dynamicInputStatus = Boolean(loadToolDetail), connected = true }: MessageFeedProps) {
   const feedRef = useRef<HTMLDivElement>(null)
@@ -188,7 +217,6 @@ export default function MessageFeed({ messages, historyIds, subagentTasks = [], 
   const previousHeight = useRef<number | undefined>(undefined)
   const bottomRef = useRef<HTMLDivElement>(null)
   const nearBottomRef = useRef(true)
-  const [expandedTurns, setExpandedTurns] = useState<Set<string>>(() => new Set())
   const [drawer, setDrawer] = useState<{ key: number; item: ActivityItem } | null>(null)
 
   useEffect(() => {
@@ -218,6 +246,10 @@ export default function MessageFeed({ messages, historyIds, subagentTasks = [], 
     if (previous && rows && first?.dataset.historyId !== previous.id && !nearBottomRef.current) {
       const anchor = Array.from(rows).find(row => row.dataset.historyId === previous.id)
       if (anchor) container.scrollTop += offset(anchor) - previous.offset
+      else if (first && previousHeight.current !== undefined) {
+        // Prepending the start of a turn can replace its previous leading panel.
+        container.scrollTop += container.scrollHeight - previousHeight.current
+      }
     } else if (nearBottomRef.current && previousHeight.current !== container.scrollHeight) {
       container.scrollTop = container.scrollHeight
     }
@@ -227,30 +259,116 @@ export default function MessageFeed({ messages, historyIds, subagentTasks = [], 
 
   const [preview, setPreview] = useState<string>()
   const displayItems = buildDisplayItems(messages, subagentTasks, loadToolDetail !== undefined)
-  const drawerItem = drawer && (displayItems.find((item): item is ActivityItem =>
-    item.kind === 'activities' && item.requestId === drawer.item.requestId &&
-    item.activities.some(activity => drawer.item.activities.some(previous => previous.id === activity.id))
-  ) ?? drawer.item)
+  // 一轮回复以用户输入为界，而不是以 requestId 为界：会话详情打开时同一轮可能一半来自
+  // PC 历史、一半来自实时事件，两者 requestId 不同，按 requestId 分会拆成两块面板。
+  const turnViews = new Map<string, TurnView>()
+  const viewByRequest = new Map<string, TurnView>()
+  const itemTurn = new Map<number, string>()
+  let turnSlot = 'leading'
+  for (let index = 0; index < displayItems.length; index += 1) {
+    const item = displayItems[index]
+    if (item === undefined) continue
+    if (item.kind === 'message' && (item.message.kind === 'input' || item.message.kind === 'compact')) {
+      turnSlot = `slot-${index}`
+      continue
+    }
+    const requestId = item.kind === 'activities' ? item.requestId : item.message.kind === 'claude' ? item.message.requestId : null
+    if (requestId === null || requestId === '' || (item.kind === 'message' && item.message.kind !== 'claude')) continue
+    const key = turnSlot
+    let view = turnViews.get(key)
+    if (view === undefined) {
+      view = { requestId, activities: [], indices: [], textIndices: [], status: null, finalIndex: null, collapsed: false, merged: false }
+      turnViews.set(key, view)
+    } else if (view.requestId !== requestId) {
+      view.merged = true
+    }
+    viewByRequest.set(requestId, view)
+    view.indices.push(index)
+    itemTurn.set(index, key)
+    if (item.kind === 'activities') view.activities.push(...item.activities)
+    else if (item.message.kind === 'claude' && item.message.text !== '') view.textIndices.push(index)
+  }
+  for (const message of messages) {
+    if (message.kind !== 'claude' || !message.requestId) continue
+    const view = viewByRequest.get(message.requestId)
+    if (view === undefined) continue
+    view.status = message.status
+    view.lastMessage = message
+  }
+  for (const view of turnViews.values()) {
+    const lastText = view.textIndices[view.textIndices.length - 1]
+    // PC 只在完成且成功、没有中止的轮次里标记最终回答。
+    view.finalIndex = view.status === 'done' && lastText !== undefined ? lastText : null
+    const parts = view.activities.length + view.textIndices.length
+    const tools = view.activities.filter(activity => activity.kind === 'tool').length
+    // 与 PC 的折叠条件一致：执行中只有长过程折叠，完成后有工具且有最终回答即折叠。
+    view.collapsed = view.merged || (view.status === 'streaming'
+      ? parts > 12
+      : view.finalIndex !== null
+        ? view.activities.length > 0
+        : parts > 12 || tools >= 3)
+  }
+  const drawerItem = drawer && (viewByRequest.has(drawer.item.requestId)
+    ? { kind: 'activities' as const, requestId: drawer.item.requestId, activities: viewByRequest.get(drawer.item.requestId)!.activities }
+    : displayItems.find((item): item is ActivityItem =>
+      item.kind === 'activities' && item.requestId === drawer.item.requestId &&
+      item.activities.some(activity => drawer.item.activities.some(previous => previous.id === activity.id))
+    ) ?? drawer.item)
   const steps = (item: ActivityItem, variant: 'inline' | 'card') => loadToolDetail
     ? <ActivitySummary activities={item.activities} variant={variant}
-        onOpen={() => setDrawer(current => ({ key: (current?.key ?? 0) + 1, item }))} />
+        onOpen={() => !messages.some(message => message.kind === 'block' && message.cachedSummaryOnly && message.requestId === item.requestId) ? setDrawer(current => ({ key: (current?.key ?? 0) + 1, item })) : Toast.show('连接电脑后可查看执行过程详情')} />
     : <ActivityGroup activities={item.activities} requestId={item.requestId} variant={variant} />
-  // Long turns keep the final reply visible while the execution history stays
-  // unmounted until explicitly opened. Its original item order is preserved.
-  const longTurns = new Map<string, { first: number; last: number; final: number }>()
-  for (let i = 0; i < displayItems.length; i += 1) {
-    const item = displayItems[i]
-    const id = item.kind === 'activities' ? item.requestId : item.message.kind === 'claude' ? item.message.requestId : null
-    if (!id) continue
-    const group = longTurns.get(id)
-    if (!group) longTurns.set(id, { first: i, last: i, final: item.kind === 'message' ? i : -1 })
-    else { group.last = i; if (item.kind === 'message') group.final = i }
-  }
-  const runningSubagentTurns = new Set(subagentTasks.filter(task => task.status === 'running').map(task => task.requestId))
-  for (const [id, group] of longTurns) {
-    if (runningSubagentTurns.has(id)) { longTurns.delete(id); continue }
-    const slice = displayItems.slice(group.first, group.last + 1)
-    if (slice.filter(item => item.kind === 'activities').length < 8 || slice.some(item => (item.kind === 'activities' ? item.requestId : item.message.requestId) !== id) || group.final !== group.last) longTurns.delete(id)
+  const renderTurn = (view: TurnView) => {
+    const turnItem: ActivityItem = { kind: 'activities', requestId: view.requestId, activities: view.activities }
+    const historyId = historyIds?.has(view.requestId) ? view.requestId : undefined
+    const message = view.lastMessage
+    // 同一轮可能由历史与实时两段 requestId 组成；相邻的活动段合并成一个摘要，
+    // 避免一块面板里出现两行「执行过程」。
+    const parts: Array<{ activities: ActivityItem } | { messageIndex: number; text: string }> = []
+    for (const itemIndex of view.indices) {
+      const entry = displayItems[itemIndex]
+      if (entry?.kind === 'activities') {
+        const previous = parts[parts.length - 1]
+        if (previous !== undefined && 'activities' in previous) {
+          previous.activities = { kind: 'activities', requestId: previous.activities.requestId, activities: [...previous.activities.activities, ...entry.activities] }
+        } else {
+          parts.push({ activities: entry })
+        }
+      } else if (entry?.kind === 'message' && entry.message.kind === 'claude' && entry.message.text !== '') {
+        parts.push({ messageIndex: itemIndex, text: entry.message.text })
+      }
+    }
+    return (
+      <div key={`turn-${view.requestId}`} data-history-id={historyId} style={{ alignSelf: 'stretch' }}>
+        <ClaudeHeader />
+        {view.collapsed ? (
+          <div data-testid="turn-panel" style={TURN_PANEL_STYLE}>
+            <div style={{ padding: '10px 14px 8px' }}>{steps(turnItem, 'inline')}</div>
+            {view.textIndices.length > 0 && <div style={{ height: 1, background: '#e8eef6' }} />}
+            {view.textIndices.map(textIndex => {
+              const entry = displayItems[textIndex]
+              if (entry?.kind !== 'message' || entry.message.kind !== 'claude' || entry.message.text === '') return null
+              const final = textIndex === view.finalIndex
+              return <div key={`text-${textIndex}`}>
+                {final && <div style={{ padding: '10px 16px 0', fontSize: FONT_SIZE_COMPACT, color: '#8c8c8c' }}>最终回答</div>}
+                <ClaudeReply text={entry.message.text} plain />
+              </div>
+            })}
+          </div>
+        ) : (
+          <div data-testid="turn-panel" style={{ ...TURN_PANEL_STYLE, display: 'flex', flexDirection: 'column', gap: 8, padding: '12px 14px' }}>
+            {parts.map((part, partIndex) => 'activities' in part
+              ? <div key={`activities-${partIndex}`}>{steps(part.activities, 'card')}</div>
+              : <div key={`message-${part.messageIndex}`}>{part.messageIndex === view.finalIndex && <div>最终回答</div>}<ClaudeReply text={part.text} plain /></div>)}
+          </div>
+        )}
+        {message !== undefined && <ClaudeMeta model={message.model} provider={message.provider} at={message.messageAt} />}
+        {message?.status === 'cancelled' && <Tag color="warning">已取消</Tag>}
+        {message?.status === 'failed' && message.error !== null && (
+          <div style={{ fontSize: FONT_SIZE_COMPACT, color: '#e00' }}>Turn 失败：{message.error.message}</div>
+        )}
+      </div>
+    )
   }
 
   return (
@@ -267,15 +385,10 @@ export default function MessageFeed({ messages, historyIds, subagentTasks = [], 
       style={{ display: 'flex', flexDirection: 'column', gap: 12, height: scrollContainerRef === undefined ? '100%' : undefined, overflowY: scrollContainerRef === undefined ? 'auto' : undefined, padding: '8px 0' }}
     >
       {displayItems.map((item, index) => {
-        const id = item.kind === 'activities' ? item.requestId : item.message.kind === 'claude' ? item.message.requestId : null
-        const group = id ? longTurns.get(id) : undefined
-        if (group && index < group.final && !expandedTurns.has(id!)) {
-          if (index !== group.first) return null
-          return <button key={`collapsed-${id}`} type="button" onClick={() => setExpandedTurns(current => new Set(current).add(id!))}>展开执行过程</button>
-        }
-        if (group && index === group.first && expandedTurns.has(id!)) {
-          // The toggle precedes the first item without changing its position.
-          return <div key={`expanded-${id}`}><button type="button" onClick={() => setExpandedTurns(current => { const next = new Set(current); next.delete(id!); return next })}>收起执行过程</button>{item.kind === 'activities' ? steps(item, 'card') : item.message.kind === 'claude' && <><ClaudeHeader />{item.message.text !== '' && <ClaudeReply text={item.message.text} />}<ClaudeMeta model={item.message.model} provider={item.message.provider} at={item.message.messageAt} /></>}</div>
+        const turnId = itemTurn.get(index)
+        const view = turnId === undefined ? undefined : turnViews.get(turnId)
+        if (view && (view.collapsed || view.activities.length > 0 || view.textIndices.length > 1)) {
+          return index === view.indices[0] ? renderTurn(view) : null
         }
         if (item.kind === 'activities') {
           // 结构化活动是行式摘要（参考图），占满行宽而不是气泡宽度。
@@ -287,6 +400,7 @@ export default function MessageFeed({ messages, historyIds, subagentTasks = [], 
           )
         }
         const message = item.message
+        if (message.kind === 'compact') return <div key={`compact-${message.requestId}`} data-history-id={message.requestId} role="separator" className="history-compact-divider">上下文已压缩</div>
         const historyId = message.requestId && historyIds?.has(message.requestId) ? message.requestId : undefined
         if (message.kind === 'input') {
           // 输入消息（A5.1）：终端与其他手机输入无确认状态；本连接手机
@@ -334,7 +448,7 @@ export default function MessageFeed({ messages, historyIds, subagentTasks = [], 
         }
         // Claude正文使用浅灰气泡，保留全宽Markdown和横向滚动空间。
         return (
-          <div key={historyId ? `history-${historyId}` : `message-${index}`} data-history-id={historyId} style={{ alignSelf: 'stretch' }}>
+          <div key={historyId ? `reply-${historyId}` : `message-${index}`} data-history-id={historyId} style={{ alignSelf: 'stretch' }}>
             <ClaudeHeader />
             {message.text !== '' && <ClaudeReply text={message.text} />}
             <ClaudeMeta model={message.model} provider={message.provider} at={message.messageAt} />

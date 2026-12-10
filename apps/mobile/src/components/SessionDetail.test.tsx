@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, test, vi } from 'vitest'
 import { createInitialState, type MobileState } from '../session/reducer'
 import { listSessions, upsertSession, createInitialSessionStore, type SessionRecord } from '../session/store'
+import { lastIntersectionObserver } from '../setupTests'
 import SessionDetail from './SessionDetail'
 
 function record(): SessionRecord {
@@ -94,6 +95,44 @@ describe('WhaleTerm 双向队列入口', () => {
 })
 
 describe('SessionDetail：基本渲染', () => {
+  test('顶部哨兵进入可视区才加载，离开后回来才再读一页', () => {
+    const load = vi.fn()
+    const detail = <SessionDetail record={record()} state={connectedState()} turnStatus="idle" pairingInvalid={false} cancelTarget={null} onResolveAction={noop} onCancelTurn={noop} onCancelQueued={noop} onBack={noop} onReconnect={noop} onSend={noop} />
+    render(<SessionDetail {...detail.props} onLoadOlder={load} />)
+    const observer = lastIntersectionObserver()!
+    act(() => observer.trigger(true))
+    expect(load).toHaveBeenCalledTimes(1)
+    // 仍在可视区内不会继续翻页。
+    act(() => observer.trigger(true))
+    expect(load).toHaveBeenCalledTimes(1)
+    const scroll = screen.getByTestId('detail-scroll')
+    fireEvent.touchStart(scroll, { touches: [{ clientY: 50 }] })
+    fireEvent.touchMove(scroll, { touches: [{ clientY: 80 }] })
+    fireEvent.touchMove(scroll, { touches: [{ clientY: 100 }] })
+    expect(load).toHaveBeenCalledTimes(2)
+    // 下一次离开可视区后回到顶部也能继续。
+    act(() => observer.trigger(false))
+    act(() => observer.trigger(true))
+    expect(load).toHaveBeenCalledTimes(3)
+  })
+  test('加载更早历史期间不重复触发，指示器悬浮在顶部', () => {
+    const load = vi.fn()
+    const detail = <SessionDetail record={record()} state={connectedState()} turnStatus="idle" pairingInvalid={false} cancelTarget={null} onResolveAction={noop} onCancelTurn={noop} onCancelQueued={noop} onBack={noop} onReconnect={noop} onSend={noop} />
+    const view = render(<SessionDetail {...detail.props} onLoadOlder={load} />)
+    const observer = lastIntersectionObserver()!
+    act(() => observer.trigger(true))
+    expect(load).toHaveBeenCalledTimes(1)
+    view.rerender(<SessionDetail {...detail.props} onLoadOlder={load} loadingOlder />)
+    expect(screen.getByRole('status', { name: '加载更早消息' })).toBeInTheDocument()
+    act(() => observer.trigger(false))
+    act(() => observer.trigger(true))
+    expect(load).toHaveBeenCalledTimes(1)
+    view.rerender(<SessionDetail {...detail.props} onLoadOlder={load} loadingOlder={false} />)
+    expect(screen.queryByRole('status', { name: '加载更早消息' })).not.toBeInTheDocument()
+    act(() => observer.trigger(false))
+    act(() => observer.trigger(true))
+    expect(load).toHaveBeenCalledTimes(2)
+  })
   test('导航随滚动位置隐藏边界按钮并滚动到对应位置', () => {
     render(<SessionDetail record={record()} state={connectedState()} turnStatus="idle" pairingInvalid={false} cancelTarget={null} onResolveAction={noop} onCancelTurn={noop} onCancelQueued={noop} onBack={noop} onReconnect={noop} onSend={noop} />)
     const scroll = screen.getByTestId('detail-scroll')
