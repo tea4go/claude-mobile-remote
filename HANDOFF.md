@@ -4,9 +4,13 @@
 
 ## 当前执行
 
+- **设备授权文件移除（2026-12-10）**：PC 配对改为无状态 HMAC 令牌，只保留与 `pc-id` 同目录的 `pairing-key`，删除 `devices.json`、设备名和撤销接口；`devices.json` 在服务首次启动时删除。三端协议不变，升级后已配对手机需重新配对一次，之后永久有效。其他 GUI 宿主仍传旧设备库路径时会被识别并原地替换为密钥；共用 `hostinfo.PCID()` 与 `pcremote.DefaultPairingKeyPath()` 才能跨宿主复用配对。WhaleTerm「连接管理」只显示服务运行状态和在线连接数，独立 CLI 改为 `status` 命令。共享 `pcremote`、`hostinfo`、CLI Go 测试及 WhaleTerm `backend/pcremote` 测试通过；移动端与 ArkUI 未构建，真机复测待用户。[测试记录](docs/testing/2026-12-09-pc-wide-harmony-follow-up.md#设备授权文件移除2026-12-10)。
+
+- **1.2.1 三端测试发包（2026-12-09）**：iOS 27 已获 Apple 接收并开始处理；HarmonyOS 1000057 邀请测试 APP 和 Android 15 华为推送 APK 已签名验签并归档。共享移动端 791 项测试、Harmony 140 项测试及 29 文件逻辑检查、三包版本和完整性核验通过。更新列表、产物及 SHA256SUMS 位于 `.local-tools/releases/20261209-v1.2.1-test/run/`。TestFlight 测试组、两端后台分发和真机验收待确认。[发包记录](docs/testing/2026-12-09-mobile-1.2.1-test-release.md)。
+
 - **SDK v0.1.7（2026-12-09）**：`claude-agent-sdk-go` 已发布 v0.1.7，包含逐条消息 `timestamp` 与 `TranscriptTimestamp()`。本仓库 `go.mod` / `go.mod.base` 已升级到 v0.1.7，PC 历史时间读取使用 SDK 新接口。SDK 仓库 `main` 提交 `db20330`，tag 由用户完成发布；共享 `pcremote`、`hostinfo` 及 CLI 包测试通过。
 
-- **12 月 9 日 Harmony 真机问题 1–4（2026-12-09）**：设备授权改为永久有效并存入与 PC 身份同级的稳定目录，独立 CLI 与 WhaleTerm 共用，宿主启动时合并旧 WhaleTerm/QShell/`pc-devices.json` 中同一 PC 身份的设备授权；需重新构建 WhaleTerm 后生效，已丢失的授权仍需重新配对一次。Harmony 授权保存 `pcOS`，断开或冷启动仍显示原系统图标。详情距顶部 48vp 即自动加载更早历史，加载动画移到顶部居中。重命名会话弹窗“取消”改为描边次要按钮。Harmony 140 项测试、29 个文件检查、共享 `pcremote`/`hostinfo` Go 测试、CLI 包测试及 WhaleTerm 主程序编译通过；本机无 DevEco 工具链，ArkUI 编译与 HAP 未执行。[问题记录](docs/testing/2026-12-09-pc-wide-harmony-follow-up.md#12-月-9-日-harmonyos-真机问题)。
+- **12 月 9 日 Harmony 真机问题 1–4（2026-12-09）**：设备授权改为永久有效并存入与 PC 身份同级的稳定目录，独立 CLI 与 WhaleTerm 共用，宿主启动时合并旧 WhaleTerm/QShell/`pc-devices.json` 中同一 PC 身份的设备授权；需重新构建 WhaleTerm 后生效，已丢失的授权仍需重新配对一次。Harmony 授权保存 `pcOS`，断开或冷启动仍显示原系统图标。详情距顶部 48vp 即自动加载更早历史，加载动画移到顶部居中。重命名会话弹窗“取消”改为描边次要按钮。Harmony 140 项测试、29 个文件检查、共享 `pcremote`/`hostinfo` Go 测试、CLI 包测试及 WhaleTerm 主程序编译通过；本机无 DevEco 工具链，ArkUI 编译与 HAP 未执行。设备授权部分已被 2026-12-10 的无状态方案取代。[问题记录](docs/testing/2026-12-09-pc-wide-harmony-follow-up.md#12-月-9-日-harmonyos-真机问题)。
 
 - **Harmony 真机安装（2026-12-09）**：当前源码隔离构建调试包 1000056，包完整性、签名和 Profile 校验通过；HDC 保留数据覆盖安装并启动成功。界面及 PC 联调待用户真机验收。
 
