@@ -9,8 +9,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -41,18 +39,14 @@ func runPC(ctx context.Context, args []string, input io.Reader, output, errOut i
 		fmt.Fprintln(errOut, "请用 --advertise-host 指定手机可达的本机 IPv4 地址")
 		return 2
 	}
-	// A fixed wildcard listener also prevents concurrent CLI owners of the device store.
+	// A fixed wildcard listener also prevents concurrent CLI owners of the
+	// pairing endpoint.
 	ln, err := net.Listen("tcp4", "0.0.0.0:8766")
 	if err != nil {
 		fmt.Fprintln(errOut, err)
 		return 1
 	}
 	defer ln.Close()
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		fmt.Fprintln(errOut, err)
-		return 1
-	}
 	id, err := defaultPCID()
 	if err != nil {
 		fmt.Fprintln(errOut, err)
@@ -62,15 +56,12 @@ func runPC(ctx context.Context, args []string, input io.Reader, output, errOut i
 	sessions := &pcSessions{ctx: sessionCtx, build: buildHost, active: make(map[string]*session.Controller)}
 	defer sessions.Close()
 	defer cancelSessions()
-	store, err := pcremote.DefaultDeviceStorePath()
+	keyPath, err := pcremote.DefaultPairingKeyPath()
 	if err != nil {
 		fmt.Fprintln(errOut, err)
 		return 1
 	}
-	// Keep grants from older CLI versions and share them with a desktop host
-	// exposing the same PC identity.
-	_ = pcremote.MigrateDeviceGrants(id, store, filepath.Join(dir, "claude-mobile-remote", "pc-devices.json"))
-	service, err := pcremote.NewServiceWithCreator(id, store, sessions)
+	service, err := pcremote.NewServiceWithCreator(id, keyPath, sessions)
 	if err == nil {
 		err = servePC(ctx, ln, service, "ws://"+net.JoinHostPort(*host, "8766")+"/pc", input, output)
 	}
@@ -109,7 +100,7 @@ func servePC(ctx context.Context, ln net.Listener, s *pcremote.Service, endpoint
 	if err := showPCInvitation(s, endpoint, output); err != nil {
 		return err
 	}
-	fmt.Fprintln(output, "命令：pair 换码，devices 查看设备，revoke <设备ID> 撤销，quit 退出")
+	fmt.Fprintln(output, "命令：pair 换码，status 查看连接状态，quit 退出")
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	defer closeScannerInput(input)
@@ -138,16 +129,10 @@ func servePC(ctx context.Context, ln net.Listener, s *pcremote.Service, endpoint
 				if err := showPCInvitation(s, endpoint, output); err != nil {
 					return err
 				}
-			case len(fields) == 1 && fields[0] == "devices":
-				fmt.Fprintln(output, "已配对设备", s.DeviceIDs())
-			case len(fields) == 2 && fields[0] == "revoke":
-				if err := s.Revoke(fields[1]); err != nil {
-					fmt.Fprintln(output, "撤销失败", err)
-				} else {
-					fmt.Fprintln(output, "该设备已无授权")
-				}
+			case len(fields) == 1 && fields[0] == "status":
+				fmt.Fprintf(output, "服务运行中，当前连接 %d 台设备，累计配对 %d 次\n", s.ActiveConnections(), s.PairCount())
 			default:
-				fmt.Fprintln(output, "可用命令：pair、devices、revoke <设备ID>、quit")
+				fmt.Fprintln(output, "可用命令：pair、status、quit")
 			}
 		}
 	}

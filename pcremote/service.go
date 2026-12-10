@@ -3,6 +3,7 @@ package pcremote
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -16,9 +17,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"runtime"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -30,15 +29,15 @@ import (
 var denied = errors.New("unauthorized")
 
 // Service is an HTTP handler. Mount it on the PC service's dedicated listener.
-// Each store path belongs to one running Service and one stable PC identity.
+// Paired phones are verified with a stateless token derived from one per-PC
+// pairing secret; the service keeps no device list.
 type Service struct {
 	creator         SessionCreator
 	creations       map[createKey]createResult
 	mu              sync.Mutex
-	pcID, path      string
+	pcID            string
+	key             []byte
 	pcName          string
-	grants          map[string]string
-	deviceNames     map[string]string
 	code            string
 	expires         time.Time
 	attempts        int
@@ -52,45 +51,22 @@ type Service struct {
 	closed          bool
 }
 
-type grantFile struct {
-	PCID        string            `json:"pcId"`
-	Devices     map[string]string `json:"devices"`
-	DeviceNames map[string]string `json:"deviceNames,omitempty"`
-	LegacyNames map[string]string `json:"names,omitempty"`
-}
-
-func NewService(pcID, path string) (*Service, error) {
-	return NewServiceWithCreator(pcID, path, nil)
+func NewService(pcID, keyPath string) (*Service, error) {
+	return NewServiceWithCreator(pcID, keyPath, nil)
 }
 
 // NewServiceWithCreator enables the PC create request using the host manager.
-func NewServiceWithCreator(pcID, path string, creator SessionCreator) (*Service, error) {
-	if pcID == "" || path == "" {
-		return nil, errors.New("PC identity and device store path required")
+func NewServiceWithCreator(pcID, keyPath string, creator SessionCreator) (*Service, error) {
+	if pcID == "" || keyPath == "" {
+		return nil, errors.New("PC identity and pairing key path required")
 	}
-	hostname, _ := os.Hostname()
-	s := &Service{pcName: strings.TrimSpace(hostname), creator: creator, creations: make(map[createKey]createResult), pcID: pcID, path: path, grants: map[string]string{}, deviceNames: map[string]string{}, connections: map[*websocket.Conn]string{}}
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return s, nil
-	}
+	key, err := loadOrCreatePairingKey(keyPath)
 	if err != nil {
 		return nil, err
 	}
-	var g grantFile
-	if json.Unmarshal(data, &g) != nil || g.PCID != pcID || g.Devices == nil {
-		return nil, errors.New("invalid PC device store")
-	}
-	s.grants = g.Devices
-	if g.DeviceNames != nil {
-		s.deviceNames = g.DeviceNames
-	}
-	for id, name := range g.LegacyNames {
-		if s.deviceNames[id] == "" {
-			s.deviceNames[id] = name
-		}
-	}
-	return s, nil
+	removeLegacyDeviceStore(keyPath)
+	hostname, _ := os.Hostname()
+	return &Service{pcName: strings.TrimSpace(hostname), creator: creator, creations: make(map[createKey]createResult), pcID: pcID, key: key, connections: make(map[*websocket.Conn]string)}, nil
 }
 
 // SetManualCodePresenter enables desktop prompts for IP pairing.
@@ -144,43 +120,6 @@ func (s *Service) issuePairCodeLocked() (string, time.Time, error) {
 	return s.code, s.expires, nil
 }
 
-func (s *Service) save() error {
-	data, err := json.Marshal(grantFile{PCID: s.pcID, Devices: s.grants, DeviceNames: s.deviceNames})
-	if err != nil {
-		return err
-	}
-	dir := filepath.Dir(s.path)
-	if err = os.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(dir, ".devices-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	_, err = f.Write(data)
-	closeErr := f.Close()
-	if err != nil {
-		return err
-	}
-	if closeErr != nil {
-		return closeErr
-	}
-	return os.Rename(f.Name(), s.path)
-}
-
-// DeviceIDs lists the paired devices that the host can revoke.
-func (s *Service) DeviceIDs() []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	ids := make([]string, 0, len(s.grants))
-	for id := range s.grants {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	return ids
-}
-
 // PairCount reports successful new pairings during this service's lifetime.
 func (s *Service) PairCount() uint64 {
 	s.mu.Lock()
@@ -195,47 +134,17 @@ func (s *Service) ConnectionCount() uint64 {
 	return s.connectionCount
 }
 
-// Device describes a paired device. Name is client supplied and is not an identity.
-type Device struct {
-	ID   string `json:"id"`
-	Name string `json:"name,omitempty"`
-}
-
-// Devices lists paired devices and their optional display names.
-func (s *Service) Devices() []Device {
+// ActiveConnections counts authenticated mobile connections right now.
+func (s *Service) ActiveConnections() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	devices := make([]Device, 0, len(s.grants))
-	for id := range s.grants {
-		devices = append(devices, Device{ID: id, Name: s.deviceNames[id]})
-	}
-	sort.Slice(devices, func(i, j int) bool { return devices[i].ID < devices[j].ID })
-	return devices
-}
-
-func (s *Service) Revoke(deviceID string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	old, ok := s.grants[deviceID]
-	if !ok {
-		return nil
-	}
-	name := s.deviceNames[deviceID]
-	delete(s.grants, deviceID)
-	delete(s.deviceNames, deviceID)
-	if err := s.save(); err != nil {
-		s.grants[deviceID] = old
-		if name != "" {
-			s.deviceNames[deviceID] = name
-		}
-		return err
-	}
-	for c, id := range s.connections {
-		if id == deviceID {
-			c.Close()
+	count := 0
+	for _, device := range s.connections {
+		if device != "" {
+			count++
 		}
 	}
-	return nil
+	return count
 }
 
 func (s *Service) Close() {
@@ -275,15 +184,17 @@ type request struct {
 	Text                                                                       string
 	Version                                                                    int
 	RequestID, Type, PCID, Code, DeviceID, Token, Directory, SessionID, Before string
-	DeviceName                                                                 string `json:"deviceName,omitempty"`
 	CreateRequestID                                                            string
 	Created                                                                    []string
 	Limit                                                                      int
 }
 
-func digest(token string) string {
-	d := sha256.Sum256([]byte(token))
-	return hex.EncodeToString(d[:])
+// tokenFor derives the stateless credential for one pairing. The secret lives
+// beside the PC identity, so a reconnect needs no stored device record.
+func (s *Service) tokenFor(deviceID string) string {
+	mac := hmac.New(sha256.New, s.key)
+	mac.Write([]byte(deviceID))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
 func (s *Service) authenticate(c *websocket.Conn, r request) (map[string]string, error) {
@@ -309,22 +220,11 @@ func (s *Service) authenticate(c *websocket.Conn, r request) (map[string]string,
 		if subtle.ConstantTimeCompare([]byte(r.Code), []byte(code)) != 1 {
 			return nil, denied
 		}
-		var raw [48]byte
+		var raw [16]byte
 		if _, err := rand.Read(raw[:]); err != nil {
 			return nil, err
 		}
-		id := hex.EncodeToString(raw[:16])
-		token := base64.RawURLEncoding.EncodeToString(raw[16:])
-		s.grants[id] = digest(token)
-		name := normalizeDeviceName(r.DeviceName)
-		if name != "" {
-			s.deviceNames[id] = name
-		}
-		if err := s.save(); err != nil {
-			delete(s.grants, id)
-			delete(s.deviceNames, id)
-			return nil, err
-		}
+		id := hex.EncodeToString(raw[:])
 		*attempts = 0
 		if len(r.Code) == 6 {
 			s.manualExpires = time.Time{}
@@ -332,23 +232,11 @@ func (s *Service) authenticate(c *websocket.Conn, r request) (map[string]string,
 		s.pairCount++
 		s.connectionCount++
 		s.connections[c] = id
-		reply["deviceId"], reply["token"] = id, token
+		reply["deviceId"], reply["token"] = id, s.tokenFor(id)
 		return reply, nil
 	case "auth":
-		if subtle.ConstantTimeCompare([]byte(s.grants[r.DeviceID]), []byte(digest(r.Token))) != 1 {
+		if !validDeviceID(r.DeviceID) || subtle.ConstantTimeCompare([]byte(s.tokenFor(r.DeviceID)), []byte(r.Token)) != 1 {
 			return nil, denied
-		}
-		if name := normalizeDeviceName(r.DeviceName); name != "" && name != s.deviceNames[r.DeviceID] {
-			old, hadName := s.deviceNames[r.DeviceID]
-			s.deviceNames[r.DeviceID] = name
-			if err := s.save(); err != nil {
-				if hadName {
-					s.deviceNames[r.DeviceID] = old
-				} else {
-					delete(s.deviceNames, r.DeviceID)
-				}
-				return nil, err
-			}
 		}
 		s.connections[c] = r.DeviceID
 		s.connectionCount++
@@ -357,18 +245,12 @@ func (s *Service) authenticate(c *websocket.Conn, r request) (map[string]string,
 	return nil, denied
 }
 
-func normalizeDeviceName(name string) string {
-	name = strings.TrimSpace(name)
-	name = strings.Map(func(r rune) rune {
-		if r < 32 || r == 127 {
-			return -1
-		}
-		return r
-	}, name)
-	if runes := []rune(name); len(runes) > 128 {
-		name = string(runes[:128])
+func validDeviceID(id string) bool {
+	if len(id) != 32 {
+		return false
 	}
-	return name
+	_, err := hex.DecodeString(id)
+	return err == nil && id == strings.ToLower(id)
 }
 
 func allowPCOrigin(r *http.Request) bool {
@@ -523,8 +405,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		default:
 			s.mu.Lock()
 			device := s.connections[c]
-			_, valid := s.grants[device]
-			active := valid && !s.closed
+			active := device != "" && !s.closed
 			s.mu.Unlock()
 			if !active {
 				return

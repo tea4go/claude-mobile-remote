@@ -1,82 +1,76 @@
 package pcremote
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
 
-func TestDefaultDeviceStorePathStaysWithPCIdentity(t *testing.T) {
-	path, err := DefaultDeviceStorePath()
+func TestDefaultPairingKeyPathStaysWithPCIdentity(t *testing.T) {
+	path, err := DefaultPairingKeyPath()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "claude-mobile-remote/pc-remote/devices.json"; !strings.HasSuffix(filepath.ToSlash(path), want) {
-		t.Fatalf("device store path %q does not end with %q", path, want)
+	if want := "claude-mobile-remote/pc-remote/pairing-key"; !strings.HasSuffix(filepath.ToSlash(path), want) {
+		t.Fatalf("pairing key path %q does not end with %q", path, want)
 	}
 }
 
-func writeGrantFile(t *testing.T, path, pcID string, devices map[string]string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		t.Fatal(err)
-	}
-	data, err := json.Marshal(grantFile{PCID: pcID, Devices: devices})
+func TestPairingKeyIsCreatedOnceAndReused(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pc-remote", "pairing-key")
+	first, err := loadOrCreatePairingKey(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, data, 0600); err != nil {
+	if len(first) != pairingKeySize {
+		t.Fatalf("pairing key length = %d", len(first))
+	}
+	second, err := loadOrCreatePairingKey(path)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if string(first) != string(second) {
+		t.Fatal("pairing key changed between loads")
+	}
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0600 {
+		t.Fatalf("pairing key file mode: %v %v", info, err)
 	}
 }
 
-func readGrantFile(t *testing.T, path string) grantFile {
-	t.Helper()
+func TestPairingKeyReplacesLegacyDeviceStoreAtKeyPath(t *testing.T) {
+	// Older hosts may still pass their device store path to NewService.
+	path := filepath.Join(t.TempDir(), "devices.json")
+	if err := os.WriteFile(path, []byte(`{"pcId":"pc","devices":{"device":"hash"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	key, err := loadOrCreatePairingKey(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(key) != pairingKeySize {
+		t.Fatalf("pairing key length = %d", len(key))
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var file grantFile
-	if err := json.Unmarshal(data, &file); err != nil {
-		t.Fatal(err)
+	loaded, ok := decodePairingKey(data)
+	if !ok || string(loaded) != string(key) {
+		t.Fatal("legacy device store was not replaced with the pairing key")
 	}
-	return file
-}
-
-func TestMigrateDeviceGrantsUnionsLegacyStores(t *testing.T) {
-	stable, legacy := t.TempDir(), t.TempDir()
-	target := filepath.Join(stable, "pc-remote", "devices.json")
-	writeGrantFile(t, target, "pc", map[string]string{"existing": "hash-1"})
-	writeGrantFile(t, filepath.Join(legacy, "pc-remote", "devices.json"), "pc",
-		map[string]string{"existing": "stale", "phone": "hash-2"})
-	foreign := filepath.Join(legacy, "foreign.json")
-	writeGrantFile(t, foreign, "other", map[string]string{"foreign": "hash-3"})
-
-	if err := MigrateDeviceGrants("pc", target, filepath.Join(legacy, "pc-remote", "devices.json"), foreign); err != nil {
-		t.Fatal(err)
-	}
-	merged := readGrantFile(t, target)
-	if merged.Devices["existing"] != "hash-1" {
-		t.Fatalf("existing grant changed: %v", merged.Devices)
-	}
-	if merged.Devices["phone"] != "hash-2" {
-		t.Fatalf("legacy grant not imported: %v", merged.Devices)
-	}
-	if _, ok := merged.Devices["foreign"]; ok {
-		t.Fatalf("grant from another PC identity imported: %v", merged.Devices)
+	again, err := loadOrCreatePairingKey(path)
+	if err != nil || string(again) != string(key) {
+		t.Fatalf("pairing key not reused: %v", err)
 	}
 }
 
-func TestMigrateDeviceGrantsLeavesOtherIdentityStoreUntouched(t *testing.T) {
-	stable := t.TempDir()
-	target := filepath.Join(stable, "pc-remote", "devices.json")
-	writeGrantFile(t, target, "other", map[string]string{"keep": "hash"})
-	if err := MigrateDeviceGrants("pc", target, target); err != nil {
+func TestPairingKeyRejectsInvalidFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pairing-key")
+	if err := os.WriteFile(path, []byte("short\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if got := readGrantFile(t, target); got.PCID != "other" || got.Devices["keep"] != "hash" {
-		t.Fatalf("store for another identity was modified: %+v", got)
+	if _, err := loadOrCreatePairingKey(path); err == nil {
+		t.Fatal("invalid pairing key accepted")
 	}
 }

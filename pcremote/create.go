@@ -71,7 +71,7 @@ func (s *Service) create(ctx context.Context, device string, req request, catalo
 		return
 	}
 	s.mu.Lock()
-	if _, active := s.grants[device]; !active || s.closed {
+	if device == "" || s.closed {
 		s.mu.Unlock()
 		r["error"] = "authorization_failed"
 		return

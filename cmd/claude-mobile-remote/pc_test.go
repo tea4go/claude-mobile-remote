@@ -15,13 +15,13 @@ import (
 	"github.com/tea4go/claude-mobile-remote/pcremote"
 )
 
-func TestStandalonePCPairAndRevoke(t *testing.T) {
+func TestStandalonePCPairAndStatus(t *testing.T) {
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer ln.Close()
-	s, err := pcremote.NewService("test-pc", filepath.Join(t.TempDir(), "devices"))
+	s, err := pcremote.NewService("test-pc", filepath.Join(t.TempDir(), "pairing-key"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,9 +61,9 @@ func TestStandalonePCPairAndRevoke(t *testing.T) {
 	if err = c.ReadJSON(&result); err != nil || result.Data.DeviceID == "" {
 		t.Fatal("manual pairing failed")
 	}
-	fmt.Fprintln(commands, "revoke", result.Data.DeviceID)
-	if !scanner.Scan() || scanner.Text() != "该设备已无授权" || len(s.DeviceIDs()) != 0 {
-		t.Fatal("revocation failed")
+	fmt.Fprintln(commands, "status")
+	if !scanner.Scan() || !strings.Contains(scanner.Text(), "当前连接 1 台设备") {
+		t.Fatalf("unexpected status: %q", scanner.Text())
 	}
 	fmt.Fprintln(commands, "quit")
 	if err := <-done; err != nil {

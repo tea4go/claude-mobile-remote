@@ -3,6 +3,7 @@ package pcremote
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,10 +17,15 @@ import (
 	"github.com/tea4go/claude-mobile-remote/protocol"
 )
 
-func TestPCDeviceLifecycle(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "devices")
+func TestPCPairingSurvivesRestartWithStatelessToken(t *testing.T) {
+	dir := t.TempDir()
+	keyPath := filepath.Join(dir, "pairing-key")
+	// The retired device store is not read and is removed once the key exists.
+	if err := os.WriteFile(filepath.Join(dir, "devices.json"), []byte(`{"pcId":"pc","devices":{"legacy":"hash"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
 	start := func() (*Service, string) {
-		s, e := NewService("pc", path)
+		s, e := NewService("pc", keyPath)
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -56,6 +62,9 @@ func TestPCDeviceLifecycle(t *testing.T) {
 		return v
 	}
 	s, url := start()
+	if _, err := os.Stat(filepath.Join(dir, "devices.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("legacy device store was not removed")
+	}
 	identity := send(dial(url), request{Type: "identify"})
 	if identity.Error != "" || len(identity.Data) != 1 || identity.Data["pcId"] != "pc" || s.ConnectionCount() != 0 {
 		t.Fatal("unexpected anonymous identity response")
@@ -68,7 +77,7 @@ func TestPCDeviceLifecycle(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		r := request{Type: "pair", Code: code, DeviceName: "  测试手机  "}
+		r := request{Type: "pair", Code: code}
 		v := send(dial(url), r)
 		if v.Error != "" {
 			t.Fatal(v.Error)
@@ -85,49 +94,32 @@ func TestPCDeviceLifecycle(t *testing.T) {
 		return v.Data["deviceId"].(string), v.Data["token"].(string)
 	}
 	a, tokenA := pair()
-	if devices := s.Devices(); len(devices) != 1 || devices[0].ID != a || devices[0].Name != "测试手机" {
-		t.Fatalf("device details = %+v", devices)
-	}
-	if ids := s.DeviceIDs(); len(ids) != 1 || ids[0] != a {
-		t.Fatalf("device list after one pairing = %v", ids)
+	if active := s.ActiveConnections(); active != 1 {
+		t.Fatalf("active connections after pairing = %d", active)
 	}
 	if got := send(dial(url), request{Type: "auth", DeviceID: a, Token: tokenA}); got.Error != "" {
 		t.Fatal(got.Error)
 	}
-	if ids := s.DeviceIDs(); len(ids) != 1 || ids[0] != a {
-		t.Fatalf("reconnect changed device list: %v", ids)
+	if got := send(dial(url), request{Type: "auth", DeviceID: a, Token: "wrong"}); got.Error == "" {
+		t.Fatal("wrong token accepted")
 	}
 	b, tokenB := pair()
 	s.Close()
 	s, url = start()
-	if devices := s.Devices(); len(devices) != 2 || devices[0].Name != "测试手机" || devices[1].Name != "测试手机" {
-		t.Fatalf("device names lost after restart: %+v", devices)
+	// The key file is the only persisted state; both tokens remain valid.
+	if response := send(dial(url), request{Type: "auth", DeviceID: a, Token: tokenA}); response.Error != "" || response.Data["pcName"] != "test-workstation" {
+		t.Fatal("restart lost a paired token")
 	}
-	ca, cb := dial(url), dial(url)
-	auth := request{Type: "auth", DeviceID: a, Token: tokenA}
-	if response := send(ca, auth); response.Error != "" || response.Data["pcName"] != "test-workstation" || send(cb, request{Type: "auth", DeviceID: b, Token: tokenB}).Error != "" {
-		t.Fatal("restart lost grants")
+	if response := send(dial(url), request{Type: "auth", DeviceID: b, Token: tokenB}); response.Error != "" {
+		t.Fatal(response.Error)
 	}
-	if e := s.Revoke(a); e != nil {
-		t.Fatal(e)
-	}
-	if ids := s.DeviceIDs(); len(ids) != 1 || ids[0] != b {
-		t.Fatalf("device list after revoke = %v", ids)
-	}
-	_, _, e := ca.ReadMessage()
-	if e == nil || strings.Contains(e.Error(), "timeout") {
-		t.Fatal("revoked connection not closed")
-	}
-	if response := send(dial(url), auth); response.Error == "" || response.Data["pcName"] != nil {
-		t.Fatal("revoked token accepted")
-	}
-	if send(cb, request{Type: "history", SessionID: "missing", Limit: 1}).Error != "history_unavailable" {
-		t.Fatal("second device lost access")
+	if response := send(dial(url), request{Type: "auth", DeviceID: a, Token: tokenB}); response.Error == "" {
+		t.Fatal("token accepted for another device id")
 	}
 }
 
 func TestManualPairingAfterQR(t *testing.T) {
-	s, err := NewService("desktop", filepath.Join(t.TempDir(), "devices"))
+	s, err := NewService("desktop", filepath.Join(t.TempDir(), "pairing-key"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +169,7 @@ func TestManualPairingAfterQR(t *testing.T) {
 }
 
 func TestPCWebSocketOrigin(t *testing.T) {
-	service, err := NewService("pc", filepath.Join(t.TempDir(), "devices"))
+	service, err := NewService("pc", filepath.Join(t.TempDir(), "pairing-key"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -330,7 +322,7 @@ func TestPCMultiplexesSessions(t *testing.T) {
 			Questions: []protocol.Question{{QuestionID: "scope", InputType: protocol.QuestionText}},
 		}},
 	}}}
-	s, err := NewServiceWithCreator("pc", filepath.Join(t.TempDir(), "devices"), host)
+	s, err := NewServiceWithCreator("pc", filepath.Join(t.TempDir(), "pairing-key"), host)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -459,23 +451,5 @@ func TestPCMultiplexesSessions(t *testing.T) {
 	reply := send(request{Type: "send_text", Directory: "dir", SessionID: "a", Text: "hi"})
 	if reply["data"].(map[string]any)["turnRequestId"] != "turn-a" {
 		t.Fatal(reply)
-	}
-}
-
-func TestLegacyDeviceStoreHasNoName(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "devices")
-	if err := os.WriteFile(path, []byte(`{"pcId":"pc","devices":{"legacy":"hash"}}`), 0600); err != nil {
-		t.Fatal(err)
-	}
-	s, err := NewService("pc", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	devices := s.Devices()
-	if len(devices) != 1 || devices[0].ID != "legacy" || devices[0].Name != "" {
-		t.Fatalf("legacy devices = %+v", devices)
-	}
-	if err := s.Revoke("legacy"); err != nil {
-		t.Fatal(err)
 	}
 }

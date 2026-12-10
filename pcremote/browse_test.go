@@ -41,7 +41,7 @@ func TestPCBrowseAndCreateWithoutHistory(t *testing.T) {
 		if enabled {
 			host = creator
 		}
-		service, err := NewServiceWithCreator("pc", filepath.Join(t.TempDir(), "devices"), host)
+		service, err := NewServiceWithCreator("pc", filepath.Join(t.TempDir(), "pairing-key"), host)
 		if err != nil {
 			t.Fatal(err)
 		}

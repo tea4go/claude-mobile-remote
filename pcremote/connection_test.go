@@ -6,7 +6,7 @@ import (
 )
 
 func TestConnectionCountIncludesSuccessfulReconnects(t *testing.T) {
-	s, err := NewService("pc", filepath.Join(t.TempDir(), "devices.json"))
+	s, err := NewService("pc", filepath.Join(t.TempDir(), "pairing-key"))
 	if err != nil {
 		t.Fatal(err)
 	}

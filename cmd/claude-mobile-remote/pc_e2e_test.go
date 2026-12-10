@@ -59,7 +59,7 @@ func testPCWebSocketConversation(t *testing.T, live bool) {
 	}}
 	defer sessions.Close()
 	defer cancel()
-	listener, err := pcremote.ListenWithCreator("127.0.0.1:0", "127.0.0.1", "test-pc", filepath.Join(cfg, "devices.json"), sessions)
+	listener, err := pcremote.ListenWithCreator("127.0.0.1:0", "127.0.0.1", "test-pc", filepath.Join(cfg, "pairing-key"), sessions)
 	if err != nil {
 		t.Fatal(err)
 	}

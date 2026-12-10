@@ -22,12 +22,10 @@ func TestCreateDeduplicatesByDevice(t *testing.T) {
 		calls++
 		return "session", nil
 	})
-	s, err := NewServiceWithCreator("pc", filepath.Join(dir, "devices"), creator)
+	s, err := NewServiceWithCreator("pc", filepath.Join(dir, "pairing-key"), creator)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.grants["first"] = "digest"
-	s.grants["second"] = "digest"
 	req := request{RequestID: "same", Directory: dir}
 	get := func(device string, c Catalog) map[string]any {
 		response := map[string]any{}

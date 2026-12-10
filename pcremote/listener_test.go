@@ -11,7 +11,7 @@ import (
 )
 
 func TestListenerPairingEndpoint(t *testing.T) {
-	listener, err := Listen("127.0.0.1:0", "127.0.0.1", "pc", filepath.Join(t.TempDir(), "devices"))
+	listener, err := Listen("127.0.0.1:0", "127.0.0.1", "pc", filepath.Join(t.TempDir(), "pairing-key"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func TestListenerPairingEndpoint(t *testing.T) {
 }
 
 func TestCurrentPairingReusesAndRenewsInvitation(t *testing.T) {
-	listener, err := Listen("127.0.0.1:0", "127.0.0.1", "pc", filepath.Join(t.TempDir(), "devices"))
+	listener, err := Listen("127.0.0.1:0", "127.0.0.1", "pc", filepath.Join(t.TempDir(), "pairing-key"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestCurrentPairingReusesAndRenewsInvitation(t *testing.T) {
 	}
 
 	second := current()
-	if !second.ExpiresAt.After(first.ExpiresAt) || len(listener.DeviceIDs()) != 1 {
+	if !second.ExpiresAt.After(first.ExpiresAt) || listener.ActiveConnections() != 1 {
 		t.Fatal("consumed invitation was not replaced")
 	}
 	listener.mu.Lock()
