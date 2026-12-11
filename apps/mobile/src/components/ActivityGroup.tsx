@@ -146,10 +146,41 @@ function firstLine(text: string): string {
   return line.length > ROW_DETAIL_LIMIT ? `${line.slice(0, ROW_DETAIL_LIMIT)}…` : line
 }
 
+// 标题统计沿用 PC：工具调用次数、命令数、改动文件数和失败数，没有时只显示“执行过程”。
 function summaryOf(activities: Activity[]): string {
-  const tools = activities.filter((activity) => activity.kind !== 'thinking').length
-  const steps = `查看 ${activities.length} 个步骤`
-  return tools === 0 ? steps : `${steps}，运行 ${tools} 个工具`
+  const seen = new Set<string>()
+  const files = new Set<string>()
+  let tools = 0
+  let commands = 0
+  let failures = 0
+  for (const activity of activities) {
+    if (activity.kind === 'thinking') continue
+    if (activity.kind === 'result') {
+      if (activity.result.isError) failures += 1
+      continue
+    }
+    if (seen.has(activity.tool.toolUseId)) continue
+    seen.add(activity.tool.toolUseId)
+    tools += 1
+    const name = activity.tool.toolName
+    if (name === 'Bash') commands += 1
+    if (activity.result?.isError) failures += 1
+    if (['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(name) && activity.result && !activity.result.isError) {
+      const path = (activity.tool.titleSummary || activity.tool.preview || '').split('\n', 1)[0] ?? ''
+      if (path) files.add(path)
+    }
+  }
+  const parts: string[] = []
+  if (tools > 0) parts.push(`${tools} 次工具调用`)
+  if (commands > 0) parts.push(`${commands} 个命令`)
+  if (files.size > 0) parts.push(`改动 ${files.size} 个文件`)
+  if (failures > 0) parts.push(`${failures} 个失败`)
+  return parts.join(' · ')
+}
+
+function processTitle(activities: Activity[]): string {
+  const stats = summaryOf(activities)
+  return stats ? `执行过程 · ${stats}` : '执行过程'
 }
 
 function Chevron({
@@ -325,6 +356,7 @@ export function ActivitySummary({ activities, variant = 'inline', onOpen }: {
   variant?: 'inline' | 'card'
   onOpen: () => void
 }) {
+  const stats = summaryOf(activities)
   return <button
     type="button"
     data-testid="activity-group-summary"
@@ -334,8 +366,8 @@ export function ActivitySummary({ activities, variant = 'inline', onOpen }: {
   >
     <SessionIcon name="steps" size={18} style={{ color: '#3478f6', marginRight: 6 }} />
     <span style={{ flexShrink: 0, color: '#34435b' }}>执行过程</span>
-    <span aria-hidden="true" style={{ flexShrink: 0 }}>·</span>
-    <span style={{ flex: 1, wordBreak: 'break-word' }}>{summaryOf(activities)}</span>
+    {stats !== '' && <span aria-hidden="true" style={{ flexShrink: 0 }}>·</span>}
+    {stats !== '' && <span style={{ flex: 1, wordBreak: 'break-word' }}>{stats}</span>}
     <Chevron direction="right" />
   </button>
 }
@@ -403,7 +435,7 @@ export default function ActivityGroup({ activities, variant = 'inline', requestI
     const activity = activities.find(item => item.id === activityId)
     if (activity) setDrawer({ open: true, view: { kind: 'detail', activity } })
   }
-  const summary = summaryOf(activities)
+  const summary = processTitle(activities)
   const view = drawer?.view
   const revised = loadToolDetail !== undefined
   const detail =

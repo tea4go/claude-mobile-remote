@@ -1,6 +1,7 @@
 import { LengthMetrics } from '@kit.ArkUI'
 import { copyVisibleText } from '../native/clipboard'
 import { pageSlide } from '../ui/transitions'
+import { FeedbackFrame } from '../ui/feedbackFrame'
 import { nativeLifecycle } from '../native/lifecycle'
 import { PRIMARY } from '../ui/styles'
 import { MarkdownText } from './MarkdownText'
@@ -34,10 +35,47 @@ function visibleSteps(group: ActivityFeedGroup): Array<BlockFeedMessage> {
   return group.blocks.filter((item: BlockFeedMessage): boolean => item.block.kind !== 'tool_result' || !toolIds.has(item.block.toolUseId))
 }
 
+const FILE_TOOLS: Set<string> = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
+
+// 标题统计沿用 PC：工具调用次数、命令数、改动文件数和失败数。
+function processStats(group: ActivityFeedGroup): string {
+  const tools: Set<string> = new Set()
+  const failed: Set<string> = new Set()
+  const files: Set<string> = new Set()
+  let commands = 0
+  for (const item of group.blocks) {
+    const block = item.block
+    if (block.kind === 'tool_result') {
+      if (block.isError) failed.add(block.toolUseId)
+      continue
+    }
+    if (block.kind !== 'tool_use' || tools.has(block.toolUseId)) continue
+    tools.add(block.toolUseId)
+    if (block.toolName === 'Bash') commands++
+  }
+  for (const item of group.blocks) {
+    const block = item.block
+    if (block.kind !== 'tool_use' || !FILE_TOOLS.has(block.toolName) || failed.has(block.toolUseId)) continue
+    if (!group.blocks.some((other: BlockFeedMessage): boolean => other.block.kind === 'tool_result' &&
+      other.block.toolUseId === block.toolUseId)) continue
+    const path = (block.titleSummary ?? block.preview ?? '').split('\n')[0]
+    if (path.length > 0) files.add(path)
+  }
+  const parts: Array<string> = []
+  if (tools.size > 0) parts.push(`${tools.size} 次工具调用`)
+  if (commands > 0) parts.push(`${commands} 个命令`)
+  if (files.size > 0) parts.push(`改动 ${files.size} 个文件`)
+  if (failed.size > 0) parts.push(`${failed.size} 个失败`)
+  return parts.join(' · ')
+}
+
 function stepSummary(group: ActivityFeedGroup): string {
-  const steps = visibleSteps(group)
-  const count = steps.filter((item: BlockFeedMessage): boolean => item.block.kind !== 'thinking').length
-  return `查看 ${steps.length} 个步骤${count > 0 ? `，运行 ${count} 个工具` : ''}`
+  return processStats(group)
+}
+
+function processTitle(group: ActivityFeedGroup): string {
+  const stats = processStats(group)
+  return stats.length > 0 ? `执行过程 · ${stats}` : '执行过程'
 }
 
 function inputStatusLabel(message: FeedMessage, connected: boolean): string {
@@ -52,6 +90,46 @@ function answerTitle(answer: ResolvedAnswer): string {
     return answer.question
   }
   return `${answer.header} · ${answer.question}`
+}
+
+@Component
+struct StepRow {
+  @Prop title: string = ''
+  @Prop status: string = ''
+  @Prop continues: boolean = false
+  onOpen: () => void = () => {}
+
+  private dotColor(): string {
+    if (this.status === '执行中' || this.status === '结果未收到') return '#b88020'
+    if (this.status === '成功') return '#00b578'
+    if (this.status === '失败') return '#ff3141'
+    if (this.status === '已取消' || this.status === '已中断') return '#8c9ab0'
+    return '#3478f6'
+  }
+
+  build() {
+    Button({ type: ButtonType.Normal }) {
+      Row({ space: 10 }) {
+        Stack() {
+          if (this.continues) {
+            Column().width(1).height(44).backgroundColor($r('app.color.border')).translate({ y: 22 })
+          }
+          Column().width(8).height(8).borderRadius(4).backgroundColor(this.dotColor())
+        }.width(10).height(44)
+        Text(this.title).fontSize(15).layoutWeight(1).maxLines(1).textAlign(TextAlign.Start)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        if (this.status === '执行中') {
+          LoadingProgress().width(18).height(18).color(PRIMARY).accessibilityText('执行中')
+        } else if (this.status) {
+          Text(this.status).fontSize(12).fontColor(Color.White)
+            .backgroundColor(this.status === '成功' ? $r('app.color.badge_success') : $r('app.color.badge_warning'))
+            .borderRadius(12).padding({ left: 8, right: 8, top: 2, bottom: 2 })
+        }
+        Text('›').fontSize(18).fontColor($r('app.color.text_secondary'))
+      }.width('100%').alignItems(VerticalAlign.Center)
+    }.width('100%').constraintSize({ minHeight: 44 }).padding({ left: 16, right: 16 })
+      .backgroundColor(Color.Transparent).onClick(this.onOpen)
+  }
 }
 
 @Component
@@ -80,8 +158,11 @@ export struct MessageList {
   private touched: boolean = false
   private mounted: boolean = false
   private jumping: boolean = false
-  private touchY: number = 0
-  private earlierRequested: boolean = false
+  private topVisible: boolean | undefined = undefined
+  private pullStart: number | undefined = undefined
+  private viewportHeight: number = 0
+  private anchorRevision: number = 0
+  private restoringAnchor: boolean = false
   private followTimer: number = -1
 
   aboutToAppear(): void {
@@ -109,7 +190,6 @@ export struct MessageList {
     const previous = this.previousMessages
     this.previousMessages = this.messages
     const initial = !this.touched && previous.length === 0 && this.messages.length > 0
-    if (initial) this.earlierRequested = false
     if ((initial || this.atEnd) && this.messages.length > 0 && !this.jumping && this.followTimer === -1) {
       this.followTimer = setTimeout(() => {
         this.followTimer = -1
@@ -144,21 +224,56 @@ export struct MessageList {
       const current = activities.find((row: FeedRow) => row.kind === 'activity' && row.requestId === selected.requestId && row.blocks[0]?.block.id === firstId)
       if (current !== undefined && current.kind === 'activity') this.selectedActivity = current
     }
-    const oldCount = this.source.totalCount()
     const first = previous[0]
-    const prepend = this.touched && !this.jumping && first && this.messages.length > previous.length &&
-      this.messages[0].requestId !== first.requestId && this.messages.some(row => row.requestId === first.requestId)
+    const next = this.messages[0]
+    const prepend = !this.atEnd && !this.jumping && first && next && (first.kind !== next.kind ||
+      first.requestId !== next.requestId || (first.kind === 'block' && next.kind === 'block' && first.block.id !== next.block.id))
     const visible = this.firstVisible
-    const offset = prepend ? this.scroller.getItemRect(visible).y : 0
+    const anchor = prepend ? this.source.getData(visible) : undefined
+    const following = anchor ? this.source.getData(visible + 1) : undefined
+    const rect = anchor ? this.scroller.getItemRect(visible) : undefined
     this.source.replace(this.messages)
-    if (prepend) {
-      clearTimeout(this.followTimer)
-      this.followTimer = -1
-      const added = this.source.totalCount() - oldCount
-      if (added > 0) setTimeout(() => {
-        if (this.mounted && !this.jumping) this.scroller.scrollToIndex(visible + added, false, ScrollAlign.START, { extraOffset: LengthMetrics.vp(-offset) })
-      }, 0)
+    if (!anchor || !rect || rect.height <= 0) return
+    clearTimeout(this.followTimer)
+    this.followTimer = -1
+    let index = this.rowIndex(anchor)
+    // A page can supply the beginning of the visible reply, even replacing its
+    // temporary requestId. Its old bottom, not the newly expanded top, is stable.
+    const leadingReply = visible === 0 && (anchor.kind === 'turn' || anchor.kind === 'claude')
+    if (index < 0 && leadingReply) {
+      const boundary = following ? this.rowIndex(following) : -1
+      if (boundary > 0) index = boundary - 1
+      else if (!following) {
+        // The old reply was the only row. Its history message still identifies
+        // the projected reply even when the page changes its temporary turn ID.
+        const member = this.messages.find(item => first.kind === 'block' && item.kind === 'block' ?
+          first.block.id === item.block.id : first.kind === 'claude' && item.kind === 'claude' &&
+          first.text === item.text && first.messageAt === item.messageAt)
+        if (member) {
+          for (let i = 0; i < this.source.totalCount(); i++) {
+            const row = this.source.getData(i)
+            if ((row.kind === 'turn' || row.kind === 'claude') && row.requestId === member.requestId) { index = i; break }
+          }
+        }
+      }
     }
+    if (index < 0) return
+    const align = leadingReply ? ScrollAlign.END : ScrollAlign.START
+    const offset = leadingReply ? this.viewportHeight - rect.y - rect.height : -rect.y
+    const revision = ++this.anchorRevision
+    this.restoringAnchor = true
+    this.getUIContext().postFrameCallback(new FeedbackFrame(() => {
+      if (this.anchorRevision !== revision) return
+      this.restoringAnchor = false
+      if (this.mounted && !this.jumping) this.scroller.scrollToIndex(index, false, align, { extraOffset: LengthMetrics.vp(offset) })
+    }))
+  }
+  private rowIndex(anchor: FeedRow): number {
+    for (let i = 0; i < this.source.totalCount(); i++) {
+      const row = this.source.getData(i)
+      if (row.kind === anchor.kind && row.requestId === anchor.requestId) return i
+    }
+    return -1
   }
   private async jump(top: boolean): Promise<void> {
     if (this.jumping) return
@@ -183,14 +298,47 @@ export struct MessageList {
     return formatMessageTime(at ?? '')
   }
 
-  private showEarlierButton(): boolean {
-    return this.earlierAvailable && this.atTop
+  private openActivity(group: ActivityFeedGroup, index: number): void {
+    if (!this.connected) { this.getUIContext().getPromptAction().showToast({ message: '连接电脑后可查看执行过程详情' }); return }
+    this.selectedActivity = index < 0 ? group : { kind: 'activity', requestId: group.blocks[index].requestId, blocks: [group.blocks[index]] }
+    this.selectedStep = index < 0 ? -1 : 0
+  }
+
+  private inlineStatus(group: ActivityFeedGroup, index: number): string {
+    const status = group.inlineStatuses?.[index] ?? ''
+    return status === '进行中' ? '执行中' : status === '已完成' ? '成功' : status
   }
 
   private requestEarlier(): void {
-    if (!this.earlierAvailable || this.loadingEarlier || this.jumping || !this.touched || this.earlierRequested) return
-    this.earlierRequested = true
+    if (!this.earlierAvailable || this.loadingEarlier || this.jumping || this.restoringAnchor) return
+    this.pullStart = undefined
     this.onEarlier()
+  }
+
+  private updateEdges(): void {
+    const top = this.scroller.currentOffset().yOffset <= 1
+    const entered = top && this.topVisible !== true
+    this.topVisible = top
+    this.atTop = top
+    this.atEnd = this.scroller.isAtEnd()
+    this.onAtBottom(this.atEnd)
+    if (!top) this.pullStart = undefined
+    else if (entered) this.requestEarlier()
+  }
+
+  private historyTouch(event: TouchEvent): void {
+    if (event.type === TouchType.Down) {
+      this.anchorRevision++
+      this.restoringAnchor = false
+      this.pullStart = event.touches.length === 1 && this.topVisible === true && !this.loadingEarlier ? event.touches[0].y : undefined
+    } else if (event.type === TouchType.Move) {
+      this.touched = true
+      if (event.touches.length !== 1 || !this.atTop) this.pullStart = undefined
+      if (this.pullStart === undefined) return
+      const distance = event.touches[0].y - this.pullStart
+      if (distance < -8) this.pullStart = undefined
+      else if (distance >= 16) this.requestEarlier()
+    } else this.pullStart = undefined
   }
 
   // 厂商、模型和时间属于回复的元数据，放在正文下方；缺少厂商时不回填当前配置。
@@ -217,38 +365,71 @@ export struct MessageList {
 
   @Builder
   private turnPanel(turn: TurnPanel) {
-    Column({ space: 8 }) {
-      Text('Claude').fontSize(12).fontColor($r('app.color.text_secondary'))
-      ForEach(turn.parts, (part: ActivityFeedGroup | ClaudeFeedMessage) => {
-        if (part.kind === 'activity') {
-          Button('执行过程 · ' + stepSummary(part), { type: ButtonType.Normal })
-            .width('100%').onClick(() => {
-              if (!this.connected) { this.getUIContext().getPromptAction().showToast({ message: '连接电脑后可查看执行过程详情' }); return }
-              this.selectedActivity = part
-              this.selectedStep = -1
-            })
-        } else if (part.text) {
-          if (turn.final === part) {
-            Divider()
-            Text('最终回答').fontSize(12).fontColor($r('app.color.text_secondary'))
-          }
-          MarkdownText({ text: part.text, scrollController: this.scroller })
-        }
-      }, (part: ActivityFeedGroup | ClaudeFeedMessage, index: number) => feedRenderKey(part, index))
-      if (turn.parts.some(part => part.kind === 'claude' && part.text.length > 0)) {
-        Text('内容均由AI生成，仅供参考').fontSize(13).fontColor($r('app.color.primary'))
+    Column() {
+      Row({ space: 6 }) {
+        Image($r('app.media.claude_sse_logo')).width(26).height(26).padding(3)
+          .fillColor($r('app.color.primary')).backgroundColor($r('app.color.surface_blue')).borderRadius(8)
+        Text('Claude').fontSize(13).fontColor($r('app.color.text_secondary'))
       }
+      Column() {
+        ForEach(turn.parts, (part: ActivityFeedGroup | ClaudeFeedMessage, index: number) => {
+          if (part.kind === 'activity') {
+            if (part.inlineStatuses !== undefined) {
+              Column() {
+                ForEach(part.blocks, (item: BlockFeedMessage, step: number) => {
+                  StepRow({ title: blockTitle(item.block, item.requestId, this.toolNames),
+                    status: this.inlineStatus(part, step), continues: step < part.blocks.length - 1,
+                    onOpen: () => this.openActivity(part, step) })
+                }, (item: BlockFeedMessage) => JSON.stringify([item.requestId, item.block.id]))
+              }.width('100%').padding({ left: 14, right: 14, top: 4, bottom: 4 })
+            } else {
+              Button({ type: ButtonType.Normal }) {
+                Row({ space: 6 }) {
+                  Image($r('app.media.list_group')).width(18).height(18).objectFit(ImageFit.Contain).fillColor($r('app.color.primary'))
+                  Text('执行过程').fontSize(14).fontColor($r('app.color.text'))
+                  if (stepSummary(part).length > 0) {
+                    Text('·  ' + stepSummary(part)).fontSize(14).fontColor($r('app.color.text_secondary')).layoutWeight(1)
+                  } else {
+                    Blank()
+                  }
+                  Text('›').fontSize(18).fontColor($r('app.color.text_secondary'))
+                }.width('100%')
+              }.width('100%').constraintSize({ minHeight: 48 }).padding({ left: 14, right: 14 })
+                .backgroundColor(Color.Transparent).accessibilityText(processTitle(part))
+                .onClick(() => this.openActivity(part, -1))
+            }
+          } else if (part.text) {
+            if (turn.final === part || (index > 0 && turn.parts[index - 1].kind === 'activity' &&
+              (turn.parts[index - 1] as ActivityFeedGroup).inlineStatuses === undefined)) {
+              Divider().strokeWidth(1).color($r('app.color.border'))
+            }
+            if (turn.final === part) {
+              Text('最终回答').fontSize(12).fontColor($r('app.color.text_secondary')).margin({ left: 16, top: 10 })
+            }
+            MarkdownText({ text: part.text, scrollController: this.scroller }).width('100%')
+              .padding({ left: 16, right: 16, top: 6, bottom: 14 })
+          }
+        }, (part: ActivityFeedGroup | ClaudeFeedMessage, index: number) => feedRenderKey(part, index))
+        if (turn.parts.some(part => part.kind === 'claude' && part.text.length > 0)) {
+          Text('内容均由AI生成，仅供参考').fontSize(13).fontWeight(FontWeight.Medium).fontColor($r('app.color.primary'))
+            .padding({ left: 10, right: 10, top: 6, bottom: 6 }).backgroundColor($r('app.color.surface_blue'))
+            .borderRadius(8).margin({ left: 14, right: 14, bottom: 12 })
+        }
+      }.width('100%').alignItems(HorizontalAlign.Start).backgroundColor($r('app.color.surface'))
+        .border({ width: 1, color: $r('app.color.border'), radius: 20 }).clip(true)
       if (turn.last) {
-        Text(this.replyMeta(turn.last)).fontSize(12).fontColor($r('app.color.text_secondary'))
+        if (this.replyMeta(turn.last)) {
+          Text(this.replyMeta(turn.last)).fontSize(12).fontColor($r('app.color.text_secondary')).margin({ top: 6 })
+        }
         if (turn.last.status === 'streaming') { LoadingProgress().width(20).height(20) }
         if (turn.last.status === 'failed') { Text(turn.last.error?.message ?? '执行失败') }
         if (turn.last.status === 'cancelled') { Text('已取消') }
       }
-    }.width('100%').padding(12).alignItems(HorizontalAlign.Start).backgroundColor($r('app.color.surface')).borderRadius(14)
+    }.width('100%').alignItems(HorizontalAlign.Start)
   }
 
   build() {
-    Stack({ alignContent: Alignment.BottomEnd }) {
+    Stack({ alignContent: Alignment.Top }) {
     List({ space: 10, scroller: this.scroller }) {
       if (this.messages.length > 0) {
         LazyForEach(this.source, (message: FeedRow, index: number) => {
@@ -316,7 +497,7 @@ export struct MessageList {
           } else if (message.kind === 'activity') {
             Button({ type: ButtonType.Normal }) {
               Row() {
-                Text(`☷  ${stepSummary(message)}`).fontSize(14).fontColor($r('app.color.text')).layoutWeight(1).textAlign(TextAlign.Start)
+                Text(`☷  ${processTitle(message)}`).fontSize(14).fontColor($r('app.color.text')).layoutWeight(1).textAlign(TextAlign.Start)
                 Text('›').fontSize(20).fontColor($r('app.color.text_secondary'))
               }.width('100%')
             }.width('100%').height(48).padding({ left: 14, right: 14 }).backgroundColor($r('app.color.surface')).borderRadius(14)
@@ -375,19 +556,12 @@ export struct MessageList {
     .padding({ top: 0 })
     .cachedCount(2)
     .clip(true)
-    .onTouch((event: TouchEvent) => { if (event.type === TouchType.Down) { this.earlierRequested = false; this.touchY = event.touches[0]?.y ?? 0 }
-      if (event.type === TouchType.Move) { this.touched = true; if (this.atTop && (event.touches[0]?.y ?? 0) > this.touchY) this.requestEarlier() } })
-    .onScroll(() => {
-      messageSelection.refresh()
-      const y = this.scroller.currentOffset().yOffset
-      this.atTop = y <= 1
-      this.atEnd = this.scroller.isAtEnd()
-      this.onAtBottom(this.atEnd)
-      if (this.atTop) this.requestEarlier()
-    })
-    .onScrollIndex((start: number) => { this.firstVisible = Math.max(0, start) })
-    .onReachEnd(() => { this.atEnd = true; this.onAtBottom(true) })
-    .onReachStart(() => { this.atTop = true; this.requestEarlier() })
+    .onTouch((event: TouchEvent) => this.historyTouch(event))
+    .onAreaChange((_previous: Area, current: Area) => { this.viewportHeight = Number(current.height) })
+    .onDidScroll(() => { messageSelection.refresh(); this.updateEdges() })
+    .onScrollIndex((start: number) => { this.firstVisible = Math.max(0, start); this.updateEdges() })
+    .onReachStart(() => this.updateEdges())
+    .onReachEnd(() => this.updateEdges())
     Column({ space: 8 }) {
       if (!this.atTop) {
         this.scrollButton(true)
@@ -395,19 +569,11 @@ export struct MessageList {
       if (!this.atEnd) {
         this.scrollButton(false)
       }
-    }.padding({ right: 16, bottom: 12 })
-    Column() {
-      if (this.loadingEarlier) {
-        LoadingProgress().width(24).height(24).accessibilityText('正在加载更早消息')
-      } else if (this.showEarlierButton()) {
-        Button('加载更早消息', { type: ButtonType.Normal })
-          .height(36).padding({ left: 18, right: 18 }).fontSize(14)
-          .fontColor($r('app.color.primary')).backgroundColor($r('app.color.surface'))
-          .border({ width: 1, color: $r('app.color.primary'), radius: 18 })
-          .enabled(!this.loadingEarlier).onClick(() => this.onEarlier())
-      }
-    }.width('100%').alignItems(HorizontalAlign.Center).padding({ top: 8 })
-      .align(Alignment.Top).hitTestBehavior(HitTestMode.Transparent)
+    }.position({ right: 16, bottom: 12 })
+    if (this.loadingEarlier) {
+      LoadingProgress().width(24).height(24).color(PRIMARY).margin({ top: 8 })
+        .hitTestBehavior(HitTestMode.None).accessibilityText('正在加载更早消息')
+    }
     }.width('100%').height('100%')
   }
 }
@@ -600,15 +766,6 @@ export struct ActivityOverlay {
     return item.block.kind === 'tool_use' && (item.block.toolName === 'Agent' || item.block.toolName === 'Task')
   }
 
-  private stepDotColor(item: BlockFeedMessage): string {
-    const status = this.status(item)
-    if (status === '执行中' || status === '结果未收到') return '#b88020'
-    if (status === '成功') return '#00b578'
-    if (status === '失败') return '#ff3141'
-    if (status === '已取消' || status === '已中断') return '#8c9ab0'
-    return '#3478f6'
-  }
-
   @Builder
   private mark(item: BlockFeedMessage): void {
     if (this.status(item) === '执行中') LoadingProgress().width(18).height(18).color(PRIMARY).accessibilityText('执行中')
@@ -690,7 +847,7 @@ export struct ActivityOverlay {
           Column() {
             Blank().width(36).height(5).backgroundColor($r('app.color.border')).borderRadius(3).margin({ top: 10, bottom: 10 })
             Row({ space: 8 }) {
-              Text(stepSummary(this.selectedActivity as ActivityFeedGroup)).fontSize(18).fontWeight(FontWeight.Medium).layoutWeight(1)
+              Text(processTitle(this.selectedActivity as ActivityFeedGroup)).fontSize(18).fontWeight(FontWeight.Medium).layoutWeight(1)
               Button({ type: ButtonType.Normal }) { Image($r('app.media.drawer_close')).width(18).height(18) }
                 .width(40).height(40).padding(0).border({ width: 1, color: '#e9eef5', radius: 20 })
                 .backgroundColor('#f8fafc').accessibilityText('关闭步骤')
@@ -701,21 +858,9 @@ export struct ActivityOverlay {
             Scroll() {
               Column() {
                 ForEach(visibleSteps(this.selectedActivity as ActivityFeedGroup), (item: BlockFeedMessage, index: number) => {
-                  Button({ type: ButtonType.Normal }) {
-                    Row({ space: 10 }) {
-                      Stack() {
-                        if (index < visibleSteps(this.selectedActivity as ActivityFeedGroup).length - 1) {
-                          Column().width(1).height(44).backgroundColor($r('app.color.border')).translate({ y: 22 })
-                        }
-                        Column().width(8).height(8).borderRadius(4).backgroundColor(this.stepDotColor(item))
-                      }.width(10).height(44)
-                      Text(this.title(item)).fontSize(15).layoutWeight(1).maxLines(1).textAlign(TextAlign.Start)
-                        .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      this.mark(item)
-                      Text('›').fontSize(18).fontColor($r('app.color.text_secondary'))
-                    }.width('100%').alignItems(VerticalAlign.Center)
-                  }.width('100%').constraintSize({ minHeight: 44 }).padding({ left: 16, right: 16 })
-                    .backgroundColor(Color.Transparent).onClick(() => { this.selectedStep = index; this.expandedTool = '' })
+                  StepRow({ title: this.title(item), status: this.status(item),
+                    continues: index < visibleSteps(this.selectedActivity as ActivityFeedGroup).length - 1,
+                    onOpen: () => { this.selectedStep = index; this.expandedTool = '' } })
                 }, (item: BlockFeedMessage) => item.block.id)
               }.width('100%')
             }.width('100%').constraintSize({ maxHeight: this.pageHeight * 0.72 }).align(Alignment.TopStart)

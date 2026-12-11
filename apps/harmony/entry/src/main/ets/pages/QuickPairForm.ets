@@ -117,7 +117,6 @@ export struct QuickPairForm {
   @Prop @Watch('refreshOnEntry') computers: Array<PCGroup> = []
   @Prop selectedPC: string = 'all'
   @State private computersCollapsed: boolean = false
-  claimInitialRefresh: () => boolean = () => false
   onHome: () => void = () => {}
   @Prop projectPC: string = ''
   @Prop @Watch('showProjectNotice') projectCwd: string = ''
@@ -138,12 +137,13 @@ export struct QuickPairForm {
   @Link pendingPCs: string[]
   @Link pcProbes: PCProbeResult[]
   private refreshQueue: Array<PCGroup> = []
-
+  private refreshEntryStarted: boolean = false
 
   private refreshOnEntry(): void {
     if (this.disabled || this.editOpen || !nativeLifecycle.foreground ||
-      this.computers.length === 0 || this.probe !== null) return
-    if (this.claimInitialRefresh()) this.refreshComputers()
+      this.computers.length === 0 || this.probe !== null || this.refreshEntryStarted) return
+    this.refreshEntryStarted = true
+    this.refreshComputers()
   }
 
   private refreshComputers(): void {
@@ -271,7 +271,14 @@ export struct QuickPairForm {
     if (initial !== undefined) {
       this.editName = this.computerName(initial); this.editIP = this.computerHost(initial); this.editKey = initial.key; this.editOpen = true
     }
-    nativeLifecycle.detailBack = this.editorBack; this.unsubscribe = nativeLifecycle.subscribe(() => { if (!nativeLifecycle.foreground) { this.stopRefresh(); this.stop() } else { this.refreshOnEntry() } }) }
+    nativeLifecycle.detailBack = this.editorBack
+    this.unsubscribe = nativeLifecycle.subscribe(() => {
+      if (!nativeLifecycle.foreground) {
+        this.refreshEntryStarted = false
+        this.stopRefresh(); this.stop()
+      } else this.refreshOnEntry()
+    })
+  }
   aboutToDisappear(): void { if (nativeLifecycle.detailBack === this.editorBack) nativeLifecycle.detailBack = null; this.unsubscribe?.(); this.unsubscribe = null; clearTimeout(this.historyTimer); clearTimeout(this.blurTimer); this.stopRefresh(); this.stop() }
   private readonly editorBack: () => boolean = () => {
     if (!this.editOpen) return false
@@ -720,6 +727,7 @@ export struct QuickPairForm {
       } else {
         Column() {
           if (this.computers.length > 0 && !this.computersCollapsed) {
+            Refresh({ refreshing: this.refreshing }) {
             List() {
               ListItem() { this.pairingInput() }.padding({ bottom: 10 })
               ListItem() { this.pairingActions() }.padding({ bottom: 24 })
@@ -768,7 +776,10 @@ export struct QuickPairForm {
                 }.swipeAction({ end: this.computerActions(computer) }).border({ width: { top: 1 }, color: '#dfe6f1' }).clip(true)
               }, (computer: PCGroup) => computer.key)
               ListItem() { Divider().color('#dfe6f1') }
-            }.width('100%').layoutWeight(1).scrollBar(BarState.Auto)
+            }.width('100%').height('100%').scrollBar(BarState.Auto)
+            }.width('100%').layoutWeight(1).onRefreshing(() => {
+              if (!this.disabled && !this.refreshing && this.probe === null) this.onRequireAccount(() => this.refreshComputers())
+            })
           } else {
             this.pairingInput()
             Blank()

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button, Dialog, Toast, Input, List, Popover, SwipeAction, type InputRef } from 'antd-mobile'
 import robot from '../assets/icons/svgs/autonomy_agent.svg'
 import MiddleEllipsisPath from './MiddleEllipsisPath'
@@ -166,6 +166,48 @@ export default function ProjectSessionList({ expansion, onExpansionChange, sessi
   const mac = catalogPC?.pcOS === "darwin"
   const isWindows = catalogPC?.pcOS === "windows"
   const hasExpandedDirectory = projectKeys.some(key => !(collapsed[key] ?? collapseByDefault ?? (Boolean(catalogPC) && key !== projectKeys[0])))
+
+  // 停留在列表期间，PC 新建会话或让原本空闲的目录开始执行时，自动展开该目录。
+  const directoryState = () => {
+    const state = new Map<string, { ids: Set<string>; active: boolean }>()
+    if (!catalogPC) return state
+    for (const pc of visible) {
+      const byId = new Map(pc.sessions.map(session => [session.sessionId, session]))
+      for (const group of projectGroups(pc.sessions)) {
+        const active = group.ids.some(id => {
+          const session = byId.get(id)
+          const status = session ? sessionTurnIcon(session) : null
+          return status === 'processing' || status === 'needCheck'
+        })
+        state.set(`${pc.key}:${group.cwd ?? ''}`, { ids: new Set(group.ids), active })
+      }
+    }
+    return state
+  }
+  const directoryKey = [...directoryState().entries()]
+    .map(([key, value]) => [key, value.active ? 1 : 0, [...value.ids].sort().join(',')].join('\u0000'))
+    .sort().join('\u0001')
+  const seenDirectories = useRef<Map<string, { ids: Set<string>; active: boolean }> | null>(null)
+  useEffect(() => {
+    const next = directoryState()
+    const previous = seenDirectories.current
+    seenDirectories.current = next
+    if (previous === null) return
+    const overrides = { ...collapsed }
+    let changed = false
+    for (const [key, value] of next) {
+      const old = previous.get(key)
+      const added = [...value.ids].some(id => !old?.ids.has(id))
+      if (!added && !(value.active && !old?.active)) continue
+      if (overrides[key] ?? collapseByDefault ?? (Boolean(catalogPC) && key !== projectKeys[0])) {
+        overrides[key] = false
+        changed = true
+      }
+    }
+    if (changed) changeExpansion({ defaultCollapsed: collapseByDefault, overrides })
+    // 只有目录内容或执行状态变化时才重新判断，静止的列表不再改动展开状态。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [directoryKey])
 
   return <div className={`project-session-list${revisedLayout ? " project-session-list--revised" : ""}`}>
     {compactPCHeader && renamingId !== null && <PairingInputDialog

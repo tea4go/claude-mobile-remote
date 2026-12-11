@@ -72,7 +72,10 @@ export function toolStatusesByTurn(messages: Array<FeedMessage>): Map<string, st
   const statuses: Map<string, string> = new Map()
   const terminal: Map<string, string> = new Map()
   for (const item of messages) {
-    if (item.kind === 'claude' && item.status !== 'streaming') terminal.set(item.requestId, item.status)
+    if (item.kind === 'claude') {
+      if (item.status === 'streaming') terminal.delete(item.requestId)
+      else terminal.set(item.requestId, item.status)
+    }
     if (item.kind === 'block' && item.block.kind === 'tool_result') {
       statuses.set(JSON.stringify([item.requestId, item.block.toolUseId]), item.block.isError ? '失败' : '已完成')
     }

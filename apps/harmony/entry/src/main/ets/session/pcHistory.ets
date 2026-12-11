@@ -15,13 +15,16 @@ export interface PCHistoryMessage {
 export function historyFeed(rows: PCHistoryMessage[]): FeedMessage[] {
   const messages: FeedMessage[] = []
   let turn = rows[0]?.id ?? ''
+  let turnModel: string | undefined
   for (const row of rows) {
     if (row.role === 'compact') {
+      turnModel = undefined
       turn = row.id
       messages.push({ kind: 'compact', requestId: turn })
       continue
     }
     if (row.role === 'user' && (row.text || row.attachments?.length || !row.blocks?.length)) {
+      turnModel = undefined
       turn = row.id
       const input: InputFeedMessage = { kind: 'input', source: 'terminal', requestId: turn,
         text: row.text, attachments: row.attachments, status: '', messageAt: row.messageAt }
@@ -31,9 +34,10 @@ export function historyFeed(rows: PCHistoryMessage[]): FeedMessage[] {
       const step: BlockFeedMessage = { kind: 'block', requestId: turn, block: block }
       messages.push(step)
     }
+    if (row.role === 'assistant' && row.model && row.model !== '<synthetic>') turnModel = row.model
     if (row.role === 'assistant' && row.text) {
       const answer: ClaudeFeedMessage = { kind: 'claude', source: 'terminal', requestId: turn,
-        text: row.text, status: 'done', error: null, messageAt: row.messageAt, model: row.model, provider: row.provider }
+        text: row.text, status: 'done', error: null, messageAt: row.messageAt, model: turnModel, provider: row.provider }
       messages.push(answer)
     }
   }
@@ -84,7 +88,7 @@ function historyOverlap(history: PCHistoryMessage[], live: FeedMessage[], baseli
 }
 
 // A phone can subscribe after the current input is already in the first history page.
-function reconcileCurrentTurn(history: PCHistoryMessage[], live: FeedMessage[]): FeedMessage[] | undefined {
+function reconcileCurrentTurn(history: PCHistoryMessage[], live: FeedMessage[], baseline: Set<string>): FeedMessage[] | undefined {
   const input = live[0]
   if (input?.kind !== 'input' || !input.requestId) return
   let boundary = history.length - 1
@@ -103,13 +107,18 @@ function reconcileCurrentTurn(history: PCHistoryMessage[], live: FeedMessage[]):
   const matches = (left: FeedMessage, right: FeedMessage): boolean => {
     if (left.kind === 'block' && right.kind === 'block') return left.block.kind !== 'thinking' &&
       right.block.kind !== 'thinking' && left.block.kind === right.block.kind && left.block.toolUseId === right.block.toolUseId
-    return left.kind === 'claude' && right.kind === 'claude' && !!left.text && right.text.startsWith(left.text)
+    return left.kind === 'claude' && right.kind === 'claude' && !!left.text && !!right.text && (right.text.startsWith(left.text) || left.text.startsWith(right.text))
   }
   const sameTime = !!input.messageAt && !!stored?.messageAt && Date.parse(input.messageAt) === Date.parse(stored.messageAt)
   const sharedTool = recorded.some(item => item.kind === 'block' && observed.some(other => matches(item, other)))
-  const sameReply = (!stored?.messageAt || !input.messageAt || sameTime) && history.filter(row => row.role === 'user' && row.text === input.text).length === 1 &&
-    recorded.some(item => item.kind === 'claude' && observed.some(other => matches(item, other)))
-  if (!sameTime && !sharedTool && !sameReply) return
+  const uniqueInput = history.filter(row => row.role === 'user' && row.text === input.text).length === 1
+  const sameReply = uniqueInput && (!stored?.messageAt || !input.messageAt || sameTime) &&
+    recorded.some(item => item.kind === 'claude' && !!item.text && observed.some(other => other.kind === 'claude' && other.text.startsWith(item.text)))
+  // 首屏可能只读到当前轮次的开头，宿主随后补发完成态回复，此时也必须合并。
+  const initialTurn = stored && baseline.has(stored.id) && uniqueInput && nextInput < 0 &&
+    observed.some(message => message.kind === 'claude') &&
+    (!stored.messageAt || !input.messageAt || Math.abs(Date.parse(stored.messageAt) - Date.parse(input.messageAt)) <= 5000)
+  if (!sameTime && !sharedTool && !sameReply && !initialTurn) return
   const merged = stored ? historyFeed(history.slice(0, boundary)) : new Array<FeedMessage>()
   const mergedInput: InputFeedMessage = { kind: 'input', source: input.source, requestId: input.requestId,
     text: input.text, messageAt: input.messageAt, status: input.status, processingStarted: input.processingStarted,
@@ -121,7 +130,15 @@ function reconcileCurrentTurn(history: PCHistoryMessage[], live: FeedMessage[]):
     const index = observed.findIndex((other, i) => i >= cursor && matches(item, other))
     if (index < 0) { item.requestId = input.requestId; merged.push(item) }
     else {
-      merged.push(...observed.slice(cursor, index + 1))
+      merged.push(...observed.slice(cursor, index))
+      const other = observed[index]
+      if (item.kind === 'claude' && other.kind === 'claude') {
+        const reply: ClaudeFeedMessage = { kind: 'claude', source: other.source, requestId: other.requestId,
+          text: item.text.length > other.text.length ? item.text : other.text, status: other.status, error: other.error,
+          messageAt: other.messageAt ?? item.messageAt, model: other.model && other.model !== '<synthetic>' ? other.model : item.model,
+          provider: other.provider || item.provider }
+        merged.push(reply)
+      } else merged.push(other)
       cursor = index + 1
     }
   }
@@ -129,7 +146,7 @@ function reconcileCurrentTurn(history: PCHistoryMessage[], live: FeedMessage[]):
 }
 
 export function mergeHistory(rows: PCHistoryMessage[], live: FeedMessage[], baseline: Set<string>): FeedMessage[] {
-  const joined = reconcileCurrentTurn(rows, live)
+  const joined = reconcileCurrentTurn(rows, live, baseline)
   if (joined) return joined
   const end = historyOverlap(rows, live, baseline)
   const merged = historyFeed(rows.slice(0, end))

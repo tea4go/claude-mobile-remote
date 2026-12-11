@@ -9,6 +9,20 @@ function active(project: PCProject): number {
   return project.sessions?.some(row => row.status === 'processing' || row.status === 'needCheck') ? 1 : 0
 }
 
+// 目录新增会话，或原本空闲的目录开始执行时，手机停留列表期间应把它展开。
+export function newlyRevealedProjects(previous: PCProject[], next: PCProject[]): string[] {
+  const before = new Map<string, PCProject>()
+  for (const project of previous) before.set(project.path, project)
+  const reveal: string[] = []
+  for (const project of next) {
+    const old = before.get(project.path)
+    const known = new Set((old?.sessions ?? []).map((row: PCSessionSummary) => row.sessionId))
+    const added = (project.sessions ?? []).some((row: PCSessionSummary) => !known.has(row.sessionId))
+    if (added || (active(project) > 0 && (old === undefined || active(old) === 0))) reveal.push(project.path)
+  }
+  return reveal
+}
+
 export function orderPCProjects(projects: PCProject[]): PCProject[] {
   return projects.map((project: PCProject): PCProject => ({ path: project.path,
     sessions: project.sessions === null ? null : project.sessions.slice().sort((a: PCSessionSummary, b: PCSessionSummary) =>

@@ -9,7 +9,7 @@ import { NativeStorage } from '../native/storage'
 import { formatPCActivityTime } from '../ui/activityTime'
 import { encodeCache, CacheWriteGate } from '../session/cache'
 import { mergeHistory, PCHistoryMessage } from '../session/pcHistory'
-import { orderPCProjects, withCreatedSession, PCProject, PCSessionSummary } from '../session/pcCatalog'
+import { orderPCProjects, withCreatedSession, newlyRevealedProjects, PCProject, PCSessionSummary } from '../session/pcCatalog'
 import { reduceHarmonySessionState, eventReceived, snapshotReceived } from '../session/reducer'
 import { SessionSnapshot, DomainEvent } from '../protocol/types'
 import { createInitialHarmonySessionState, HarmonySessionState, FeedMessage } from '../session/model'
@@ -114,6 +114,32 @@ export function forgetPC(id: string, deviceId?: string, storage?: NativeStorage 
   draftCache.forEach((_item: ComposerDraft, key: string) => { if ((JSON.parse(key) as string[])[0] === id) draftCache.delete(key) })
 }
 
+// 与 iOS 一致：连接正常时，进行中的会话状态图标持续旋转。
+@Component
+struct SessionStatusIcon {
+  @Prop @Watch('restart') status: string = ''
+  @Prop @Watch('restart') animated: boolean = false
+  @Prop @Watch('restart') label: string = ''
+  @State private angle: number = 0
+
+  aboutToAppear(): void { this.restart() }
+
+  restart(): void {
+    if (!this.animated || this.status !== 'processing') {
+      this.angle = 0
+      return
+    }
+    this.angle = 0
+    this.getUIContext().animateTo({ duration: 1000, curve: Curve.Linear, iterations: -1 }, () => { this.angle = 360 })
+  }
+
+  build() {
+    Image(this.status === 'processing' ? $r('app.media.session_processing') : this.status === 'needCheck' ? $r('app.media.session_need_check') :
+      this.status === 'interrupted' ? $r('app.media.session_interrupted') : $r('app.media.session_complete')).width(16).height(16)
+      .rotate({ angle: this.angle }).accessibilityText(this.label)
+  }
+}
+
 @Component
 export struct PCCatalogPage {
   @Prop savedComputers: PCInvitation[] = []
@@ -138,6 +164,7 @@ export struct PCCatalogPage {
   @State private suggesting: boolean = false
   private editGeneration: number = 0
   private catalogDirty: boolean = false
+  private pickerNeedsValidation: boolean = false
   private refreshPending: boolean = false
   private listOffset: number = 0
   private routes: NavPathStack = new NavPathStack()
@@ -231,8 +258,14 @@ export struct PCCatalogPage {
     const socket = this.socket
     this.socket = null
     this.ready = false
-    this.onlinePaths = []
-    this.browseEnabled = false
+    if (this.choosingDirectory) {
+      this.pickerNeedsValidation = true
+      this.catalogDirty = true
+      if (this.reading) this.browseFailed = true
+    } else {
+      this.onlinePaths = []
+      this.browseEnabled = false
+    }
     this.modelServicesAvailable = false
     this.navigation++
     this.reading = false
@@ -240,6 +273,7 @@ export struct PCCatalogPage {
     this.historyJob = null
     this.refreshing = false
     this.refreshAgain = false
+    this.manualRefreshPending = false
     this.buffered = null
     this.replies.disconnect()
     if (socket) socket.close().catch(() => {})
@@ -389,9 +423,9 @@ export struct PCCatalogPage {
     this.modelServicesAvailable = data?.modelServices === true
     this.pcOS = pcOS
     this.ready = true
-    if (this.browsing && this.browseEnabled) void this.browse(this.requestedPath)
+    if (this.choosingDirectory) return
     if (this.selected) this.loadDetail()
-    await this.refresh(!this.selected && !this.choosingDirectory)
+    await this.refresh(!this.selected)
   }
   private request(type: string): Request { return { type, version: 1, requestId: '' } }
   private target(type: string): Request {
@@ -420,6 +454,14 @@ export struct PCCatalogPage {
     })
   }
   private refreshAgain: boolean = false
+  private manualRefreshPending: boolean = false
+  private pullCatalog(): void {
+    if (!nativeLifecycle.foreground || !this.mounted) return
+    if (!this.ready) { this.connect(); return }
+    this.manualRefreshPending = true
+    this.refreshing = true
+    if (!this.refreshPending) void this.refresh()
+  }
   private async refresh(visible: boolean = true): Promise<void> {
     if (!this.ready) return
     if (this.refreshPending) { this.refreshAgain = true; return }
@@ -464,14 +506,24 @@ export struct PCCatalogPage {
       const first = !this.projects.length
       const ordered = orderPCProjects(projects)
       const changed = JSON.stringify(ordered) !== JSON.stringify(this.projects)
+      const revealed = first ? [] : newlyRevealedProjects(this.projects, ordered)
       if (changed) this.projects = ordered
       this.onlinePaths = this.projects.map(project => project.path)
       if (first && this.projects.length) this.expanded = [this.projects[0].path]
+      else if (revealed.length > 0) {
+        const expanded = this.expanded.concat(revealed.filter((path: string) => !this.expanded.includes(path)))
+        if (expanded.length !== this.expanded.length) this.expanded = expanded
+      }
       catalogCache.set(this.invitation.pcId, this.projects)
       if (changed) this.persist()
-    } catch (_) { if (visible && socket === this.socket) this.toast('刷新会话列表失败') }
-    finally {
+    } catch (_) {
+      if (socket === this.socket && this.manualRefreshPending && this.mounted && nativeLifecycle.foreground && !this.selected && !this.choosingDirectory) {
+        this.stop()
+        this.connect()
+      } else if (visible && socket === this.socket) this.toast('刷新会话列表失败')
+    } finally {
       if (socket === this.socket) {
+        this.manualRefreshPending = false
         this.refreshPending = false
         this.refreshing = false
         if (this.refreshAgain) { this.refreshAgain = false; void this.refresh(false) }
@@ -611,12 +663,28 @@ export struct PCCatalogPage {
       this.toast('此目录尚未同步，请刷新后重试')
       return
     }
-    if (this.choosingDirectory) this.routes.clear(false)
-    this.browsing = false
-    this.choosingDirectory = false
-    this.navigation++
     this.creating = true
     try {
+      if (this.choosingDirectory && this.pickerNeedsValidation && !query) {
+        // The host grants create access from the catalog or last browse on this socket.
+        const navigation = this.navigation
+        const check = this.request(this.browsing ? 'browse_directory' : 'catalog')
+        let allowed = false
+        if (this.browsing && this.browseEnabled) {
+          check.directory = path
+          allowed = (JSON.parse(await this.send(check)) as DirectoryReply).data?.currentPath === path
+        } else if (!this.browsing) {
+          check.created = (createdSessions.get(this.invitation.pcId) ?? []).slice()
+          allowed = (JSON.parse(await this.send(check)) as Reply).data?.directories?.some(project => project.path === path) === true
+        }
+        if (this.navigation !== navigation) return
+        if (!allowed) { this.toast('所选目录不可用，请重新选择'); return }
+      }
+      if (this.choosingDirectory) this.routes.clear(false)
+      this.browsing = false
+      this.choosingDirectory = false
+      this.pickerNeedsValidation = false
+      this.navigation++
       const req = this.request(query ? 'create_status' : 'create')
       if (query) req.createRequestId = this.pendingCreate
       else req.directory = path
@@ -755,7 +823,11 @@ export struct PCCatalogPage {
   private leavePicker(): void {
     this.navigation++
     if (this.browsing) this.browsing = false
-    else this.choosingDirectory = false
+    else {
+      this.choosingDirectory = false
+      if (this.pickerNeedsValidation) this.onlinePaths = []
+      this.pickerNeedsValidation = false
+    }
     this.routes.pop()
     this.listing = null
     this.pathInput = ''
@@ -863,7 +935,7 @@ export struct PCCatalogPage {
           }
         }.layoutWeight(1).width('100%').borderRadius(12).clip(true)
         }
-        Button('使用这个目录', { type: ButtonType.Normal }).height(48).borderRadius(14).backgroundColor($r('app.color.primary_fill')).width('100%').enabled(this.ready && !!this.listing && !this.reading && !this.browseFailed)
+        Button('使用这个目录', { type: ButtonType.Normal }).height(48).borderRadius(14).backgroundColor($r('app.color.primary_fill')).width('100%').enabled(this.ready && this.browseEnabled && !!this.listing && !this.reading && !this.browseFailed)
           .onClick(() => { if (this.listing) void this.create(this.listing.currentPath) })
       }
     }.width('100%').height('100%').backgroundColor($r('app.color.page_bg')).padding(16)
@@ -976,13 +1048,9 @@ export struct PCCatalogPage {
                   ForEach(project.sessions ?? [], (item: SessionSummary) => {
                     ListItem() {
                       Row({ space: 8 }) {
-                        if (!item.status && !this.onlinePaths.includes(project.path)) {
-                          Blank().width(16).height(16)
-                        } else {
-                        Image(item.status === 'processing' ? $r('app.media.session_processing') : item.status === 'needCheck' ? $r('app.media.session_need_check') :
-                          item.status === 'interrupted' ? $r('app.media.session_interrupted') : $r('app.media.session_complete')).width(16).height(16)
-                          .accessibilityText(item.status === 'processing' ? '进行中' : item.status === 'needCheck' ? '待处理' : item.status === 'interrupted' ? '已中断' : '已完成')
-                        }
+                        SessionStatusIcon({ status: item.status ?? '', animated: this.ready && this.onlinePaths.includes(project.path),
+                          label: item.status === 'processing' ? '进行中' : item.status === 'needCheck' ? '待处理' : item.status === 'interrupted' ? '已中断' :
+                            !item.status && !this.onlinePaths.includes(project.path) ? '状态待同步' : '已完成' })
                         Text(item.title || item.sessionId).layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
                         if (item.lastModified > 0 && item.lastModified <= 8.64e15) {
                           Text(formatPCActivityTime(new Date(item.lastModified).toISOString())).fontSize(12)
@@ -994,7 +1062,7 @@ export struct PCCatalogPage {
               }.margin({ left: 12, right: 12 })
             }, (project: Project) => JSON.stringify(project))
           }.height('100%').onAppear(() => { this.catalogScroller.scrollTo({ xOffset: 0, yOffset: this.listOffset }) }).onDidScroll(() => { this.listOffset = this.catalogScroller.currentOffset().yOffset })
-        }.width('calc(100% + 24vp)').layoutWeight(1).onRefreshing(() => { if (this.ready) void this.refresh(); else this.connect() })
+        }.width('calc(100% + 24vp)').layoutWeight(1).onRefreshing(() => this.pullCatalog())
         if (this.pendingCreate) {
           Button('查询新建结果').enabled(this.ready && !this.creating).onClick(() => { void this.create(this.pendingDirectory, true) })
         }

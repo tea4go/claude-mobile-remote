@@ -77,7 +77,7 @@ it('shows the first tool batch before the next request finishes and bounds autom
     render(<PCRemotePage invitation={grant} native={false} onGrant={vi.fn()} onBack={vi.fn()} />)
     fireEvent.click(await screen.findByText('工具密集'))
     await waitFor(() => expect(cursors).toEqual([undefined, '1']))
-    expect(screen.getByTestId('message-feed')).toHaveTextContent('运行 1 个工具')
+    expect(screen.getByTestId('message-feed')).toHaveTextContent('1 次工具调用')
     await act(async () => release())
     act(() => lastIntersectionObserver()!.trigger(true))
     await waitFor(() => expect(cursors).toEqual([undefined, '1', '2', '3']))

@@ -1359,6 +1359,51 @@ test('PC catalog can finish after history and stale replies cannot settle anothe
   assert.equal(await next, 'new history')
 })
 
+test('PC initial snapshot reconciles clock skew, restores history and keeps the longer reply and real model', () => {
+  const { mergeHistory } = load('session/pcHistory')
+  const rows = [{ id: 'u', role: 'user', text: '继续', messageAt: '2026-12-11T01:00:01Z' },
+    { id: 'a', role: 'assistant', text: '执行中', model: 'recorded-model' },
+    { id: 'b', role: 'assistant', text: '完整回答', model: '<synthetic>', provider: 'recorded-provider' }]
+  const live = [{ kind: 'input', requestId: 'turn', text: '继续', messageAt: '2026-12-11T01:00:00Z' },
+    { kind: 'claude', requestId: 'turn', text: '[较早的执行过程未同步]', status: 'streaming' },
+    { kind: 'claude', requestId: 'turn', text: '完整', status: 'streaming' }]
+  const baseline = new Set(rows.map(row => row.id))
+  const feed = mergeHistory(rows, live, baseline)
+  assert.deepEqual(feed.map(row => row.text), ['继续', '执行中', '完整回答'])
+  assert.equal(feed[2].model, 'recorded-model'); assert.equal(feed[2].provider, 'recorded-provider')
+  assert.equal(feed[2].status, 'streaming'); assert.equal(live[2].text, '完整')
+  const previous = { ...rows[0], id: 'old' }
+  assert.equal(mergeHistory([previous, ...rows], live, baseline).filter(row => row.kind === 'input').length, 3)
+  assert.equal(mergeHistory([{ ...rows[0], messageAt: '2026-12-11T01:01:00Z' }, ...rows.slice(1)], live, baseline)
+    .filter(row => row.kind === 'input').length, 2)
+})
+
+test('PC first page merges a completed initial turn that finished after the history read', () => {
+  const { mergeHistory } = load('session/pcHistory')
+  const rows = [{ id: 'u', role: 'user', text: '天气', messageAt: '2026-12-11T01:00:01Z' },
+    { id: 'a', role: 'assistant', text: '墨尔本', model: 'real-model' }]
+  const live = [{ kind: 'input', requestId: 'turn', text: '天气', messageAt: '2026-12-11T01:00:00Z' },
+    { kind: 'claude', requestId: 'turn', text: '墨尔本 12 月正值夏季', status: 'done', error: null }]
+  const feed = mergeHistory(rows, live, new Set(rows.map(row => row.id)))
+  assert.equal(feed.filter(row => row.kind === 'input').length, 1)
+  assert.equal(feed.filter(row => row.kind === 'claude').length, 1)
+  assert.equal(feed[1].text, '墨尔本 12 月正值夏季')
+  assert.equal(feed[1].model, 'real-model')
+  assert.equal(feed[1].status, 'done')
+  const pageWithoutReply = mergeHistory(rows.slice(0, 1), live, new Set(['u']))
+  assert.equal(pageWithoutReply.filter(row => row.kind === 'input').length, 1)
+  assert.deepEqual(pageWithoutReply.filter(row => row.kind === 'claude').map(row => row.text), ['墨尔本 12 月正值夏季'])
+})
+
+test('PC real model is scoped to the current turn and not carried across compaction', () => {
+  const { historyFeed } = load('session/pcHistory')
+  const rows = historyFeed([{ id: 'tool', role: 'assistant', text: '', model: 'real' },
+    { id: 'a', role: 'assistant', text: 'a', model: '<synthetic>' }, { id: 'c', role: 'compact', text: '' },
+    { id: 'b', role: 'assistant', text: 'b', model: '<synthetic>' }, { id: 't', role: 'assistant', text: '', model: 'other' },
+    { id: 'u', role: 'user', text: 'next' }, { id: 'd', role: 'assistant', text: 'd' }])
+  assert.deepEqual(rows.filter(row => row.kind === 'claude').map(row => row.model), ['real', undefined, undefined])
+})
+
 test('PC live and stored replies overlap only after baseline and preserve the phone image', () => {
   const { mergeHistory } = load('session/pcHistory')
   const rows = [{ id: 'old', role: 'user', text: 'repeat' }, { id: 'old-answer', role: 'assistant', text: 'ok' },
@@ -1389,6 +1434,41 @@ test('creating in an unlisted PC directory immediately exposes the empty session
   assert.deepEqual(withCreatedSession(after, '/other/empty', 'draft', 91), after)
 })
 
+test('sending from PC history scrolls to the newest message after a frame for text and attachments', () => {
+  const page = fs.readFileSync(path.join(root, 'pages/SessionPage.ets'), 'utf8')
+  assert.match(page, /onSend: \(\) => this\.send\(\)/)
+  const body = page.match(/  private send\(\): void \{([\s\S]*?)\n  \}/)[1]
+  const lifecycle = {}, bottom = Symbol('bottom')
+  const send = new Function('FeedbackFrame', 'nativeLifecycle', 'Edge', `return function() {${body}}`)(
+    class { constructor(fn) { this.run = fn } }, lifecycle, { Bottom: bottom })
+  for (const draft of [{ text: 'hello' }, { attachments: [attachment] }]) {
+    const actions = []; let frame
+    const page = { pcTurns: true, atBottom: false, backHandler() {}, onSend: () => actions.push(draft),
+      getUIContext: () => ({ postFrameCallback: value => { frame = value } }), scroller: { scrollEdge: edge => actions.push(edge) } }
+    lifecycle.detailBack = page.backHandler
+    send.call(page); assert.deepEqual(actions, [draft]); frame.run(); assert.deepEqual(actions, [draft, bottom])
+    send.call(page); lifecycle.detailBack = null; frame.run(); assert.deepEqual(actions, [draft, bottom, draft])
+  }
+})
+
+test('PC streaming process keeps all text, last six parts and unfinished older tools', () => {
+  const { projectPCTurns } = load('ui/feedDataSource')
+  const use = i => ({ kind: 'block', requestId: 'live', block: { kind: 'tool_use', id: `use${i}`, toolUseId: `t${i}` } })
+  const done = i => ({ kind: 'block', requestId: 'live', block: { kind: 'tool_result', id: `result${i}`, toolUseId: `t${i}`, isError: false } })
+  const text = { kind: 'claude', requestId: 'history', text: '进度', status: 'done', model: '真实模型' }
+  const stream = { kind: 'claude', requestId: 'live', text: '', status: 'streaming' }
+  const short = projectPCTurns([text, use(1), done(1), stream])[0]
+  assert.equal(short.parts.length, 2); assert.deepEqual(short.parts[1].inlineStatuses, ['已完成'])
+  const steps = Array.from({ length: 13 }, (_, i) => i === 2 ? [use(i)] : [use(i), done(i)]).flat()
+  const long = projectPCTurns([{ ...text, requestId: 'live' }, ...steps, stream])[0]
+  assert.equal(long.parts[0].blocks.length, 13, 'summary links all steps')
+  assert.equal(long.parts[1].text, text.text); assert.equal(long.last.model, '真实模型')
+  assert.deepEqual(long.parts[2].blocks.map(row => row.block.toolUseId), ['t2', 't7', 't8', 't9', 't10', 't11', 't12'])
+  assert.equal(long.parts[2].inlineStatuses[0], '进行中')
+  const completed = projectPCTurns([text, ...steps, { ...stream, text: '结论', status: 'done' }])[0]
+  assert.equal(completed.parts[0].inlineStatuses, undefined); assert.equal(completed.final.text, '结论')
+})
+
 test('PC turn panel keeps history and live tools together until compression', () => {
   const { historyFeed } = load('session/pcHistory')
   const { projectPCTurns } = load('ui/feedDataSource')
@@ -1406,4 +1486,22 @@ test('PC turn panel keeps history and live tools together until compression', ()
   const encoded = encodeCache('pc-session', state, 100)
   assert.equal(encoded.includes('private'), false)
   assert.deepEqual(decodeCache(encoded, 'pc-session', 101).messages.map(item => item.kind), messages.map(item => item.kind))
+})
+
+test('PC catalog reveals a directory that gained a session or started running', () => {
+  const { newlyRevealedProjects } = load('session/pcCatalog')
+  const alpha = { path: '/a', sessions: [{ sessionId: 'one', title: '', lastModified: 1 }] }
+  const beta = { path: '/b', sessions: [{ sessionId: 'two', title: '', lastModified: 2 }] }
+  assert.deepEqual(newlyRevealedProjects([alpha, beta], [alpha, { ...beta, sessions: [...beta.sessions, { sessionId: 'new', title: '', lastModified: 3 }] }]), ['/b'])
+  assert.deepEqual(newlyRevealedProjects([alpha, beta], [alpha, { ...beta, sessions: [{ ...beta.sessions[0], status: 'processing' }] }]), ['/b'])
+  assert.deepEqual(newlyRevealedProjects([alpha, beta], [{ ...alpha, sessions: [{ ...alpha.sessions[0], status: 'processing' }] }, beta]), ['/a'])
+  assert.deepEqual(newlyRevealedProjects([{ ...alpha, sessions: [{ ...alpha.sessions[0], status: 'processing' }] }, beta],
+    [{ ...alpha, sessions: [{ ...alpha.sessions[0], status: 'complete' }] }, beta]), [])
+})
+
+test('PC session list animates the running status icon like iOS', () => {
+  const source = fs.readFileSync(path.join(root, 'pages/PCCatalogPage.ets'), 'utf8')
+  assert.match(source, /SessionStatusIcon\(\{ status: item\.status/)
+  assert.match(source, /iterations: -1/)
+  assert.match(source, /\.rotate\(\{ angle: this\.angle \}\)/)
 })

@@ -122,6 +122,26 @@ describe('项目分组', () => {
     expect(screen.queryByText('选择电脑')).not.toBeInTheDocument()
     expect(screen.getAllByTestId('session-list-item')).toHaveLength(1)
   })
+  test('停留列表时 PC 新建会话或目录开始执行会自动展开', () => {
+    const noop = () => {}
+    const props = { onAdd: noop, onOpen: noop, onRemove: noop, onRename: noop }
+    const pcId = '0123456789abcdef0123456789abcdef'
+    const tagged = (id: string, cwd: string, time: string | null) => ({ ...item(id, cwd, time), pcId, pcName: 'Mac mini' })
+    const catalogPC = { key: `pc:${pcId}`, address: 'ws://192.0.2.1', name: 'Mac mini', token: 'placeholder', directories: ['/work/alpha', '/work/beta'] }
+    const alpha = tagged('a', '/work/alpha', null)
+    const beta = tagged('b', '/work/beta', null)
+    const view = render(<ProjectSessionList catalogPC={catalogPC} sessions={[alpha, beta]} {...props} />)
+    const toggle = () => screen.getByRole('button', { name: /beta.*work\/beta/ })
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false')
+    view.rerender(<ProjectSessionList catalogPC={catalogPC} sessions={[alpha, beta, tagged('c', '/work/beta', '2026-09-23T03:00:00Z')]} {...props} />)
+    expect(toggle()).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.click(toggle())
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false')
+    view.rerender(<ProjectSessionList catalogPC={catalogPC} sessions={[alpha, beta, { ...tagged('c', '/work/beta', '2026-09-23T03:00:00Z'),
+      runtimeState: { ...tagged('c', '/work/beta', null).runtimeState!, turnStatus: 'running' as const, messages: [] } }]} {...props} />)
+    expect(toggle()).toHaveAttribute('aria-expanded', 'true')
+  })
+
   test('目录行可折叠和展开，且不触发新建', () => {
     const noop = () => {}
     const create = vi.fn()

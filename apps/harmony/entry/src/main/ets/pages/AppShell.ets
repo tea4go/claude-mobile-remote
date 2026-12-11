@@ -196,7 +196,6 @@ export struct AppShell {
   private pendingPairing: PairingPayload | null = null
   @State private pairingSaving: boolean = false
   @State private pairingFromList: boolean = false
-  private initialPCRefresh = false
   @State private editFromList: string = ''
   @State private autoRefreshList: boolean = false
   private refreshGeneration: number = 0
@@ -870,7 +869,6 @@ export struct AppShell {
 
   private openPairingPage(fromList: boolean = true): void {
     if (this.pairingSaving) return
-    this.initialPCRefresh = false
     this.editFromList = ''
     this.pairingBehindSettings = !fromList
     this.pairingFromList = fromList
@@ -1254,11 +1252,6 @@ export struct AppShell {
       computers: this.pairedGroups(),
       pcProbes: $pcProbes,
       pendingPCs: $pendingPCs,
-      claimInitialRefresh: () => {
-        if (this.pairingFromList || this.initialPCRefresh) return false
-        this.initialPCRefresh = true
-        return true
-      },
       projectPC: this.pcProfiles.find((profile: PCProfile) => profile.key === this.projectTarget?.pcId)?.name ??
         this.sessions.find((record: SessionRecord) => record.pcId === this.projectTarget?.pcId)?.pcName ?? '',
       profiles: this.pcProfiles,

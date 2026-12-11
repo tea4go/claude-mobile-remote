@@ -250,7 +250,8 @@ describe('MessageFeed：结构化活动分组（B2 §6）', () => {
     render(<MessageFeed messages={messages} />)
     const panel = screen.getByTestId('turn-panel')
     expect(within(panel).getByText('执行过程')).toBeInTheDocument()
-    expect(within(panel).getByText('查看 8 个步骤')).toBeInTheDocument()
+    expect(within(panel).getByText('执行过程')).toBeInTheDocument()
+    expect(within(panel).queryByText(/次工具调用/)).not.toBeInTheDocument()
     expect(within(panel).getByText('最终答复')).toBeInTheDocument()
     expect(within(panel).getAllByText('内容均由AI生成，仅供参考')).toHaveLength(1)
     expect(within(panel).getByText('最终回答').style.borderTop).toContain('1px')
@@ -272,7 +273,7 @@ describe('MessageFeed：结构化活动分组（B2 §6）', () => {
     const panels = screen.getAllByTestId('turn-panel')
     expect(panels).toHaveLength(1)
     expect(within(panels[0]!).getAllByText('执行过程')).toHaveLength(1)
-    expect(within(panels[0]!).getByText('查看 2 个步骤，运行 2 个工具')).toBeInTheDocument()
+    expect(within(panels[0]!).getByText('2 次工具调用 · 1 个命令')).toBeInTheDocument()
     expect(within(panels[0]!).getByText('已完成的段落')).toBeInTheDocument()
     expect(within(panels[0]!).getByText('继续输出')).toBeInTheDocument()
     expect(within(panels[0]!).queryByText('最终回答')).not.toBeInTheDocument()
@@ -303,7 +304,7 @@ describe('MessageFeed：结构化活动分组（B2 §6）', () => {
     ]
     const view = render(<MessageFeed messages={finished} />)
     const idlePanel = view.getByTestId('turn-panel')
-    expect(within(idlePanel).getByText('查看 1 个步骤，运行 1 个工具')).toBeInTheDocument()
+    expect(within(idlePanel).getByText('1 次工具调用 · 1 个命令')).toBeInTheDocument()
     expect(within(idlePanel).getByText('最终回答')).toBeInTheDocument()
     view.rerender(<MessageFeed messages={[
       ...finished,
@@ -313,7 +314,7 @@ describe('MessageFeed：结构化活动分组（B2 §6）', () => {
     ]} />)
     const panels = view.getAllByTestId('turn-panel')
     expect(panels).toHaveLength(2)
-    expect(within(panels[0]!).getByText('查看 1 个步骤，运行 1 个工具')).toBeInTheDocument()
+    expect(within(panels[0]!).getByText('1 次工具调用 · 1 个命令')).toBeInTheDocument()
     expect(within(panels[0]!).getByText('最终回答')).toBeInTheDocument()
     expect(within(panels[1]!).queryByText('最终回答')).not.toBeInTheDocument()
   })
@@ -325,14 +326,15 @@ describe('MessageFeed：结构化活动分组（B2 §6）', () => {
     }
     messages.push(claude({ text: '处理中', status: 'streaming' }))
     const { rerender } = render(<MessageFeed messages={messages} />)
-    expect(within(screen.getByTestId('turn-panel')).getByText('查看 12 个步骤')).toBeInTheDocument()
+    expect(within(screen.getByTestId('turn-panel')).getByText('执行过程')).toBeInTheDocument()
+    expect(within(screen.getByTestId('turn-panel')).queryByText(/次工具调用/)).not.toBeInTheDocument()
     expect(screen.queryByText('最终回答')).not.toBeInTheDocument()
     rerender(<MessageFeed messages={[
       ...messages,
       block({ id: 'tool-13', kind: 'tool_use', toolUseId: 'tu-13', toolClass: 'builtin', toolName: 'Bash', mcpServer: '' }),
     ]} />)
     const panel = screen.getByTestId('turn-panel')
-    expect(within(panel).getByText('查看 13 个步骤，运行 1 个工具')).toBeInTheDocument()
+    expect(within(panel).getByText('1 次工具调用 · 1 个命令')).toBeInTheDocument()
     expect(within(panel).getByText('处理中')).toBeInTheDocument()
     expect(screen.getAllByTestId('turn-panel')).toHaveLength(1)
   })
@@ -360,8 +362,8 @@ describe('MessageFeed：结构化活动分组（B2 §6）', () => {
         messages={[block({ id: 'b1', kind: 'thinking', thinking: '先看现有实现' })]}
       />,
     )
-    expect(screen.getByText('查看 1 个步骤')).toBeInTheDocument()
-    expect(screen.queryByText('先看现有实现')).not.toBeInTheDocument()
+    expect(screen.getByText('执行过程')).toBeInTheDocument()
+    expect(screen.queryByText(/次工具调用/)).not.toBeInTheDocument()
     expect(container.textContent).not.toContain('只读占位')
   })
 
@@ -377,7 +379,7 @@ describe('MessageFeed：结构化活动分组（B2 §6）', () => {
       />,
     )
     expect(screen.getAllByTestId('activity-group')).toHaveLength(1)
-    expect(screen.getByText('查看 4 个步骤，运行 2 个工具')).toBeInTheDocument()
+    expect(screen.getByText('2 次工具调用 · 1 个命令')).toBeInTheDocument()
   })
 
   test('执行过程摘要始终位于该轮最终回复之前', () => {
@@ -398,7 +400,7 @@ describe('MessageFeed：结构化活动分组（B2 §6）', () => {
       />,
     )
     const text = container.textContent ?? ''
-    expect(text.indexOf('查看 1 个步骤')).toBeLessThan(text.indexOf('开始处理'))
+    expect(text.indexOf('执行过程')).toBeLessThan(text.indexOf('开始处理'))
     expect(text.indexOf('开始处理')).toBeLessThan(text.indexOf('处理完成'))
   })
 
@@ -425,7 +427,7 @@ describe('MessageFeed：结构化活动分组（B2 §6）', () => {
     // 只剩一个「Claude」来源标记（属于带正文的那条）。
     expect(screen.getAllByText('Claude')).toHaveLength(1)
     const text = container.textContent ?? ''
-    expect(text.indexOf('查看 2 个步骤')).toBeLessThan(text.indexOf('执行完成'))
+    expect(text.indexOf('执行过程')).toBeLessThan(text.indexOf('执行完成'))
   })
 
   test('工具与同一 toolUseId 的结果合并为一条活动，抽屉内显示工具名与状态', () => {
@@ -460,7 +462,7 @@ describe('MessageFeed：结构化活动分组（B2 §6）', () => {
         ]}
       />,
     )
-    expect(screen.getByText('查看 2 个步骤，运行 2 个工具')).toBeInTheDocument()
+    expect(screen.getByText('2 次工具调用 · 1 个命令')).toBeInTheDocument()
     expect(screen.queryByText('工具：Bash')).not.toBeInTheDocument()
   })
 
@@ -579,7 +581,7 @@ test('离线缓存的子工具和父工具结果只出现在原轮次的子代�
   const { rerender } = render(<MessageFeed messages={[parentResult, ...children, body, later]}
     connected={false} loadToolDetail={load} />)
   const summary = screen.getByTestId('activity-group-summary')
-  expect(summary).toHaveTextContent('查看 1 个步骤')
+  expect(summary).toHaveTextContent('执行过程')
   expect(summary.compareDocumentPosition(screen.getByText(originalText)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(summary.compareDocumentPosition(screen.getByText(nextQuestion)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   fireEvent.click(summary)
@@ -590,7 +592,7 @@ test('离线缓存的子工具和父工具结果只出现在原轮次的子代�
     toolName: 'Agent', mcpServer: '' })
   rerender(<MessageFeed messages={[parentResult, ...children, parent, body, later]} loadToolDetail={load} />)
   const actualSummary = screen.getByTestId('activity-group-summary')
-  expect(actualSummary).toHaveTextContent('查看 1 个步骤')
+  expect(actualSummary).toHaveTextContent('执行过程')
   expect(actualSummary.compareDocumentPosition(screen.getByText(originalText)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 })
 

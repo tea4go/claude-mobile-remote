@@ -1,7 +1,8 @@
 import type { FeedMessage, ClaudeFeedMessage, BlockFeedMessage } from '../session/model'
 import type { Attachment } from '../protocol/types'
+import { toolStatusesByTurn } from '../session/stepIndex'
 
-export interface ActivityFeedGroup { kind: 'activity'; requestId: string; blocks: Array<BlockFeedMessage> }
+export interface ActivityFeedGroup { kind: 'activity'; requestId: string; blocks: Array<BlockFeedMessage>; inlineStatuses?: string[] }
 export interface CollapsedTurn { kind: 'collapsed'; requestId: string; expanded: boolean }
 export interface TurnPanel {
   kind: 'turn'
@@ -14,6 +15,7 @@ export type FeedRow = FeedMessage | ActivityFeedGroup | CollapsedTurn | TurnPane
 
 export function projectPCTurns(messages: FeedMessage[]): FeedRow[] {
   const result: FeedRow[] = []
+  let statuses: Map<string, string> | undefined
   let parts: Array<ActivityFeedGroup | ClaudeFeedMessage> = []
   const flush = (): void => {
     if (!parts.length) return
@@ -21,9 +23,20 @@ export function projectPCTurns(messages: FeedMessage[]): FeedRow[] {
     const blocks: BlockFeedMessage[] = []
     const texts: ClaudeFeedMessage[] = []
     let last: ClaudeFeedMessage | undefined
+    let model: string | undefined
+    let provider: string | undefined
     for (const part of parts) {
       if (part.kind === 'activity') blocks.push(...part.blocks)
-      else { last = part; if (part.text) texts.push(part) }
+      else {
+        last = part
+        model = part.model || model
+        provider = part.provider || provider
+        if (part.text) texts.push(part)
+      }
+    }
+    if (last && (model !== last.model || provider !== last.provider)) {
+      last = { kind: 'claude', source: last.source, requestId: last.requestId, text: last.text, status: last.status,
+        error: last.error, messageAt: last.messageAt, model, provider }
     }
     const final = last?.status === 'done' ? texts[texts.length - 1] : undefined
     const id = parts[0].requestId
@@ -31,7 +44,29 @@ export function projectPCTurns(messages: FeedMessage[]): FeedRow[] {
     const fold = parts.some(part => part.requestId !== id) || (last?.status === 'streaming' ? long :
       final ? blocks.length > 0 : long || blocks.filter(item => item.block.kind === 'tool_use').length >= 3)
     const visible: Array<ActivityFeedGroup | ClaudeFeedMessage> = []
-    if (fold) {
+    if (last?.status === 'streaming') {
+      const all: ActivityFeedGroup = { kind: 'activity', requestId: id, blocks }
+      if (long && blocks.length) visible.push(all)
+      if (!statuses) statuses = toolStatusesByTurn(messages)
+      let index = 0
+      for (const part of parts) {
+        if (part.kind === 'claude') {
+          if (part.text) { visible.push(part); index++ }
+          continue
+        }
+        const rows: ActivityFeedGroup = { kind: 'activity', requestId: part.requestId, blocks: [], inlineStatuses: [] }
+        for (const item of part.blocks) {
+          const block = item.block
+          const status = block.kind === 'thinking' ? '' : statuses.get(JSON.stringify([item.requestId, block.toolUseId])) ?? ''
+          if (!long || index >= blocks.length + texts.length - 6 || status === '进行中') {
+            rows.blocks.push(item)
+            rows.inlineStatuses?.push(status)
+          }
+          index++
+        }
+        if (rows.blocks.length) visible.push(rows)
+      }
+    } else if (fold) {
       if (blocks.length) visible.push({ kind: 'activity', requestId: id, blocks })
       visible.push(...texts)
     } else visible.push(...parts)
@@ -111,6 +146,10 @@ function sameRow(left: FeedRow, right: FeedRow): boolean {
   return left.blocks.every((block: BlockFeedMessage, index: number): boolean => block === right.blocks[index])
 }
 
+function rowSignature(row: FeedRow): string {
+  return JSON.stringify(row)
+}
+
 export class FeedDataSource implements IDataSource {
   private messages: Array<FeedRow> = []
   pcTurns: boolean = false
@@ -155,6 +194,21 @@ export class FeedDataSource implements IDataSource {
       }
     }
     const next = this.pcTurns ? projectPCTurns(messages) : collapseLongTurns(projectFeed(messages), this.expanded)
+    // 补入旧历史或追加实时消息时只通知新增项，避免整个列表重建导致闪动。
+    if (previous.length > 0 && next.length > previous.length) {
+      const added = next.length - previous.length
+      const previousSignatures = previous.map((row: FeedRow) => rowSignature(row))
+      const nextSignatures = next.map((row: FeedRow) => rowSignature(row))
+      const prepend = nextSignatures.slice(added).every((value: string, index: number) => value === previousSignatures[index])
+      const append = nextSignatures.slice(0, previous.length).every((value: string, index: number) => value === previousSignatures[index])
+      if (prepend || append) {
+        this.messages = next
+        this.listeners.forEach((listener: DataChangeListener) => {
+          for (let index = 0; index < added; index += 1) listener.onDataAdd(prepend ? index : previous.length + index)
+        })
+        return
+      }
+    }
     this.messages = next
     if (previous.length !== next.length) {
       this.listeners.forEach((listener: DataChangeListener) => listener.onDataReloaded())

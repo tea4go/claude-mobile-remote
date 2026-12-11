@@ -457,6 +457,7 @@ test('PC scan waits for authentication, reuses grants, and reports connection fa
 function pcPageForTest() {
   const filename = path.join(root, 'pages/PCCatalogPage.ets')
   const logic = fs.readFileSync(filename, 'utf8').split('  @Builder ')[0]
+    .replace(/@Component\s+struct SessionStatusIcon[\s\S]*?(?=@Component\s+export struct PCCatalogPage)/, '')
     .replace(/  private renameDialog: CustomDialogController = new CustomDialogController\([\s\S]*?\n  \}\)/, '  private renameDialog = { open() {}, close() {} }')
     .replace('@Component\nexport struct', 'export class').replace(/@(State|Prop) /g, '') + '\n}'
   const output = ts.transpileModule(logic, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } })
@@ -658,6 +659,25 @@ test('refresh replaces sessions in an expanded PC directory after a desktop chan
 })
 
 
+test('a manual catalog pull joins the current read and reconnects once if that socket fails', async () => {
+  const page = pcPageForTest()
+  page.testLifecycle.active(true); page.testLifecycle.setAccountAuthorized(true)
+  page.mounted = page.ready = true
+  let reads = 0, connects = 0, closes = 0, fail
+  page.socket = { close: async () => { closes++ } }
+  page.connect = () => { connects++ }
+  page.send = () => new Promise((_, reject) => { reads++; fail = reject })
+  const active = page.refresh(false)
+  page.pullCatalog(); page.pullCatalog()
+  assert.equal(page.refreshing, true); assert.equal(reads, 1)
+  fail(new Error('timeout')); await active
+  assert.equal(connects, 1); assert.equal(closes, 1); assert.equal(page.refreshing, false)
+  page.socket = { close: async () => { closes++ } }; page.ready = true
+  const automatic = page.refresh(false)
+  fail(new Error('timeout')); await automatic
+  assert.equal(connects, 1); assert.equal(closes, 1, 'background polling must not trigger a reconnect loop')
+})
+
 test('PC detail and directory browsing require a current Account Kit authorization', async () => {
   const page = pcPageForTest()
   page.testLifecycle.active(true)
@@ -695,6 +715,66 @@ test('PC title request rejects at five seconds', async t => {
   const rejected = assert.rejects(page.send(page.request('suggest_title')), /超时/)
   t.mock.timers.tick(5000)
   await rejected
+})
+
+for (const browsing of [false, true]) {
+  test(`resuming the ${browsing ? 'directory browser' : 'recent picker'} only authenticates and validates on create`, async t => {
+    t.mock.timers.enable({ apis: ['setInterval'] })
+    const page = pcPageForTest()
+    const lifecycle = page.testLifecycle
+    lifecycle.active(true); lifecycle.setAccountAuthorized(true)
+    page.invitation = { pcId: 'picker', deviceId: 'device', token: crypto.randomUUID() }
+    const requests = []
+    const listing = { currentPath: '/other', entries: [{ name: 'child', path: '/other/child' }] }
+    page.send = async req => {
+      requests.push(req.type)
+      const data = req.type === 'auth' ? { directoryBrowsing: true } : req.type === 'catalog' ? { directories: [{ path: '/work', sessions: [] }] } :
+        req.type === 'browse_directory' ? listing : { directory: req.directory, sessionId: 'new' }
+      return JSON.stringify({ data })
+    }
+    let connected
+    page.connect = () => { page.socket = { async close() {} }; connected = page.authenticate(page.socket) }
+    page.aboutToAppear()
+    await Promise.resolve(); await connected
+    assert.deepEqual(requests, ['auth', 'catalog'])
+    page.choosingDirectory = true
+    if (browsing) await page.browse('/other')
+    const before = page.listing
+    page.pathInput = '/draft'; page.hiddenDirectories = true
+    requests.length = 0
+    lifecycle.active(false); lifecycle.active(true)
+    assert.equal(page.ready, false)
+    assert.deepEqual(requests, [])
+    lifecycle.setAccountAuthorized(true); await connected
+    t.mock.timers.tick(10000)
+    assert.deepEqual(requests, ['auth'])
+    assert.equal(page.ready, true)
+    assert.deepEqual(page.onlinePaths, ['/work'])
+    assert.equal(page.listing, before)
+    assert.equal(page.pathInput, '/draft'); assert.equal(page.hiddenDirectories, true)
+    assert.equal(page.browsing, browsing); assert.equal(page.choosingDirectory, true)
+    page.open = (_path, id) => { page.opened = id }
+    await page.create(browsing ? '/other' : '/work')
+    assert.deepEqual(requests.slice(1, 3), [browsing ? 'browse_directory' : 'catalog', 'create'])
+    assert.equal(page.opened, 'new')
+  })
+}
+
+test('a removed recent directory cannot create after reconnect; leaving the picker reconciles the list', async () => {
+  const page = pcPageForTest()
+  page.ready = page.choosingDirectory = true
+  page.onlinePaths = ['/old']
+  page.stop()
+  page.ready = true
+  const reads = []
+  page.toast = () => {}
+  page.send = async req => { reads.push(req.type); return JSON.stringify({ data: { directories: [] } }) }
+  await page.create('/old')
+  assert.deepEqual(reads, ['catalog'])
+  assert.equal(page.choosingDirectory, true)
+  page.leavePicker()
+  assert.deepEqual(reads, ['catalog', 'catalog'])
+  assert.equal(page.choosingDirectory, false)
 })
 
 test('backgrounding PC pages keeps the session and picker until authorized reconnect', async t => {

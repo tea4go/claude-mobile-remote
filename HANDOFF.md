@@ -4,6 +4,22 @@
 
 ## 当前执行
 
+- **Harmony 真机安装进行中**：隔离构建当前源码并签名，保留数据覆盖安装并确认启动。
+
+- **12 月 11 日 iOS 问题5与 Harmony 问题3**：列表收到新会话或目录开始执行时自动展开对应目录；Harmony 在线进行中图标旋转。移动端列表 19 项测试、Harmony 164 项测试与 29 文件逻辑检查通过；用户确认验收通过。[记录](docs/testing/2026-12-09-pc-wide-ios-follow-up.md#12-月-11-日-ios-问题5与-harmony-问题3处理与验证)
+
+- **Harmony 真机安装**：当前源码隔离构建 Debug HAP 1000061，完整性、签名及 Profile 校验通过；保留数据覆盖安装并成功启动。真机交互及 PC 联调待复测。产物：`.local-tools/harmony-pc-parity/ccPocket-1000061-debug.hap`。
+
+- **Harmony 真机安装**：当前源码隔离构建 Debug HAP 1000060，完整性、签名及 Profile 校验通过；保留数据覆盖安装并成功启动。真机交互及 PC 联调待复测。产物：`.local-tools/harmony-pc-parity/ccPocket-1000060-debug.hap`。
+
+- **12 月 11 日 Harmony 新增真机反馈**：回复面板改为 iOS 分层（卡片外 Claude 图标、卡片内白底执行过程摘要、末尾单次 AI 提示、卡片下方模型与时间）；两级目录回前台不再刷新；详情分页恢复“离开顶部再进入才补页、贴顶需下拉 16vp”并让加载指示固定在顶部；首屏历史与晚到的完成态快照按唯一同文输入和 5 秒偏差合并。Harmony 159 项测试及 29 文件逻辑检查通过，未构建 HAP 或真机验证。[处理记录](docs/testing/2026-12-09-pc-wide-ios-follow-up.md#12-月-11-日-harmony-问题处理与验证)
+
+- **执行过程标题对齐 PC（2026-12-11）**：iOS 与 Harmony 统一为 `执行过程 · N 次工具调用 · M 个命令 · 改动 K 个文件 · F 个失败`，只显示非零项；工具按 `toolUseId` 去重，命令只统计 Bash，改动文件按成功编辑工具的预览首行去重。Harmony 补历史/追加实时消息改为只通知新增行（`onDataAdd`），减轻加载更多时的整屏闪动。移动端 805 项测试与类型检查、Harmony 162 项测试及 29 文件逻辑检查通过；未构建 HAP，闪动改善待真机确认。[处理记录](docs/testing/2026-12-09-pc-wide-ios-follow-up.md#12-月-11-日-ios-问题4-与-harmony-问题2-处理与验证)
+
+- **Harmony 真机安装**：当前源码隔离构建 Debug HAP 1000059，完整性、签名及 Profile 校验通过；保留数据覆盖安装并成功启动。真机交互及 PC 联调待复测。产物：`.local-tools/harmony-pc-parity/ccPocket-1000059-debug.hap`。
+
+- **12 月 11 日 iOS 三组问题同步 Harmony**：已补齐前台与下拉探测、目录下拉失败重连、离线图标占位、首屏去重与真实模型、执行中工具展示及发送后定位；详情保留手势分页，移除手动加载按钮。Harmony 149 项测试、29 文件逻辑检查、共享移动端 103 项针对性测试及 `go test -count=1 ./pcremote` 通过。本次未编译 HAP 或安装真机；复测场景见[本轮同步记录](docs/testing/2026-12-09-pc-wide-ios-follow-up.md#12-月-11-日-ios-三组问题同步-harmony)。
+
 - **12 月 9–11 日测试清单验收**：用户确认 [iOS 与 Harmony 测试记录](docs/testing/2026-12-09-pc-wide-ios-follow-up.md)内全部问题验证通过。相关移动端、共享服务及 WhaleTerm 宿主改动提交归档。
 
 - **iOS 问题3**：进行中工具行复用抽屉紧凑样式；发送文本或附件后定位到底部；列表缺少状态时用 complete.svg 占位。移动端 805 项测试、加强后的发送定位用例、生产构建和 iOS 资源复制通过。用户确认 iPhone 真机验收通过。

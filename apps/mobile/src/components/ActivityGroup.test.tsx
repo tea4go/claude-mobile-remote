@@ -58,7 +58,7 @@ function drawerLevel(): string | null {
 describe('ActivityGroup：摘要行（B2 会话详情）', () => {
   test('默认只显示一行摘要，不渲染任何活动内容', () => {
     render(<ActivityGroup activities={[thinking('先读配置'), tool(builtinTool('Bash', 'ls'))]} />)
-    expect(screen.getByText('查看 2 个步骤，运行 1 个工具')).toBeInTheDocument()
+    expect(screen.getByText('1 次工具调用 · 1 个命令')).toBeInTheDocument()
     expect(screen.queryByTestId('activity-list')).not.toBeInTheDocument()
     expect(screen.queryByText('先读配置')).not.toBeInTheDocument()
     expect(screen.queryByText(/工具：Bash/)).not.toBeInTheDocument()
@@ -66,7 +66,8 @@ describe('ActivityGroup：摘要行（B2 会话详情）', () => {
 
   test('全部是思考步骤时不出现工具计数', () => {
     render(<ActivityGroup activities={[thinking('第一步'), thinking('第二步', 'act-2')]} />)
-    expect(screen.getByText('查看 2 个步骤')).toBeInTheDocument()
+    expect(screen.getByText('执行过程')).toBeInTheDocument()
+    expect(screen.queryByText(/次工具调用/)).not.toBeInTheDocument()
   })
 
   test('点击摘要行从抽屉展示活动列表', () => {
