@@ -297,7 +297,7 @@ describe('SessionDetail：交互', () => {
     expect(onBack).toHaveBeenCalledOnce()
   })
 
-  test('发送文本回调 onSend', () => {
+  test('阅读历史时发送文本会回调 onSend 并滚到最新消息', async () => {
     const onSend = vi.fn()
     render(
       <SessionDetail
@@ -315,10 +315,15 @@ describe('SessionDetail：交互', () => {
       />,
     )
 
+    const scroll = document.querySelector<HTMLElement>('[data-message-scroll]')!
+    Object.defineProperty(scroll, 'scrollHeight', { value: 1000 })
+    scroll.scrollTop = 120
+    fireEvent.scroll(scroll)
     fireEvent.change(screen.getByRole('textbox'), { target: { value: '你好' } })
     fireEvent.click(screen.getByRole('button', { name: '发送' }))
 
     expect(onSend).toHaveBeenCalledExactlyOnceWith('你好')
+    await waitFor(() => expect(scroll.scrollTop).toBe(scroll.scrollHeight))
   })
 })
 

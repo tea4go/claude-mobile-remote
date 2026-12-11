@@ -388,11 +388,12 @@ function ActivityDetail({ activity }: { activity: Activity }) {
 // 展开不再挤占正文空间；抽屉内点击某条活动推进二级详情视图。
 // 两级视图共用同一个 Popup：避开两层遮罩叠加，也不会在切换动画
 // 期间同时保留两份内容。
-export default function ActivityGroup({ activities, variant = 'inline', requestId = '', loadToolDetail, drawerOnly = false }: {
+export default function ActivityGroup({ activities, variant = 'inline', requestId = '', loadToolDetail, drawerOnly = false, rows = false }: {
   activities: Activity[]
   variant?: 'inline' | 'card'
   requestId?: string
   loadToolDetail?: LoadToolDetail
+  rows?: boolean
   drawerOnly?: boolean
 }) {
   const [drawer, setDrawer] = useState<DrawerState | null>(drawerOnly ? { open: true, view: { kind: 'list' } } : null)
@@ -414,11 +415,13 @@ export default function ActivityGroup({ activities, variant = 'inline', requestI
 
   return (
     <div
+      className={rows ? 'activity-list--compact' : undefined}
       data-testid="activity-group"
       data-drawer={drawer?.open ? drawer.view.kind : 'closed'}
       style={drawerOnly ? { display: 'contents' } : { width: '100%' }}
     >
-      {!drawerOnly && <ActivitySummary activities={activities} variant={variant} onOpen={openList} />}
+      {rows && activities.map(activity => <ActivityRow key={activity.id} activity={activity} onOpen={openDetail} revised={revised} />)}
+      {!rows && !drawerOnly && <ActivitySummary activities={activities} variant={variant} onOpen={openList} />}
 
       <BottomDrawer
         visible={drawer?.open === true}

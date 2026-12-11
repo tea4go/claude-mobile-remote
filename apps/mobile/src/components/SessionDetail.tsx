@@ -25,6 +25,7 @@ interface SessionDetailProps {
   textOnly?: boolean
   composerPlaceholder?: string
   hideComposer?: boolean
+  liveProcessWindow?: boolean
   dynamicInputStatus?: boolean
   historyIds?: ReadonlySet<string>
   modelServices?: ReactNode
@@ -62,6 +63,7 @@ export default function SessionDetail({
   textOnly = false,
   composerPlaceholder,
   hideComposer = false,
+  liveProcessWindow,
   dynamicInputStatus,
   historyIds,
   historyControls,
@@ -101,6 +103,12 @@ export default function SessionDetail({
     !pairingInvalid && state.phase === 'connected' && state.pendingCommand === null && !managementBusy
   const cancelRequested = state.pendingCommand?.kind === 'cancel_turn'
   const contentScrollRef = useRef<HTMLDivElement>(null)
+  function revealLatestAfterSend() {
+    const container = contentScrollRef.current
+    requestAnimationFrame(() => {
+      if (container && container === contentScrollRef.current) container.scrollTop = container.scrollHeight
+    })
+  }
   const contentRef = useRef<HTMLDivElement>(null)
   const [scrollEdges, setScrollEdges] = useState({ top: true, bottom: true })
   useEffect(() => {
@@ -285,12 +293,7 @@ export default function SessionDetail({
       </div>}
       <div style={{ padding: '0 16px' }}>
         {historyControls}
-        {onLoadOlder && (
-          <div style={{ display: 'flex', justifyContent: 'center', padding: '8px 0' }}>
-            <Button size="small" fill="outline" color="primary" shape="rounded" disabled={loadingOlder} onClick={onLoadOlder}>加载更早消息</Button>
-          </div>
-        )}
-        <MessageFeed dynamicInputStatus={dynamicInputStatus} historyIds={historyIds} messages={state.messages} subagentTasks={state.subagentTasks} scrollContainerRef={contentScrollRef} loadToolDetail={loadToolDetail} connected={state.connection === 'connected'} />
+        <MessageFeed liveProcessWindow={liveProcessWindow} dynamicInputStatus={dynamicInputStatus} historyIds={historyIds} messages={state.messages} subagentTasks={state.subagentTasks} scrollContainerRef={contentScrollRef} loadToolDetail={loadToolDetail} connected={state.connection === 'connected'} />
       </div>
       </div>
       </div>
@@ -341,8 +344,14 @@ export default function SessionDetail({
           experience={experience}
           enabled={state.canSend}
           disabledReason={disabledReason}
-          onSend={onSend}
-          onSendAttachments={onSendAttachments}
+          onSend={text => {
+            onSend(text)
+            revealLatestAfterSend()
+          }}
+          onSendAttachments={onSendAttachments && ((text, attachments) => {
+            revealLatestAfterSend()
+            return onSendAttachments(text, attachments)
+          })}
           permissionMode={state.permissionMode}
           onPermissionModeChange={onPermissionModeChange}
           queueCount={showQueue ? state.queuedRequests.length : 0}

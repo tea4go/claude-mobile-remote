@@ -1,3 +1,4 @@
+import completeIcon from '../assets/icons/svgs/status/complete.svg'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { PCRemoteConnection, PCRemoteRequestError } from '../protocol/pcRemote'
@@ -78,9 +79,9 @@ it('shows the first tool batch before the next request finishes and bounds autom
     await waitFor(() => expect(cursors).toEqual([undefined, '1']))
     expect(screen.getByTestId('message-feed')).toHaveTextContent('运行 1 个工具')
     await act(async () => release())
-    fireEvent.click(await screen.findByRole('button', { name: '加载更早消息' }))
+    act(() => lastIntersectionObserver()!.trigger(true))
     await waitFor(() => expect(cursors).toEqual([undefined, '1', '2', '3']))
-    expect(await screen.findByRole('button', { name: '加载更早消息' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: '加载更早消息' })).toBeNull()
   } finally {
     release?.()
     connect.mockRestore()
@@ -158,7 +159,7 @@ it('keeps cached summaries usable offline and never restores message bodies', as
     await screen.findByText('无法连接电脑或读取目录')
     expect(screen.queryByRole('button', { name: '重新连接' })).toBeNull()
     expect(screen.getByLabelText('当前电脑 Offline Mac')).toBeInTheDocument()
-    expect(screen.queryByRole('img', { name: '状态待同步' })).not.toBeInTheDocument()
+    expect(screen.getByRole('img', { name: '状态待同步' }).querySelector('img')).toHaveAttribute('src', completeIcon)
     fireEvent.click(screen.getByText('离线会话'))
     expect(screen.getByText('连接电脑后可读取会话详情')).toBeInTheDocument()
     expect(screen.queryByText('旧正文')).not.toBeInTheDocument()
