@@ -4,7 +4,7 @@ import { pageSlide } from '../ui/transitions'
 import { nativeLifecycle } from '../native/lifecycle'
 import { PRIMARY } from '../ui/styles'
 import { MarkdownText } from './MarkdownText'
-import { FeedDataSource, feedRenderKey, projectFeed, type FeedRow, type ActivityFeedGroup } from '../ui/feedDataSource'
+import { FeedDataSource, feedRenderKey, projectFeed, projectPCTurns, type TurnPanel, type FeedRow, type ActivityFeedGroup } from '../ui/feedDataSource'
 import { toolNamesByTurn, toolNameForResult, toolStatusesByTurn } from '../session/stepIndex'
 import { messageSelection } from '../ui/messageSelection'
 import { inputDisplayText } from '../session/inputDisplay'
@@ -57,6 +57,7 @@ function answerTitle(answer: ResolvedAnswer): string {
 @Component
 export struct MessageList {
   onFirst: () => Promise<void> = () => Promise.resolve()
+  @Prop pcTurns: boolean = false
   @Prop loadingEarlier: boolean = false
   @Prop earlierAvailable: boolean = false
   onEarlier: () => void = () => {}
@@ -79,6 +80,7 @@ export struct MessageList {
   private touched: boolean = false
   private mounted: boolean = false
   private jumping: boolean = false
+  private touchY: number = 0
   private earlierRequested: boolean = false
   private followTimer: number = -1
 
@@ -103,6 +105,7 @@ export struct MessageList {
     return false
   }
   private messagesChanged(): void {
+    this.source.pcTurns = this.pcTurns
     const previous = this.previousMessages
     this.previousMessages = this.messages
     const initial = !this.touched && previous.length === 0 && this.messages.length > 0
@@ -131,7 +134,14 @@ export struct MessageList {
     if (this.selectedActivity !== null) {
       const selected = this.selectedActivity
       const firstId = selected.blocks[0]?.block.id ?? ''
-      const current = projectFeed(this.messages).find((row: FeedRow) => row.kind === 'activity' && row.requestId === selected.requestId && row.blocks[0]?.block.id === firstId)
+      const activities: ActivityFeedGroup[] = []
+      for (const row of this.pcTurns ? projectPCTurns(this.messages) : projectFeed(this.messages)) {
+        if (row.kind === 'activity') activities.push(row)
+        if (row.kind === 'turn') {
+          for (const part of row.parts) if (part.kind === 'activity') activities.push(part)
+        }
+      }
+      const current = activities.find((row: FeedRow) => row.kind === 'activity' && row.requestId === selected.requestId && row.blocks[0]?.block.id === firstId)
       if (current !== undefined && current.kind === 'activity') this.selectedActivity = current
     }
     const oldCount = this.source.totalCount()
@@ -174,7 +184,7 @@ export struct MessageList {
   }
 
   private showEarlierButton(): boolean {
-    return this.earlierAvailable && this.atTop && this.atEnd
+    return this.earlierAvailable && this.atTop
   }
 
   private requestEarlier(): void {
@@ -205,13 +215,49 @@ export struct MessageList {
       .onClick(() => void this.jump(top))
   }
 
+  @Builder
+  private turnPanel(turn: TurnPanel) {
+    Column({ space: 8 }) {
+      Text('Claude').fontSize(12).fontColor($r('app.color.text_secondary'))
+      ForEach(turn.parts, (part: ActivityFeedGroup | ClaudeFeedMessage) => {
+        if (part.kind === 'activity') {
+          Button('执行过程 · ' + stepSummary(part), { type: ButtonType.Normal })
+            .width('100%').onClick(() => {
+              if (!this.connected) { this.getUIContext().getPromptAction().showToast({ message: '连接电脑后可查看执行过程详情' }); return }
+              this.selectedActivity = part
+              this.selectedStep = -1
+            })
+        } else if (part.text) {
+          if (turn.final === part) {
+            Divider()
+            Text('最终回答').fontSize(12).fontColor($r('app.color.text_secondary'))
+          }
+          MarkdownText({ text: part.text, scrollController: this.scroller })
+        }
+      }, (part: ActivityFeedGroup | ClaudeFeedMessage, index: number) => feedRenderKey(part, index))
+      if (turn.parts.some(part => part.kind === 'claude' && part.text.length > 0)) {
+        Text('内容均由AI生成，仅供参考').fontSize(13).fontColor($r('app.color.primary'))
+      }
+      if (turn.last) {
+        Text(this.replyMeta(turn.last)).fontSize(12).fontColor($r('app.color.text_secondary'))
+        if (turn.last.status === 'streaming') { LoadingProgress().width(20).height(20) }
+        if (turn.last.status === 'failed') { Text(turn.last.error?.message ?? '执行失败') }
+        if (turn.last.status === 'cancelled') { Text('已取消') }
+      }
+    }.width('100%').padding(12).alignItems(HorizontalAlign.Start).backgroundColor($r('app.color.surface')).borderRadius(14)
+  }
+
   build() {
     Stack({ alignContent: Alignment.BottomEnd }) {
     List({ space: 10, scroller: this.scroller }) {
       if (this.messages.length > 0) {
         LazyForEach(this.source, (message: FeedRow, index: number) => {
           ListItem() {
-          if (message.kind === 'input') {
+          if (message.kind === 'turn') {
+            this.turnPanel(message)
+          } else if (message.kind === 'compact') {
+            Text('上下文已压缩').fontSize(13).textAlign(TextAlign.Center).width('100%').fontColor($r('app.color.text_secondary'))
+          } else if (message.kind === 'input') {
             Row() {
               Blank()
               Column({ space: 6 }) {
@@ -326,18 +372,18 @@ export struct MessageList {
     .id('message-list')
     .width('100%')
     .height('100%')
-    .padding({ top: this.showEarlierButton() ? 52 : 0 })
+    .padding({ top: 0 })
     .cachedCount(2)
     .clip(true)
-    .onTouch((event: TouchEvent) => { if (event.type === TouchType.Move) this.touched = true })
+    .onTouch((event: TouchEvent) => { if (event.type === TouchType.Down) { this.earlierRequested = false; this.touchY = event.touches[0]?.y ?? 0 }
+      if (event.type === TouchType.Move) { this.touched = true; if (this.atTop && (event.touches[0]?.y ?? 0) > this.touchY) this.requestEarlier() } })
     .onScroll(() => {
       messageSelection.refresh()
       const y = this.scroller.currentOffset().yOffset
       this.atTop = y <= 1
       this.atEnd = this.scroller.isAtEnd()
       this.onAtBottom(this.atEnd)
-      if (y > 48) this.earlierRequested = false
-      else this.requestEarlier()
+      if (this.atTop) this.requestEarlier()
     })
     .onScrollIndex((start: number) => { this.firstVisible = Math.max(0, start) })
     .onReachEnd(() => { this.atEnd = true; this.onAtBottom(true) })

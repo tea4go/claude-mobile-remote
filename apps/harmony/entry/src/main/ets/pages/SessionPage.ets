@@ -57,6 +57,7 @@ function hasAnswer(questionAnswers: Array<QuestionAnswer>, question: Question): 
 
 @Component
 export struct SessionPage {
+  @Prop pcTurns: boolean = false
   @Prop textOnly: boolean = false
   @State private previewImage: string = ''
   @State private now: number = Date.now()
@@ -377,7 +378,7 @@ export struct SessionPage {
             }.width('100%')
           }.width('100%').height(44).padding({ left: 12, right: 12 }).backgroundColor('#F1F6FF').borderRadius(12).onClick(() => { this.sheet = 'action' })
         }
-        MessageList({ loadingEarlier: this.loadingEarlier, earlierAvailable: this.earlierAvailable, onFirst: this.onFirst, onEarlier: this.onEarlier, selectedActivity: $selectedActivity, selectedStep: $selectedStep, messages: projectSubagentBlocks(this.state.messages, this.state.subagentTasks ?? []), connected: this.state.connection === ConnectionStage.READY, scroller: this.scroller, debugEnabled: this.debugEnabled, onDebugOpen: this.onDebugOpen,
+        MessageList({ pcTurns: this.pcTurns, loadingEarlier: this.loadingEarlier, earlierAvailable: this.earlierAvailable, onFirst: this.onFirst, onEarlier: this.onEarlier, selectedActivity: $selectedActivity, selectedStep: $selectedStep, messages: projectSubagentBlocks(this.state.messages, this.state.subagentTasks ?? []), connected: this.state.connection === ConnectionStage.READY, scroller: this.scroller, debugEnabled: this.debugEnabled, onDebugOpen: this.onDebugOpen,
           onAtBottom: (value: boolean) => { this.atBottom = value }, onPreviewImage: (value: string) => { this.previewImage = value } })
           .layoutWeight(1).width('100%')
         Column({ space: 4 }) {

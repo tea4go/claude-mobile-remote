@@ -94,6 +94,7 @@ function preventPairingPageZoom(node: HTMLDivElement | null) {
 function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = defaultSocketFactory, native = null, experience = nativeExperience }: AppProps = {}) {
   const platform = Capacitor.getPlatform()
   const isNativeMobile = ['ios', 'android'].includes(platform)
+  const [foregroundEvents] = useState(() => new EventTarget())
   const pcRemoteEnabled = true
   const [pcRemote, setPCRemote] = useState<PCInvitation | PCGrant>()
   const [editingPCGrant, setEditingPCGrant] = useState<PCGrant>()
@@ -537,6 +538,7 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
         ...(record.pcId === undefined ? {} : { pcId: record.pcId }),
         ...(record.pcName === undefined ? {} : { pcName: record.pcName }),
       })), now, (plan) => {
+      foregroundEvents.dispatchEvent(new Event('resume'))
       for (const sessionId of plan.needsPairingSessionIds) {
         runtime.closeSession(sessionId)
         appStore.getState().markPairingStatus(sessionId, 'needsPairing')
@@ -545,7 +547,7 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
       runtime.refreshConnectionStates()
     })
     return dispose
-  }, [appStore, runtime, native, now])
+  }, [appStore, runtime, native, now, foregroundEvents])
 
   useEffect(() => {
     if (native === null) return
@@ -842,7 +844,7 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
         </div>
 
         {projectPairingCwd && !['ios', 'android'].includes(Capacitor.getPlatform()) && <p>请扫描目标电脑和目录下新会话的配对码：{projectPairingCwd}</p>}
-        <PairingForm onPCPair={isNativeMobile ? setPCRemote : undefined} revisedHome={isNativeMobile} onDismissPCFeedback={() => setPCFeedback(null)} compactPaths={pairingHome} pcFeedback={<PCConnectionFeedback feedback={pcFeedback} autoOpen={!isNativeMobile}/>} pcList={<PCList catalogComputers={pairedComputers.map(grant => ({
+        <PairingForm onPCPair={isNativeMobile ? setPCRemote : undefined} revisedHome={isNativeMobile} onDismissPCFeedback={() => setPCFeedback(null)} compactPaths={pairingHome} pcFeedback={<PCConnectionFeedback feedback={pcFeedback} autoOpen={!isNativeMobile}/>} pcList={<PCList foregroundEvents={native ? foregroundEvents : undefined} catalogComputers={pairedComputers.map(grant => ({
           id: grant.pcId,
           name: grant.displayName || grant.pcName,
           address: new URL(grant.wsUrl).hostname,

@@ -16,6 +16,11 @@ export function historyFeed(rows: PCHistoryMessage[]): FeedMessage[] {
   const messages: FeedMessage[] = []
   let turn = rows[0]?.id ?? ''
   for (const row of rows) {
+    if (row.role === 'compact') {
+      turn = row.id
+      messages.push({ kind: 'compact', requestId: turn })
+      continue
+    }
     if (row.role === 'user' && (row.text || row.attachments?.length || !row.blocks?.length)) {
       turn = row.id
       const input: InputFeedMessage = { kind: 'input', source: 'terminal', requestId: turn,
@@ -27,7 +32,7 @@ export function historyFeed(rows: PCHistoryMessage[]): FeedMessage[] {
       messages.push(step)
     }
     if (row.role === 'assistant' && row.text) {
-      const answer: ClaudeFeedMessage = { kind: 'claude', source: 'terminal', requestId: row.id,
+      const answer: ClaudeFeedMessage = { kind: 'claude', source: 'terminal', requestId: turn,
         text: row.text, status: 'done', error: null, messageAt: row.messageAt, model: row.model, provider: row.provider }
       messages.push(answer)
     }
@@ -58,6 +63,7 @@ function historyOverlap(history: PCHistoryMessage[], live: FeedMessage[], baseli
       const replies: string[] = []
       while (cursor < history.length) {
         const row = history[cursor]
+        if (row.role === 'compact') break
         if (row.role === 'user' && (row.text || row.attachments?.length || !row.blocks?.length)) break
         if (row.blocks?.some(block => !live.some(message => message.kind === 'block' && message.requestId === input.requestId &&
           message.block.kind !== 'thinking' && block.kind !== 'thinking' && message.block.kind === block.kind && message.block.toolUseId === block.toolUseId))) break
@@ -77,7 +83,54 @@ function historyOverlap(history: PCHistoryMessage[], live: FeedMessage[], baseli
   return matches.length === 1 ? matches[0] : history.length
 }
 
+// A phone can subscribe after the current input is already in the first history page.
+function reconcileCurrentTurn(history: PCHistoryMessage[], live: FeedMessage[]): FeedMessage[] | undefined {
+  const input = live[0]
+  if (input?.kind !== 'input' || !input.requestId) return
+  let boundary = history.length - 1
+  for (; boundary >= 0; boundary--) {
+    const row = history[boundary]
+    if (row.role === 'compact' || (row.role === 'user' && (row.text || row.attachments?.length || !row.blocks?.length))) break
+  }
+  const stored = history[boundary]
+  if (stored && (stored.role !== 'user' || stored.text !== input.text)) return
+  const nextInput = live.findIndex((message, i) => i > 0 && (message.kind === 'input' || message.kind === 'compact'))
+  const end = nextInput < 0 ? live.length : nextInput
+  const current = live.slice(1, end)
+  const recorded = stored ? historyFeed(history.slice(boundary)).slice(1) : historyFeed(history)
+  const marker = current.find(message => message.kind === 'claude' && message.text === '[较早的执行过程未同步]')
+  const observed = current.filter(message => message !== marker)
+  const matches = (left: FeedMessage, right: FeedMessage): boolean => {
+    if (left.kind === 'block' && right.kind === 'block') return left.block.kind !== 'thinking' &&
+      right.block.kind !== 'thinking' && left.block.kind === right.block.kind && left.block.toolUseId === right.block.toolUseId
+    return left.kind === 'claude' && right.kind === 'claude' && !!left.text && right.text.startsWith(left.text)
+  }
+  const sameTime = !!input.messageAt && !!stored?.messageAt && Date.parse(input.messageAt) === Date.parse(stored.messageAt)
+  const sharedTool = recorded.some(item => item.kind === 'block' && observed.some(other => matches(item, other)))
+  const sameReply = (!stored?.messageAt || !input.messageAt || sameTime) && history.filter(row => row.role === 'user' && row.text === input.text).length === 1 &&
+    recorded.some(item => item.kind === 'claude' && observed.some(other => matches(item, other)))
+  if (!sameTime && !sharedTool && !sameReply) return
+  const merged = stored ? historyFeed(history.slice(0, boundary)) : new Array<FeedMessage>()
+  const mergedInput: InputFeedMessage = { kind: 'input', source: input.source, requestId: input.requestId,
+    text: input.text, messageAt: input.messageAt, status: input.status, processingStarted: input.processingStarted,
+    attachments: input.attachments?.length ? input.attachments : stored?.attachments }
+  merged.push(mergedInput)
+  if (marker && (!stored || !recorded.length)) merged.push(marker)
+  let cursor = 0
+  for (const item of recorded) {
+    const index = observed.findIndex((other, i) => i >= cursor && matches(item, other))
+    if (index < 0) { item.requestId = input.requestId; merged.push(item) }
+    else {
+      merged.push(...observed.slice(cursor, index + 1))
+      cursor = index + 1
+    }
+  }
+  return merged.concat(observed.slice(cursor), live.slice(end))
+}
+
 export function mergeHistory(rows: PCHistoryMessage[], live: FeedMessage[], baseline: Set<string>): FeedMessage[] {
+  const joined = reconcileCurrentTurn(rows, live)
+  if (joined) return joined
   const end = historyOverlap(rows, live, baseline)
   const merged = historyFeed(rows.slice(0, end))
   const stored = rows.slice(end).filter(row => row.role === 'user' && (row.text || row.attachments?.length || !row.blocks?.length))

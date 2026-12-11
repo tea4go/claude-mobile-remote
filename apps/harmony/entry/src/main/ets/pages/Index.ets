@@ -39,7 +39,7 @@ struct Index {
       })
     nativeLifecycle.onDeviceActive = (active: boolean) => {
       if (active) void this.restoreLogin()
-      else { this.generation += 1; this.authorized = false }
+      else { this.generation += 1; this.checking = true }
     }
     if (nativeLifecycle.deviceActive) void this.restoreLogin()
   }
@@ -140,7 +140,7 @@ struct Index {
           accountAuthorized: this.authorized,
           onRequireAccount: (action: () => void) => this.requireAccount(action)
         })
-      }.width('100%').height('100%').enabled(!this.loginRequested)
+      }.width('100%').height('100%').enabled(!this.loginRequested && !this.checking).visibility(this.authorized && this.checking ? Visibility.Hidden : Visibility.Visible)
       if (this.loginRequested) {
         Scroll() {
           Column() {

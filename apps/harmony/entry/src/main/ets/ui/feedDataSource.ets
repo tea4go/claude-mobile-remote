@@ -1,9 +1,50 @@
-import type { FeedMessage, BlockFeedMessage } from '../session/model'
+import type { FeedMessage, ClaudeFeedMessage, BlockFeedMessage } from '../session/model'
 import type { Attachment } from '../protocol/types'
 
 export interface ActivityFeedGroup { kind: 'activity'; requestId: string; blocks: Array<BlockFeedMessage> }
 export interface CollapsedTurn { kind: 'collapsed'; requestId: string; expanded: boolean }
-export type FeedRow = FeedMessage | ActivityFeedGroup | CollapsedTurn
+export interface TurnPanel {
+  kind: 'turn'
+  requestId: string
+  parts: Array<ActivityFeedGroup | ClaudeFeedMessage>
+  last?: ClaudeFeedMessage
+  final?: ClaudeFeedMessage
+}
+export type FeedRow = FeedMessage | ActivityFeedGroup | CollapsedTurn | TurnPanel
+
+export function projectPCTurns(messages: FeedMessage[]): FeedRow[] {
+  const result: FeedRow[] = []
+  let parts: Array<ActivityFeedGroup | ClaudeFeedMessage> = []
+  const flush = (): void => {
+    if (!parts.length) return
+    if (parts.length === 1 && parts[0].kind === 'claude') { result.push(parts[0]); parts = []; return }
+    const blocks: BlockFeedMessage[] = []
+    const texts: ClaudeFeedMessage[] = []
+    let last: ClaudeFeedMessage | undefined
+    for (const part of parts) {
+      if (part.kind === 'activity') blocks.push(...part.blocks)
+      else { last = part; if (part.text) texts.push(part) }
+    }
+    const final = last?.status === 'done' ? texts[texts.length - 1] : undefined
+    const id = parts[0].requestId
+    const long = blocks.length + texts.length > 12
+    const fold = parts.some(part => part.requestId !== id) || (last?.status === 'streaming' ? long :
+      final ? blocks.length > 0 : long || blocks.filter(item => item.block.kind === 'tool_use').length >= 3)
+    const visible: Array<ActivityFeedGroup | ClaudeFeedMessage> = []
+    if (fold) {
+      if (blocks.length) visible.push({ kind: 'activity', requestId: id, blocks })
+      visible.push(...texts)
+    } else visible.push(...parts)
+    result.push({ kind: 'turn', requestId: id, parts: visible, final, last })
+    parts = []
+  }
+  for (const row of projectFeed(messages)) {
+    if (row.kind === 'activity' || row.kind === 'claude') parts.push(row)
+    else { flush(); result.push(row) }
+  }
+  flush()
+  return result
+}
 
 function turnId(row: FeedRow): string {
   return row.kind === 'activity' || row.kind === 'claude' ? row.requestId : ''
@@ -72,6 +113,7 @@ function sameRow(left: FeedRow, right: FeedRow): boolean {
 
 export class FeedDataSource implements IDataSource {
   private messages: Array<FeedRow> = []
+  pcTurns: boolean = false
   private rawMessages: Array<FeedMessage> = []
   private listeners: Array<DataChangeListener> = []
   private expanded: Set<string> = new Set()
@@ -112,7 +154,7 @@ export class FeedDataSource implements IDataSource {
         return
       }
     }
-    const next = collapseLongTurns(projectFeed(messages), this.expanded)
+    const next = this.pcTurns ? projectPCTurns(messages) : collapseLongTurns(projectFeed(messages), this.expanded)
     this.messages = next
     if (previous.length !== next.length) {
       this.listeners.forEach((listener: DataChangeListener) => listener.onDataReloaded())

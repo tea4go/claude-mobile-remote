@@ -2,6 +2,8 @@ package pcremote
 
 import (
 	"context"
+	"slices"
+	"sort"
 
 	"github.com/tea4go/claude-mobile-remote/internal/transport"
 	"github.com/tea4go/claude-mobile-remote/protocol"
@@ -182,14 +184,32 @@ func (s *Service) applyCatalogLiveStatuses(catalog *Catalog) {
 		return
 	}
 	statuses := host.CatalogLiveStatuses()
-	for _, directory := range catalog.Directories {
-		for i := range directory.Sessions {
-			session := &directory.Sessions[i]
-			if status := statuses[directory.Path][session.SessionID]; status == "processing" || status == "needCheck" {
-				session.Status = status
+	// A newly started desktop session can be active before the SDK indexes its transcript.
+	for path, sessions := range statuses {
+		index := slices.IndexFunc(catalog.Directories, func(d Directory) bool { return d.Path == path })
+		for id, status := range sessions {
+			if status != "processing" && status != "needCheck" {
+				continue
 			}
+			if index >= 0 {
+				rows := catalog.Directories[index].Sessions
+				if row := slices.IndexFunc(rows, func(item Summary) bool { return item.SessionID == id }); row >= 0 {
+					rows[row].Status = status
+					continue
+				}
+			}
+			owner, ok := s.creator.(LiveOwnership)
+			if !ok || !owner.OwnsLiveSession(path, id) {
+				continue
+			}
+			if index < 0 {
+				catalog.Directories = append(catalog.Directories, Directory{Path: path})
+				index = len(catalog.Directories) - 1
+			}
+			catalog.Directories[index].Sessions = append(catalog.Directories[index].Sessions, Summary{SessionID: id, Title: "新会话", Status: status})
 		}
 	}
+	sort.SliceStable(catalog.Directories, func(i, j int) bool { return catalog.Directories[i].Path < catalog.Directories[j].Path })
 }
 
 func (s *Service) notifyInputAccepted(req request) {

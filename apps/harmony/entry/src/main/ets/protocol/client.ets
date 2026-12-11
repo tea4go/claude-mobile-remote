@@ -303,7 +303,7 @@ export class ProtocolClient {
     this.connectionId = debugLog.beginConnection()
     this.connectionStartedAt = Date.now()
     this.logConnection('connect')
-    this.armDeadline('connect_timeout', 10000)
+    this.armDeadline('connect_timeout', 5000)
     this.userClosed = false
     this.pendingCommandId = null
     this.pendingKind = null
@@ -319,7 +319,7 @@ export class ProtocolClient {
       }
       this.stage = 'AUTHENTICATING'
       this.logConnection('socket_open')
-      this.armDeadline('auth_timeout', 8000)
+      this.armDeadline('auth_timeout', 5000)
       if (this.observer?.onSocketOpened !== undefined) {
         this.observer.onSocketOpened()
       }
@@ -572,7 +572,7 @@ export class ProtocolClient {
       const timer = setTimeout(() => {
         this.toolDetails.delete(commandId)
         reject(new Error('读取工具详情超时，请重试'))
-      }, 8000)
+      }, 5000)
       this.toolDetails.set(commandId, { requestId, toolUseId, timer, resolve, reject })
       const payload: ToolDetailGetPayload = { toolUseId }
       this.sendFrame(encodeEnvelope(this.wireVersion, 'tool_detail_get', this.pairing.sessionId, commandId, requestId, 0, payload as Object))
@@ -719,7 +719,7 @@ export class ProtocolClient {
         }
         this.stage = 'SUBSCRIBING'
         this.logConnection('authenticated')
-        this.armDeadline('subscribe_timeout', 8000)
+        this.armDeadline('subscribe_timeout', 5000)
         if (this.observer?.onHelloAck !== undefined) {
           this.observer.onHelloAck()
         }
@@ -734,7 +734,7 @@ export class ProtocolClient {
         }
         this.stage = 'SUBSCRIBED'
         this.logConnection('subscribed')
-        this.armDeadline('snapshot_timeout', 10000)
+        this.armDeadline('snapshot_timeout', 5000)
         if (this.observer?.onSubscribed !== undefined) {
           this.observer.onSubscribed()
         }

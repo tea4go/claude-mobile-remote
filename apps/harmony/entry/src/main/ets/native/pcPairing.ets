@@ -27,7 +27,7 @@ export async function pairPC(invitation: PCInvitation, saved?: PCInvitation): Pr
         log('配对', invalid ? 'pairing_invalid' : 'socket_error')
         reject(new Error(message))
       }
-      const timer = setTimeout(() => fail('连接电脑超时，请检查网络、地址和 PC 远程服务'), 10000)
+      const timer = setTimeout(() => fail('连接电脑超时，请检查网络、地址和 PC 远程服务'), 5000)
       const send = (): void => {
         pending = 'pair-' + Date.now() + '-' + (++sequence)
         const request: PairRequest = { version: 1, type: reuse ? 'auth' : 'pair', requestId: pending, pcId: invitation.pcId }

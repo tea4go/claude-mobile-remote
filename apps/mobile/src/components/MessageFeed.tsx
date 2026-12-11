@@ -16,6 +16,7 @@ import type { SubagentTask } from '../protocol/types'
 
 interface MessageFeedProps {
   messages: Message[]
+  liveProcessWindow?: boolean
   dynamicInputStatus?: boolean
   historyIds?: ReadonlySet<string>
   subagentTasks?: SubagentTask[]
@@ -197,7 +198,7 @@ function ClaudeReply({ text, plain = false }: { text: string; plain?: boolean })
     ? { padding: '6px 16px 14px', color: '#34435b', wordBreak: 'break-word' }
     : { marginTop: 4, background: '#fff', border: '1px solid #e0e7f1', color: '#34435b', borderRadius: 20, padding: '14px 16px', wordBreak: 'break-word' }}>
     <SelectableMessage><MessageMarkdown text={text} /></SelectableMessage>
-    <AiNotice />
+    {!plain && <AiNotice />}
   </div>
 }
 
@@ -211,7 +212,7 @@ const TURN_PANEL_STYLE = {
 } as const
 
 
-export default function MessageFeed({ messages, historyIds, subagentTasks = [], scrollContainerRef, loadToolDetail, dynamicInputStatus = Boolean(loadToolDetail), connected = true }: MessageFeedProps) {
+export default function MessageFeed({ liveProcessWindow, messages, historyIds, subagentTasks = [], scrollContainerRef, loadToolDetail, dynamicInputStatus = Boolean(loadToolDetail), connected = true }: MessageFeedProps) {
   const feedRef = useRef<HTMLDivElement>(null)
   const historyAnchor = useRef<{ id: string; offset: number } | null>(null)
   const previousHeight = useRef<number | undefined>(undefined)
@@ -293,7 +294,7 @@ export default function MessageFeed({ messages, historyIds, subagentTasks = [], 
     const view = viewByRequest.get(message.requestId)
     if (view === undefined) continue
     view.status = message.status
-    view.lastMessage = message
+    view.lastMessage = { ...message, model: message.model || view.lastMessage?.model, provider: message.provider || view.lastMessage?.provider }
   }
   for (const view of turnViews.values()) {
     const lastText = view.textIndices[view.textIndices.length - 1]
@@ -338,28 +339,48 @@ export default function MessageFeed({ messages, historyIds, subagentTasks = [], 
         parts.push({ messageIndex: itemIndex, text: entry.message.text })
       }
     }
+    const liveParts: Array<{ messageIndex: number; text: string } | { activity: Activity; requestId: string }> = []
+    if (liveProcessWindow && view.status === 'streaming') {
+      for (const part of parts) {
+        if ('messageIndex' in part) liveParts.push(part)
+        else for (const activity of part.activities.activities) liveParts.push({ activity, requestId: part.activities.requestId })
+      }
+    }
     return (
       <div key={`turn-${view.requestId}`} data-history-id={historyId} style={{ alignSelf: 'stretch' }}>
         <ClaudeHeader />
-        {view.collapsed ? (
+        {liveParts.length > 0 ? (
+          <div data-testid="turn-panel" style={{ ...TURN_PANEL_STYLE, padding: '12px 14px' }}>
+            {liveParts.length > 12 && steps(turnItem, 'inline')}
+            {liveParts.map((part, index) => {
+              if ('messageIndex' in part) return <ClaudeReply key={part.messageIndex} text={part.text} plain />
+              const { activity, requestId } = part
+              if (liveParts.length > 12 && index < liveParts.length - 6 && !(activity.kind === 'tool' && !activity.result && !activity.turnEnded)) return null
+              return <ActivityGroup key={activity.id} activities={[activity]} rows requestId={requestId} loadToolDetail={loadToolDetail} />
+            })}
+            {view.textIndices.length > 0 && <AiNotice />}
+          </div>
+        ) : view.collapsed ? (
           <div data-testid="turn-panel" style={TURN_PANEL_STYLE}>
             <div style={{ padding: '10px 14px 8px' }}>{steps(turnItem, 'inline')}</div>
-            {view.textIndices.length > 0 && <div style={{ height: 1, background: '#e8eef6' }} />}
+            {view.textIndices.length > 0 && view.textIndices[0] !== view.finalIndex && <div style={{ height: 1, background: '#e8eef6' }} />}
             {view.textIndices.map(textIndex => {
               const entry = displayItems[textIndex]
               if (entry?.kind !== 'message' || entry.message.kind !== 'claude' || entry.message.text === '') return null
               const final = textIndex === view.finalIndex
               return <div key={`text-${textIndex}`}>
-                {final && <div style={{ padding: '10px 16px 0', fontSize: FONT_SIZE_COMPACT, color: '#8c8c8c' }}>最终回答</div>}
+                {final && <div style={{ borderTop: '1px solid #e8eef6', padding: '10px 16px 0', fontSize: FONT_SIZE_COMPACT, color: '#8c8c8c' }}>最终回答</div>}
                 <ClaudeReply text={entry.message.text} plain />
               </div>
             })}
+            {view.textIndices.length > 0 && <div style={{ padding: '0 14px 12px' }}><AiNotice /></div>}
           </div>
         ) : (
           <div data-testid="turn-panel" style={{ ...TURN_PANEL_STYLE, display: 'flex', flexDirection: 'column', gap: 8, padding: '12px 14px' }}>
             {parts.map((part, partIndex) => 'activities' in part
               ? <div key={`activities-${partIndex}`}>{steps(part.activities, 'card')}</div>
-              : <div key={`message-${part.messageIndex}`}>{part.messageIndex === view.finalIndex && <div>最终回答</div>}<ClaudeReply text={part.text} plain /></div>)}
+              : <div key={`message-${part.messageIndex}`}>{part.messageIndex === view.finalIndex && <div style={{ borderTop: '1px solid #e8eef6', paddingTop: 8 }}>最终回答</div>}<ClaudeReply text={part.text} plain /></div>)}
+            {view.textIndices.length > 0 && <AiNotice />}
           </div>
         )}
         {message !== undefined && <ClaudeMeta model={message.model} provider={message.provider} at={message.messageAt} />}

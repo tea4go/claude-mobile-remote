@@ -252,6 +252,8 @@ describe('MessageFeed：结构化活动分组（B2 §6）', () => {
     expect(within(panel).getByText('执行过程')).toBeInTheDocument()
     expect(within(panel).getByText('查看 8 个步骤')).toBeInTheDocument()
     expect(within(panel).getByText('最终答复')).toBeInTheDocument()
+    expect(within(panel).getAllByText('内容均由AI生成，仅供参考')).toHaveLength(1)
+    expect(within(panel).getByText('最终回答').style.borderTop).toContain('1px')
     expect(screen.queryByText('展开执行过程')).not.toBeInTheDocument()
     fireEvent.click(screen.getByTestId('activity-group-summary'))
     expect(screen.getAllByTestId('activity-row')).toHaveLength(8)
@@ -658,4 +660,13 @@ test('用户消息时间使用本地 yyyy-MM-dd HH:mm:ss 并靠右', () => {
   const time = screen.getByText('2026-12-09 14:38:14')
   expect(time.tagName).toBe('TIME')
   expect((time as HTMLElement).style.textAlign).toBe('right')
+})
+
+test('PC live process keeps recent steps and old running tools visible', () => {
+  const messages: Message[] = [block({ id: 'tool', kind: 'tool_use', toolUseId: 'active', toolClass: 'builtin', toolName: 'Bash', mcpServer: '' })]
+  for (let i = 0; i < 12; i++) messages.push(block({ id: String(i), kind: 'thinking', thinking: String(i) }))
+  messages.push(claude({ text: '处理中', status: 'streaming' }))
+  render(<MessageFeed liveProcessWindow messages={messages} />)
+  expect(screen.getAllByTestId('activity-row')).toHaveLength(6)
+  expect(screen.getByTestId('activity-group-summary')).toBeInTheDocument()
 })

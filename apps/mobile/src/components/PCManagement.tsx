@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Button, Dialog, Input, NavBar, Popup, SwipeAction } from 'antd-mobile'
+import { Button, Dialog, Input, NavBar, Popup, PullToRefresh, SwipeAction } from 'antd-mobile'
 import SessionIcon from './SessionIcon'
 import { DeleteOutline, MoreOutline, RedoOutline } from 'antd-mobile-icons'
 import { copyText } from '../native/clipboard'
@@ -106,7 +106,7 @@ interface ProbeTarget {
   test(signal: AbortSignal): Promise<PCConnectionResult[]>
 }
 
-export function PCList({ catalogComputers = [], claimInitialRefresh, allowInitialRefresh = true, revisedHome, pairingHome, pressOnly = false, selectedPC, sessions, disabled, refreshOnEntry, onSelect, onEdit, onRemove, onTest, onFeedback, probeResults, onProbeResultsChange }: { catalogComputers?: CatalogComputer[]; claimInitialRefresh?: () => boolean; allowInitialRefresh?: boolean; revisedHome?: boolean; pairingHome?: boolean; pressOnly?: boolean; selectedPC?: string | null; sessions: SessionListItem[]; disabled?: boolean; refreshOnEntry?: boolean; onSelect: (key: string | null) => void; onEdit: (key: string) => void; onRemove: (pc: PCGroup<SessionListItem>) => Promise<void>; onTest: TestPC; onFeedback?: (feedback: PCFeedback | null) => void; probeResults?: PCProbeResults; onProbeResultsChange?: React.Dispatch<React.SetStateAction<PCProbeResults>> }) {
+export function PCList({ foregroundEvents, catalogComputers = [], claimInitialRefresh, allowInitialRefresh = true, revisedHome, pairingHome, pressOnly = false, selectedPC, sessions, disabled, refreshOnEntry, onSelect, onEdit, onRemove, onTest, onFeedback, probeResults, onProbeResultsChange }: { foregroundEvents?: EventTarget; catalogComputers?: CatalogComputer[]; claimInitialRefresh?: () => boolean; allowInitialRefresh?: boolean; revisedHome?: boolean; pairingHome?: boolean; pressOnly?: boolean; selectedPC?: string | null; sessions: SessionListItem[]; disabled?: boolean; refreshOnEntry?: boolean; onSelect: (key: string | null) => void; onEdit: (key: string) => void; onRemove: (pc: PCGroup<SessionListItem>) => Promise<void>; onTest: TestPC; onFeedback?: (feedback: PCFeedback | null) => void; probeResults?: PCProbeResults; onProbeResultsChange?: React.Dispatch<React.SetStateAction<PCProbeResults>> }) {
   const [collapsed, setCollapsed] = useState(false)
   const [testing, setTesting] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
@@ -191,9 +191,21 @@ export function PCList({ catalogComputers = [], claimInitialRefresh, allowInitia
     refreshedOnEntry.current = true
     void refresh(probes)
   }, [refreshOnEntry, disabled, probes, refresh, claimInitialRefresh, allowInitialRefresh])
+  useEffect(() => {
+    const resume = () => {
+      if (refreshOnEntry && !disabled && !testing && probes.length && !list.current?.closest('[inert]')) void refresh(probes)
+    }
+    if (foregroundEvents) {
+      foregroundEvents.addEventListener('resume', resume)
+      return () => foregroundEvents.removeEventListener('resume', resume)
+    }
+    const visibility = () => { if (document.visibilityState === 'visible') resume() }
+    document.addEventListener('visibilitychange', visibility)
+    return () => document.removeEventListener('visibilitychange', visibility)
+  }, [foregroundEvents, refreshOnEntry, disabled, testing, probes, refresh])
   if (revisedHome && pcs.length === 0 && catalogComputers.length === 0) return null
 
-  return <div ref={list} className={`pairing-pc-list${refreshOnEntry ? ' pairing-pc-list--compact' : ''}${pairingHome ? ' pairing-pc-list--home' : ''}`} aria-label="已配对电脑">
+  const content = <div ref={list} className={`pairing-pc-list${refreshOnEntry ? ' pairing-pc-list--compact' : ''}${pairingHome ? ' pairing-pc-list--home' : ''}`} aria-label="已配对电脑">
     {(pcs.length > 0 || catalogComputers.length > 0) && <div className="pairing-pc-list__header">
       {pairingHome ? <button type="button" className="pairing-pc-list__all" aria-expanded={!collapsed} onClick={() => setCollapsed(value => !value)}>全部电脑{!revisedHome && <span aria-hidden="true"> {collapsed ? '▸' : '▾'}</span>}</button> : <button className="pairing-pc-list__all" disabled={disabled} onClick={() => onSelect(null)}>全部电脑</button>}
       {probes.length > 0 && (!revisedHome || !collapsed) && <button className="pairing-pc-list__refresh" type="button" aria-label="刷新电脑状态" disabled={disabled || testing !== null || refreshing} onClick={() => void refresh(probes)}>
@@ -245,6 +257,7 @@ export function PCList({ catalogComputers = [], claimInitialRefresh, allowInitia
     })}
     {!onFeedback && <PCConnectionFeedback feedback={feedback}/>}
   </div>
+  return revisedHome ? <PullToRefresh disabled={disabled || refreshing || testing !== null} onRefresh={() => refresh(probes)}>{content}</PullToRefresh> : content
 }
 export function PCEditor({ pc, onBack, onSave, onTest, compactFeedback, homeButton, address }: { address?: { initial: string; validate: (value: string) => boolean }; homeButton?: ReactNode; compactFeedback?: boolean; pc: PCGroup<SessionListItem>; onBack: () => void; onSave: (profile: PCProfile) => Promise<void>; onTest: TestPC }) {
   const [name, setName] = useState(pc.label)

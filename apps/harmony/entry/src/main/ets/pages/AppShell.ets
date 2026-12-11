@@ -1281,7 +1281,7 @@ export struct AppShell {
       },
       onRemoveComputer: (key: string) => {
         if (this.pcComputers.some((pc: PCInvitation) => pc.pcId === key)) {
-          void this.storage?.removeComputer(key).then((pcs: PCInvitation[]) => { this.pcComputers = pcs; forgetPC(key) })
+          void this.storage?.removeComputer(key).then((pcs: PCInvitation[]) => { forgetPC(key, this.pcComputers.find(pc => pc.pcId === key)?.deviceId, this.storage); this.pcComputers = pcs })
             .catch(() => promptAction.showToast({ message: '移除电脑失败' }))
         }
         this.sessions.filter((record: SessionRecord) => sessionPCKey(record) === key)

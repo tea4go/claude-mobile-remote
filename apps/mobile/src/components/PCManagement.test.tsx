@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import { expect, test, vi } from 'vitest'
 import { PCEditor, PCList, PCConnectionFeedback, type PCFeedback } from './PCManagement'
@@ -150,7 +150,8 @@ test('刷新期间显示 loading，完成后只更新电脑状态', async () => 
 test('进入配对列表时自动批量检测，只在刷新按钮显示加载', async () => {
   let finish!: (results: { sessionId: string; ok: boolean; message: string; port: string; token: string }[]) => void
   const probe = vi.fn(() => new Promise<Parameters<typeof finish>[0]>(resolve => { finish = resolve }))
-  const props = { refreshOnEntry: true, sessions: [session], onSelect: vi.fn(), onEdit: vi.fn(), onRemove: vi.fn(), onTest: probe }
+  const foregroundEvents = new EventTarget()
+  const props = { foregroundEvents, refreshOnEntry: true, sessions: [session], onSelect: vi.fn(), onEdit: vi.fn(), onRemove: vi.fn(), onTest: probe }
   const view = render(<PCList {...props} disabled/>)
   expect(probe).not.toHaveBeenCalled()
   view.rerender(<PCList {...props}/>)
@@ -160,7 +161,8 @@ test('进入配对列表时自动批量检测，只在刷新按钮显示加载',
   finish([{ sessionId: '', ok: true, message: '连接成功', port: '7330', token: '' }])
   expect(await screen.findByText('可用')).toBeInTheDocument()
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  expect(probe).toHaveBeenCalledTimes(1)
+  act(() => foregroundEvents.dispatchEvent(new Event('resume')))
+  expect(probe).toHaveBeenCalledTimes(2)
 })
 
 test('iOS 目录标签按最近活动排序，窄屏只裁切最后可见标签并外置省略号', () => {

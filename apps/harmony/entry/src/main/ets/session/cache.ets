@@ -1,4 +1,4 @@
-import { createInitialHarmonySessionState, sessionListStatus, validSessionListStatus, type SessionListStatus, type HarmonySessionState, type FeedMessage, type InputFeedMessage, type ClaudeFeedMessage, type AnswerFeedMessage, type BlockFeedMessage } from './model'
+import { createInitialHarmonySessionState, sessionListStatus, validSessionListStatus, type SessionListStatus, type HarmonySessionState, type FeedMessage, type InputFeedMessage, type ClaudeFeedMessage, type AnswerFeedMessage, type CompactFeedMessage, type BlockFeedMessage } from './model'
 import { repairInputOrder } from './reducer'
 import { decodeServerMessage, isMessageTimestamp } from '../protocol/decode'
 import type { Attachment, ContentBlock, SubagentStatus } from '../protocol/types'
@@ -13,7 +13,7 @@ const CACHE_STEP_ITEMS = 200
 const CACHE_STEP_BYTES = 256 * 1024
 
 interface StepAnchor { kind: 'steps'; key: string; anchor: BlockFeedMessage }
-type TimelineEntry = InputFeedMessage | ClaudeFeedMessage | AnswerFeedMessage | StepAnchor
+type TimelineEntry = InputFeedMessage | ClaudeFeedMessage | AnswerFeedMessage | StepAnchor | CompactFeedMessage
 interface StepDetails { key: string; items: BlockFeedMessage[] }
 interface CacheTimeline { timeline: TimelineEntry[]; extras: Map<string, BlockFeedMessage[]> }
 export interface CachedSession {
@@ -49,6 +49,7 @@ function validText(value: string | undefined, limit: number): boolean {
 }
 function displayMessage(message: FeedMessage): FeedMessage | null {
   if (message === null || typeof message !== 'object' || typeof message.requestId !== 'string' || message.requestId.length > 256) return null
+  if (message.kind === 'compact') return { kind: 'compact', requestId: message.requestId }
   if (message.kind === 'input' || message.kind === 'claude') {
     const messageAt = isMessageTimestamp(message.messageAt) ? message.messageAt : undefined
     if (typeof message.text !== 'string' || message.text.length > CACHE_BYTES || (message.source !== 'mobile' && message.source !== 'terminal')) return null

@@ -1388,3 +1388,22 @@ test('creating in an unlisted PC directory immediately exposes the empty session
   assert.deepEqual(after, [{ path: '/other/empty', sessions: [{ sessionId: 'draft', title: '新会话', lastModified: 91 }] }, ...before])
   assert.deepEqual(withCreatedSession(after, '/other/empty', 'draft', 91), after)
 })
+
+test('PC turn panel keeps history and live tools together until compression', () => {
+  const { historyFeed } = load('session/pcHistory')
+  const { projectPCTurns } = load('ui/feedDataSource')
+  const messages = historyFeed([{ role: 'user', id: 'u', text: 'start' },
+    { role: 'assistant', id: 'a', text: 'first' }])
+  messages.push({ kind: 'block', requestId: 'live', block: { kind: 'thinking', id: 't', thinking: 'private' } },
+    { kind: 'compact', requestId: 'boundary' }, ...historyFeed([{ role: 'assistant', id: 'z', text: 'after' }]))
+  const rows = projectPCTurns(messages)
+  assert.deepEqual(rows.map(row => row.kind), ['input', 'turn', 'compact', 'claude'])
+  assert.equal(rows[1].parts[0].blocks[0].requestId, 'live')
+  assert.equal(rows[1].final.text, 'first')
+  const { encodeCache, decodeCache } = load('session/cache')
+  const state = load('session/model').createInitialHarmonySessionState()
+  state.messages = messages
+  const encoded = encodeCache('pc-session', state, 100)
+  assert.equal(encoded.includes('private'), false)
+  assert.deepEqual(decodeCache(encoded, 'pc-session', 101).messages.map(item => item.kind), messages.map(item => item.kind))
+})

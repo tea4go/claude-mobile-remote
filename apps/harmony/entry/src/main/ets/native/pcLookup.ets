@@ -11,7 +11,7 @@ export async function lookupPC(address: string, secure: boolean = false): Promis
   const url = (secure ? 'https://' : 'http://') + authority + '/pc'
   const client = http.createHttp()
   try {
-    const response = await client.request(url, { method: http.RequestMethod.GET, connectTimeout: 3000, readTimeout: 3000, maxRedirects: 0 })
+    const response = await client.request(url, { method: http.RequestMethod.GET, connectTimeout: 5000, readTimeout: 5000, maxRedirects: 0 })
     const value = JSON.parse(typeof response.result === 'string' ? response.result : JSON.stringify(response.result)) as PCIdentity
     if (response.responseCode !== 200 || value?.version !== 1 || typeof value.pcId !== 'string' || !value.pcId) throw new Error('电脑身份无效')
     debugLog.pcProbe(url, '', '已找到电脑服务', true)
@@ -32,7 +32,7 @@ export async function findPairingPC(address: string): Promise<PairingAddress> {
   try {
     const pcId = await new Promise<string>((resolve, reject) => {
       const fail = (): void => { clearTimeout(timer); reject(new Error('无法获取配对码')) }
-      const timer = setTimeout(fail, 3000)
+      const timer = setTimeout(fail, 5000)
       socket.on('error', fail)
       socket.on('close', fail)
       socket.on('open', () => {
@@ -74,7 +74,7 @@ export async function verifyPCAddress(address: string, grant: PCInvitation): Pro
   try {
     await new Promise<void>((resolve, reject) => {
       const fail = (): void => { clearTimeout(timer); reject(new Error('电脑未确认设备授权')) }
-      const timer = setTimeout(fail, 3000)
+      const timer = setTimeout(fail, 5000)
       socket.on('error', fail)
       socket.on('close', fail)
       socket.on('open', () => { socket.send(JSON.stringify(request)).then((sent: boolean) => { if (!sent) fail() }).catch(fail) })

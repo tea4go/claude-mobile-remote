@@ -390,7 +390,7 @@ function markPendingUnknown(state: MobileState): MobileState {
   }
 }
 
-const EARLIER_STEPS_NOTICE = '[较早的执行过程未同步]'
+export const EARLIER_STEPS_NOTICE = '[较早的执行过程未同步]'
 
 function isTurnOutput(message: Message, requestId: string): boolean {
   return (message.kind === 'claude' || message.kind === 'block') && message.requestId === requestId

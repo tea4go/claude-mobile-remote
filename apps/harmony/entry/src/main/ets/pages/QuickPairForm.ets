@@ -231,7 +231,7 @@ export struct QuickPairForm {
       return
     }
     const url = 'http://' + (/^\[.*\]:\d+$|^[^:]+:\d+$/.test(host) ? host : host + ':7330') + '/healthz'
-    socket.request(url, { method: http.RequestMethod.GET, connectTimeout: 3000, readTimeout: 3000, maxRedirects: 0 })
+    socket.request(url, { method: http.RequestMethod.GET, connectTimeout: 5000, readTimeout: 5000, maxRedirects: 0 })
       .then((response: http.HttpResponse) => {
         if (this.probe !== socket) return
         const message = pcHealthMessage(response.responseCode, typeof response.result === 'string' ? response.result : JSON.stringify(response.result))
@@ -261,6 +261,7 @@ export struct QuickPairForm {
   })
   private loadingDialog: CustomDialogController = new CustomDialogController({ builder: LoadingDialog({ onCancel: () => this.stop() }), autoCancel: false, customStyle: true })
   private socket: webSocket.WebSocket | null = null
+  private verifyTimer: number = -1
   private timer: number = -1
   private requestId: string = ''
   private host: string = ''
@@ -285,6 +286,7 @@ export struct QuickPairForm {
     this.refreshing = false
   }
   private stop(): void {
+    clearTimeout(this.verifyTimer)
     this.discovery++
     this.pcAddress = null
     this.pcCodeDialog.close()
@@ -305,6 +307,10 @@ export struct QuickPairForm {
   }
   private send(kind: string): void {
     if (!nativeLifecycle.foreground) return
+    if (kind === 'verify') {
+      clearTimeout(this.verifyTimer)
+      this.verifyTimer = setTimeout(() => this.fail('验证码校验超时，请重新连接'), 5000)
+    }
     const frame = new QuickFrame()
     frame.type = kind
     frame.requestId = this.requestId
@@ -349,7 +355,7 @@ export struct QuickPairForm {
     this.timer = setTimeout(() => {
       if (this.socket !== socket) return
       this.fail(opened ? '电脑未及时返回验证码，请检查电脑端配对窗口后重试' : `连接电脑超时（${address}）。请核对 IP、远程服务和手机网络`)
-    }, 8000)
+    }, 5000)
     socket.on('open', (err: BusinessError) => {
       if (this.socket !== socket) return
       if (err !== null && err !== undefined) { interrupted(); return }
@@ -375,6 +381,7 @@ export struct QuickPairForm {
           const text = JSON.stringify(frame.payload)
           this.stop(); this.onPair(text)
         } else if (frame.type === 'error') {
+          clearTimeout(this.verifyTimer)
           if (frame.payload.code === 'invalid_code' || frame.payload.code === 'target_required') {
             this.error = frame.payload.code === 'invalid_code' ? '验证码不正确' : '请先在 PC 选择会话'; this.phase = 'code'; this.loadingDialog.close(); this.verifyDialog.open()
           } else this.fail(frame.payload.code === 'busy' ? 'PC 正在处理其他配对，请稍后重试' : '配对已失效，请重试')
@@ -436,7 +443,7 @@ export struct QuickPairForm {
       this.cancelProbe()
       if (this.editOpen) { this.editedHost = host; this.editResult = message; this.editResultOK = ok }
     }
-    socket.request(url, { method: http.RequestMethod.GET, connectTimeout: 3000, readTimeout: 3000, maxRedirects: 0 })
+    socket.request(url, { method: http.RequestMethod.GET, connectTimeout: 5000, readTimeout: 5000, maxRedirects: 0 })
       .then((response: http.HttpResponse) => {
         const message = pcHealthMessage(response.responseCode, typeof response.result === 'string' ? response.result : JSON.stringify(response.result))
         finish(message, message === 'PC 探测连接成功')

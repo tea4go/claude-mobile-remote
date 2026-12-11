@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { decodePCCatalog, refreshedPCCache, detailKey, loadDetail, saveDetail, removePCCatalogCache } from './pcCatalogCache'
+import { directoriesByActivity, decodePCCatalog, refreshedPCCache, detailKey, loadDetail, saveDetail, removePCCatalogCache } from './pcCatalogCache'
 
 vi.mock('@capacitor/preferences', () => {
   const data = new Map<string, string>()
@@ -40,4 +40,12 @@ it('restores visible text across reads and clears it when forgetting its PC', as
   expect(await loadDetail(key)).toMatchObject([{ kind: 'input', text: 'hello' }, { kind: 'block', block: { kind: 'thinking', thinking: '' } }])
   await removePCCatalogCache('pc')
   expect(await loadDetail(key)).toEqual([])
+})
+
+it('puts an active desktop directory first even before the transcript gets a modification time', () => {
+  const rows = directoriesByActivity({ unresolved: [], directories: [
+    { path: '/older', sessions: [session('old')] },
+    { path: '/active', sessions: [{ ...session('running'), lastModified: 0, status: 'processing' }] },
+  ] })
+  expect(rows.map(row => row.path)).toEqual(['/active', '/older'])
 })

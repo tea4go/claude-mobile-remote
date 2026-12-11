@@ -7,6 +7,7 @@ import { PCRequests } from '../protocol/pcRequests'
 import { HomeButton } from '../components/HomeButton'
 import { NativeStorage } from '../native/storage'
 import { formatPCActivityTime } from '../ui/activityTime'
+import { encodeCache, CacheWriteGate } from '../session/cache'
 import { mergeHistory, PCHistoryMessage } from '../session/pcHistory'
 import { orderPCProjects, withCreatedSession, PCProject, PCSessionSummary } from '../session/pcCatalog'
 import { reduceHarmonySessionState, eventReceived, snapshotReceived } from '../session/reducer'
@@ -100,7 +101,12 @@ export function restorePCSummary(id: string, raw: string): void {
 export function cachedDirectories(id: string): string[] {
   return (catalogCache.get(id) ?? []).map(project => project.path)
 }
-export function forgetPC(id: string): void {
+export function forgetPC(id: string, deviceId?: string, storage?: NativeStorage | null): void {
+  for (const project of catalogCache.get(id) ?? []) {
+    for (const session of project.sessions ?? []) {
+      void storage?.removeCache(JSON.stringify([id, deviceId, project.path, session.sessionId])).catch(() => {})
+    }
+  }
   liveCache.forEach((_item: HarmonySessionState, key: string) => { if ((JSON.parse(key) as string[])[0] === id) liveCache.delete(key) })
   catalogCache.delete(id)
   createdSessions.delete(id)
@@ -177,6 +183,7 @@ export struct PCCatalogPage {
   private connectionId: number = 0
   private sequence: number = 0
   private generation: number = 0
+  private catalogTimer: number = -1
   private retry: number = -1
   private historyJob: Promise<void> | null = null
   private mounted: boolean = false
@@ -186,12 +193,36 @@ export struct PCCatalogPage {
 
   private toast(message: string): void { promptAction.showToast({ message }) }
   private sessionCacheKey(): string { return JSON.stringify([this.invitation.pcId, this.grant?.deviceId ?? this.invitation.deviceId, this.directory, this.selected]) }
+  private preview: FeedMessage[] = []
+  private cacheGate = new CacheWriteGate()
+  private cacheTimer: number = -1
+
+  private saveDetail(): void {
+    clearTimeout(this.cacheTimer)
+    this.cacheTimer = -1
+    if (!this.storage || !this.selected || !this.display.messages.length || this.preview === this.display.messages) return
+    const key = this.sessionCacheKey()
+    const data = encodeCache(key, this.display, Date.now())
+    if (this.cacheGate.changed(key, data)) void this.storage.writeCache(key, data).catch(() => this.cacheGate.forget(key))
+  }
+  private restorePreview(key: string): void {
+    void this.storage?.readCache(key).then(state => {
+      if (this.selected && this.sessionCacheKey() === key && state && !transcripts.has(key)) {
+        this.preview = state.messages
+        this.redraw()
+      }
+    }).catch(() => {})
+  }
   private redraw(): void {
     const state = cloneState(this.live, false)
     const cached = transcripts.get(this.sessionCacheKey())
     this.earlierAvailable = !!cached?.before
     state.messages = cached ? mergeHistory(cached.rows, this.live.messages, cached.baseline) : this.live.messages
+    if (!cached && this.preview.length) state.messages = this.preview
     this.display = state
+    if (this.storage && this.selected && cached && this.cacheTimer < 0) {
+      this.cacheTimer = setTimeout(() => this.saveDetail(), 1000)
+    }
   }
   private stop(): void {
     this.refreshPending = false
@@ -205,7 +236,6 @@ export struct PCCatalogPage {
     this.modelServicesAvailable = false
     this.navigation++
     this.reading = false
-    this.listing = null
     this.generation++
     this.historyJob = null
     this.refreshing = false
@@ -225,7 +255,9 @@ export struct PCCatalogPage {
       liveCache.set(this.sessionCacheKey(), this.live)
       draftCache.set(this.sessionCacheKey(), { text: this.draft.text, attachments: this.draft.attachments, sending: false, error: this.draft.error })
     }
+    this.saveDetail()
     this.renameDialog.close()
+    clearInterval(this.catalogTimer)
     this.mounted = false
     this.unsubscribeLifecycle?.()
     nativeLifecycle.pcBack = null
@@ -234,6 +266,9 @@ export struct PCCatalogPage {
   }
   aboutToAppear(): void {
     this.mounted = true
+    this.catalogTimer = setInterval(() => {
+      if (nativeLifecycle.foreground && this.ready && !this.selected && !this.choosingDirectory && !this.refreshPending) void this.refresh(false)
+    }, 10000)
     this.pcOS = this.grant?.pcOS ?? this.invitation.pcOS ?? ''
     this.projects = catalogCache.get(this.invitation.pcId) ?? []
     if (this.projects.length) this.expanded = [this.projects[0].path]
@@ -242,6 +277,9 @@ export struct PCCatalogPage {
       if (nativeLifecycle.foreground) {
         if (!this.socket) this.connect()
         else if (this.ready && !this.selected && !this.choosingDirectory) void this.refresh()
+      } else {
+        this.saveDetail()
+        this.stop()
       }
     })
     void this.restoreCatalog()
@@ -275,7 +313,7 @@ export struct PCCatalogPage {
       this.stop()
       if (this.mounted && nativeLifecycle.foreground) this.retry = setTimeout(() => this.connect(), 2500)
     }
-    this.retry = setTimeout(failed, 3000)
+    this.retry = setTimeout(failed, 5000)
     socket.on('error', failed)
     socket.on('close', failed)
     socket.on('open', () => {
@@ -347,14 +385,13 @@ export struct PCCatalogPage {
       this.grant = grant
     }
     if (socket !== this.socket) return
-    const generation = this.generation
     this.browseEnabled = data?.directoryBrowsing === true
     this.modelServicesAvailable = data?.modelServices === true
     this.pcOS = pcOS
     this.ready = true
     if (this.browsing && this.browseEnabled) void this.browse(this.requestedPath)
+    if (this.selected) this.loadDetail()
     await this.refresh(!this.selected && !this.choosingDirectory)
-    if (socket === this.socket && this.selected && generation === this.generation) this.loadDetail(true)
   }
   private request(type: string): Request { return { type, version: 1, requestId: '' } }
   private target(type: string): Request {
@@ -370,7 +407,7 @@ export struct PCCatalogPage {
     debugLog.connection(this.connectionId, this.invitation.wsUrl, req.type, 0, 'command', 0, '', req.sessionId ?? '')
     const start = Date.now()
     const connection = this.connectionId
-    const pending = this.replies.wait(req.requestId, ['catalog', 'auth', 'pair'].includes(req.type) ? 3000 : req.type === 'suggest_title' ? 50000 : 15000)
+    const pending = this.replies.wait(req.requestId, 5000)
     const failed = (): void => this.replies.finish(req.requestId, '', '电脑请求失败')
     try { socket.send(JSON.stringify(req)).then((sent: boolean) => { if (!sent) failed() }).catch(failed) }
     catch (_) { failed() }
@@ -409,6 +446,14 @@ export struct PCCatalogPage {
         else projects.push({ path: old.path, sessions: additions })
         for (const item of additions) ids.add(item.sessionId)
       }
+      for (const previous of this.projects) {
+        for (const session of previous.sessions ?? []) {
+          if (!projects.some(project => project.path === previous.path && project.sessions?.some(item => item.sessionId === session.sessionId))) {
+            const key = JSON.stringify([this.invitation.pcId, this.grant?.deviceId ?? this.invitation.deviceId, previous.path, session.sessionId])
+            void this.storage?.removeCache(key).catch(() => {})
+          }
+        }
+      }
       const obsolete = (key: string): boolean => {
         const parts = JSON.parse(key) as string[]
         return parts[0] === this.invitation.pcId && !ids.has(parts[3]) && parts[3] !== this.selected
@@ -443,18 +488,14 @@ export struct PCCatalogPage {
 
     this.redraw()
   }
-  private loadDetail(refreshLatest: boolean = false): void {
+  private loadDetail(): void {
     const gen = ++this.generation
     this.historyJob = null
     this.buffered = []
-    void this.openDetail(gen, refreshLatest)
+    void this.openDetail(gen)
   }
-  private async openDetail(gen: number, refreshLatest: boolean): Promise<void> {
-    const hadHistory = transcripts.has(this.sessionCacheKey())
-    if (!hadHistory) await this.history(false)
-    if (gen !== this.generation) return
-    await this.subscribe(gen)
-    if (gen === this.generation && (refreshLatest || !hadHistory)) await this.history(false)
+  private async openDetail(gen: number): Promise<void> {
+    await Promise.all([this.history(false), this.subscribe(gen)])
   }
   private async subscribe(gen: number): Promise<void> {
     try {
@@ -489,19 +530,26 @@ export struct PCCatalogPage {
     try {
       const req = this.target('history')
       req.before = earlier ? saved?.before : undefined
-      req.limit = all ? 100 : 8
+      let pages = 0
       let rows: PCHistoryMessage[] = []
       let next = ''
       const visited = new Set<string>()
       do {
         if (req.before && visited.has(req.before)) throw new Error('历史游标重复')
         if (req.before) visited.add(req.before)
+        req.limit = all || req.before ? 100 : 8
+        pages++
         const data = (JSON.parse(await this.send(req)) as Reply).data
         if (gen !== this.generation || !data) return
         rows = (data.messages ?? []).concat(rows)
         next = data.before ?? ''
+        if (next && visited.has(next)) throw new Error('历史游标重复')
+        if (!earlier && !saved && pages === 1 && next) {
+          transcripts.set(key, { rows, before: next, baseline: new Set(rows.map(row => row.id)) })
+          this.redraw()
+        }
         req.before = next
-      } while (next && (all || !rows.some(row => !!row.text.trim() || !!row.attachments?.length)))
+      } while (next && (all || pages < 2 && !rows.some(row => row.role === 'compact' || !!row.text?.trim() || !!row.attachments?.length)))
       const join = !earlier && rows.length ? saved?.rows.findIndex(row => row.id === rows[0].id) ?? -1 : -1
       const combined = earlier ? rows.concat(saved?.rows ?? []) : (saved?.rows.slice(0, Math.max(0, join)) ?? []).concat(rows)
       const unique = new Map<string, PCHistoryMessage>()
@@ -537,10 +585,14 @@ export struct PCCatalogPage {
     this.live.canResolveAction = false
     this.draft = draftCache.get(this.sessionCacheKey()) ?? emptyDraft()
     this.answers = []
+    this.preview = []
     this.redraw()
+    if (!transcripts.has(this.sessionCacheKey())) this.restorePreview(this.sessionCacheKey())
     if (this.ready) this.loadDetail()
   }
   private back(): void {
+    this.saveDetail()
+    this.preview = []
     if (this.ready) void this.send(this.target('unsubscribe')).catch(() => {})
     liveCache.set(this.sessionCacheKey(), this.live)
     draftCache.set(this.sessionCacheKey(), { text: this.draft.text, attachments: this.draft.attachments, sending: false, error: this.draft.error })
@@ -602,6 +654,7 @@ export struct PCCatalogPage {
       this.editing = ''
       if (type === 'delete_session') {
         const key = JSON.stringify([this.invitation.pcId, this.grant?.deviceId ?? this.invitation.deviceId, path, id])
+        void this.storage?.removeCache(key).catch(() => {})
         transcripts.delete(key)
         liveCache.delete(key)
         draftCache.delete(key)
@@ -844,7 +897,7 @@ export struct PCCatalogPage {
       SessionPage({ loadingEarlier: this.loadingEarlier, managementFeedback: this.detailNotice, earlierAvailable: this.ready && this.earlierAvailable,
         modelServicesAvailable: this.ready && this.modelServicesAvailable, modelRevision: this.modelRevision,
         onLoadModelServices: () => this.loadModelServices(), onSelectModelService: (id: string) => this.selectModelService(id),
-        debugEnabled: this.debugEnabled, onDebugOpen: this.onDebugOpen, title: this.title, state: this.display, draft: this.draft, questionAnswers: this.answers,
+        debugEnabled: this.debugEnabled, onDebugOpen: this.onDebugOpen, pcTurns: true, title: this.title, state: this.display, draft: this.draft, questionAnswers: this.answers,
         selecting: this.selecting, speechActive: this.speechActive,
         onEarlier: () => { void this.history(true) }, onFirst: () => this.history(true, true), onRefreshHistory: () => { void this.history(false) },
         onBack: () => this.back(), onHome: this.onExit,

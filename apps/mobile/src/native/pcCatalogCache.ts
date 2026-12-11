@@ -67,8 +67,9 @@ export async function writePCCatalogCache(pcId: string, cache: PCCatalogCache): 
 export function directoriesByActivity(catalog?: PCCatalog) {
   return (catalog?.directories ?? []).map(directory => ({
     ...directory,
+    active: directory.sessions?.some(session => session.status === 'processing' || session.status === 'needCheck') ?? false,
     lastActivity: (directory.sessions ?? []).reduce((latest, session) => Math.max(latest, session.lastModified), 0),
-  })).sort((a, b) => b.lastActivity - a.lastActivity || a.path.localeCompare(b.path))
+  })).sort((a, b) => Number(b.active) - Number(a.active) || b.lastActivity - a.lastActivity || a.path.localeCompare(b.path))
 }
 
 export async function removePCCatalogCache(pcId: string): Promise<void> {

@@ -77,3 +77,15 @@ func TestCatalogStatusUsesScopedRuntimeEvidence(t *testing.T) {
 		t.Fatalf("statuses = %q, %q", first, second)
 	}
 }
+
+type unindexedHost struct{ catalogStatusHost }
+
+func (unindexedHost) OwnsLiveSession(dir, id string) bool { return dir == "/active" && id == "same" }
+
+func TestActiveDesktopSessionBeforeTranscriptIndex(t *testing.T) {
+	catalog := Catalog{}
+	(&Service{creator: unindexedHost{}}).applyCatalogLiveStatuses(&catalog)
+	if len(catalog.Directories) != 1 || len(catalog.Directories[0].Sessions) != 1 || catalog.Directories[0].Sessions[0].Status != "needCheck" {
+		t.Fatalf("missing active session: %#v", catalog.Directories)
+	}
+}

@@ -49,3 +49,30 @@ it('keeps the compact separator between pre- and post-compaction replies', () =>
     ['claude', 'before'], ['compact', 'boundary'], ['claude', 'boundary'],
   ])
 })
+
+it('restores omitted steps when opening a turn already present in the initial history page', () => {
+  const at = '2026-12-11T01:00:00Z'
+  const rows = [{ role: 'user', id: 'u', text: '问题', messageAt: at },
+    { role: 'assistant', id: 'a', text: '早期回复' }, { role: 'assistant', id: 'b', text: '当前回复' }]
+  const live = [{ ...input('live', '问题'), messageAt: at }, reply('live', '[较早的执行过程未同步]'), reply('live', '当前回复…')]
+  expect(mergePCHistory(rows, live, new Set(rows.map(row => row.id))).map(row => 'text' in row && row.text))
+    .toEqual(['问题', '早期回复', '当前回复…'])
+})
+
+it('keeps the longer persisted text once the input timestamp confirms the turn', () => {
+  const at = '2026-12-11T01:00:00Z'
+  const rows = [{ role: 'user', id: 'u', text: '问题', messageAt: at },
+    { role: 'assistant', id: 'a', text: '完整回答' }]
+  const live = [{ ...input('live', '问题'), messageAt: at }, reply('live', '完整')]
+  expect(mergePCHistory(rows, live).map(row => 'text' in row && row.text)).toEqual(['问题', '完整回答'])
+})
+
+it('joins the initial snapshot with a slightly later transcript timestamp and retains the tool model', () => {
+  const rows = [{ id: 'u', role: 'user', text: '问题', messageAt: '2026-12-11T01:00:01Z' },
+    { id: 'a', role: 'assistant', text: '', model: 'actual-model' },
+    { id: 'b', role: 'assistant', text: '回答', model: '<synthetic>' }]
+  const live = [{ ...input('t', '问题'), messageAt: '2026-12-11T01:00:00Z' }, reply('t', '回答')]
+  const merged = mergePCHistory(rows, live, new Set(['u', 'a', 'b']))
+  expect(merged).toHaveLength(2)
+  expect(merged[1]).toMatchObject({ model: 'actual-model' })
+})

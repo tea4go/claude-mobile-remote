@@ -669,3 +669,58 @@ test('PC detail and directory browsing require a current Account Kit authorizati
   assert.equal(page.selected, '')
   assert.equal(page.browsing, false)
 })
+
+test('PC history previews the first tool page and stops after the second pure-tool page', async () => {
+  const page = pcPageForTest()
+  page.ready = true
+  page.selected = 'pure-tools'
+  const limits = []
+  page.send = async req => {
+    limits.push(req.limit)
+    if (limits.length === 2) assert.equal(page.display.messages[0].kind, 'block')
+    assert.ok(limits.length <= 2)
+    const id = 'step-' + limits.length
+    return JSON.stringify({ data: { before: id, messages: [{ id, role: 'assistant', text: '',
+      blocks: [{ id, kind: 'thinking', thinking: '' }] }] } })
+  }
+  await page.history(false)
+  assert.deepEqual(limits, [8, 100])
+  assert.equal(page.earlierAvailable, true)
+})
+
+test('PC title request rejects at five seconds', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const page = pcPageForTest()
+  page.socket = { send: async () => true }
+  const rejected = assert.rejects(page.send(page.request('suggest_title')), /超时/)
+  t.mock.timers.tick(5000)
+  await rejected
+})
+
+test('backgrounding PC pages keeps the session and picker until authorized reconnect', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const page = pcPageForTest()
+  const lifecycle = page.testLifecycle
+  lifecycle.active(true)
+  lifecycle.setAccountAuthorized(true)
+  let connects = 0
+  page.connect = () => { connects++ }
+  page.aboutToAppear()
+  await Promise.resolve()
+  const before = connects
+  page.selected = 'session'
+  page.directory = '/work'
+  page.choosingDirectory = true
+  page.browsing = true
+  page.requestedPath = '/work/child'
+  lifecycle.active(false)
+  lifecycle.active(true)
+  assert.equal(connects, before)
+  lifecycle.setAccountAuthorized(true)
+  assert.equal(connects, before + 1)
+  assert.equal(page.selected, 'session')
+  assert.equal(page.directory, '/work')
+  assert.equal(page.choosingDirectory, true)
+  assert.equal(page.browsing, true)
+  assert.equal(page.requestedPath, '/work/child')
+})

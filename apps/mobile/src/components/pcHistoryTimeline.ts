@@ -1,4 +1,4 @@
-import type { Message } from '../session/reducer'
+import { EARLIER_STEPS_NOTICE, type Message } from '../session/reducer'
 
 import type { Attachment, ContentBlock } from '../protocol/types'
 
@@ -60,23 +60,61 @@ function historyOverlap(history: HistoryMessage[], live: Message[], baseline: Re
   return matches.length === 1 ? matches[0] : history.length
 }
 
-export function mergePCHistory(history: HistoryMessage[], live: Message[], baseline?: ReadonlySet<string>): Message[] {
-  const end = baseline ? historyOverlap(history, live, baseline) : history.length
-  let turn = history[0]?.id ?? ''
-  const earlier: Message[] = []
-  for (const message of history.slice(0, end)) {
-    if (message.role === 'compact') {
-      turn = message.id
-      earlier.push({ kind: 'compact', requestId: turn })
-      continue
-    }
-    if (message.role === 'user' && (message.text || message.attachments?.length || !message.blocks?.length)) {
-      turn = message.id
-      earlier.push({ kind: 'input', messageAt: message.messageAt, requestId: turn, source: 'terminal', text: message.text, attachments: message.attachments, status: null })
-    }
-    for (const block of message.blocks ?? []) earlier.push({ kind: 'block', requestId: turn, block })
-    if (message.role === 'assistant' && message.text) earlier.push({ kind: 'claude', messageAt: message.messageAt, model: message.model, provider: message.provider, requestId: turn, source: 'terminal', text: message.text, status: 'done', error: null })
+// A phone can subscribe after the current input is already in the first history page.
+function reconcileCurrentTurn(history: HistoryMessage[], live: Message[], baseline?: ReadonlySet<string>): Message[] | undefined {
+  const input = live[0]
+  if (input?.kind !== 'input' || !input.requestId) return
+  let boundary = history.length - 1
+  for (; boundary >= 0; boundary--) {
+    const row = history[boundary]
+    if (row.role === 'compact' || (row.role === 'user' && (row.text || row.attachments?.length || !row.blocks?.length))) break
   }
+  const stored = history[boundary]
+  if (stored && (stored.role !== 'user' || stored.text !== input.text)) return
+  const nextInput = live.findIndex((message, i) => i > 0 && (message.kind === 'input' || message.kind === 'compact'))
+  const end = nextInput < 0 ? live.length : nextInput
+  const current = live.slice(1, end)
+  const recorded = stored ? historyFeed(history.slice(boundary)).slice(1) : historyFeed(history)
+  const marker = current.find(message => message.kind === 'claude' && message.text === EARLIER_STEPS_NOTICE)
+  const observed = current.filter(message => message !== marker)
+  const matches = (left: Message, right: Message): boolean => {
+    if (left.kind === 'block' && right.kind === 'block') return left.block.kind !== 'thinking' &&
+      right.block.kind !== 'thinking' && left.block.kind === right.block.kind && left.block.toolUseId === right.block.toolUseId
+    return left.kind === 'claude' && right.kind === 'claude' && !!left.text && !!right.text && (right.text.startsWith(left.text) || left.text.startsWith(right.text))
+  }
+  const sameTime = !!input.messageAt && !!stored?.messageAt && Date.parse(input.messageAt) === Date.parse(stored.messageAt)
+  const sharedTool = recorded.some(item => item.kind === 'block' && observed.some(other => matches(item, other)))
+  const sameReply = (!stored?.messageAt || !input.messageAt || sameTime) && history.filter(row => row.role === 'user' && row.text === input.text).length === 1 &&
+    recorded.some(item => item.kind === 'claude' && observed.some(other => other.kind === 'claude' && other.text.startsWith(item.text) && matches(item, other)))
+  // SDK history timestamps and the host input clock can differ on a fresh subscription.
+  const initialTurn = !!baseline?.has(stored?.id ?? '') && nextInput < 0 &&
+    observed.some(message => message.kind === 'claude' && message.status === 'streaming') &&
+    history.filter(row => row.role === 'user' && row.text === input.text).length === 1 &&
+    (!stored?.messageAt || !input.messageAt || Math.abs(Date.parse(stored.messageAt) - Date.parse(input.messageAt)) <= 5000)
+  if (!sameTime && !sharedTool && !sameReply && !initialTurn) return
+  const merged = stored ? historyFeed(history.slice(0, boundary)) : []
+  merged.push({ ...input, attachments: input.attachments?.length ? input.attachments : stored?.attachments })
+  if (marker && (!stored || !recorded.length)) merged.push(marker)
+  let cursor = 0
+  for (const item of recorded) {
+    const index = observed.findIndex((other, i) => i >= cursor && matches(item, other))
+    if (index < 0) merged.push({ ...item, requestId: input.requestId })
+    else {
+      const liveItem = observed[index]
+      merged.push(...observed.slice(cursor, index))
+      merged.push(item.kind === 'claude' && liveItem.kind === 'claude'
+        ? { ...liveItem, text: item.text.length > liveItem.text.length ? item.text : liveItem.text, model: liveItem.model || item.model, provider: liveItem.provider || item.provider } : liveItem)
+      cursor = index + 1
+    }
+  }
+  return merged.concat(observed.slice(cursor), live.slice(end))
+}
+
+export function mergePCHistory(history: HistoryMessage[], live: Message[], baseline?: ReadonlySet<string>): Message[] {
+  const joined = reconcileCurrentTurn(history, live, baseline)
+  if (joined) return joined
+  const end = baseline ? historyOverlap(history, live, baseline) : history.length
+  const earlier = historyFeed(history.slice(0, end))
   const storedInputs = history.slice(end).filter(message => message.role === 'user' && (message.text || message.attachments?.length || !message.blocks?.length))
   let index = 0
   return earlier.concat(live.map(message => {
@@ -85,4 +123,27 @@ export function mergePCHistory(history: HistoryMessage[], live: Message[], basel
     return stored?.attachments?.length && !message.attachments?.length
       ? { ...message, attachments: stored.attachments } : message
   }))
+}
+
+function historyFeed(history: HistoryMessage[]): Message[] {
+  let turn = history[0]?.id ?? ''
+  const earlier: Message[] = []
+  let turnModel: string | undefined
+  for (const message of history) {
+    if (message.role === 'compact') {
+      turnModel = undefined
+      turn = message.id
+      earlier.push({ kind: 'compact', requestId: turn })
+      continue
+    }
+    if (message.role === 'user' && (message.text || message.attachments?.length || !message.blocks?.length)) {
+      turnModel = undefined
+      turn = message.id
+      earlier.push({ kind: 'input', messageAt: message.messageAt, requestId: turn, source: 'terminal', text: message.text, attachments: message.attachments, status: null })
+    }
+    for (const block of message.blocks ?? []) earlier.push({ kind: 'block', requestId: turn, block })
+    if (message.role === 'assistant' && message.model && message.model !== '<synthetic>') turnModel = message.model
+    if (message.role === 'assistant' && message.text) earlier.push({ kind: 'claude', messageAt: message.messageAt, model: turnModel, provider: message.provider, requestId: turn, source: 'terminal', text: message.text, status: 'done', error: null })
+  }
+  return earlier
 }

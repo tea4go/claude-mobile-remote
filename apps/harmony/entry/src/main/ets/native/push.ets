@@ -167,7 +167,7 @@ export class SessionPush {
       const response = await request.request('https://edo.iwhalecloud.com/verfiles/notify/v1/events', {
         method: method === 'PUT' ? http.RequestMethod.PUT : http.RequestMethod.DELETE,
         header: { 'Content-Type': 'application/json' }, extraData: JSON.stringify(body),
-        connectTimeout: 10000, readTimeout: 10000, maxRedirects: 0,
+        connectTimeout: 5000, readTimeout: 5000, maxRedirects: 0,
       })
       if (response.responseCode !== 204) throw new Error('push_subscription_failed')
     } finally { request.destroy() }

@@ -283,6 +283,7 @@ function cloneContentBlock(block: ContentBlock): ContentBlock {
 }
 
 function cloneFeedMessage(message: FeedMessage): FeedMessage {
+  if (message.kind === 'compact') return { kind: 'compact', requestId: message.requestId }
   if (message.kind === 'input') {
     const next: InputFeedMessage = {
       kind: 'input',

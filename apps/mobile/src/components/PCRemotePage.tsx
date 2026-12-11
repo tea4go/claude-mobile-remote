@@ -274,10 +274,17 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
         schedule()
       }
     }
+    // The desktop can publish a turn change before its transcript becomes discoverable.
+    const reconcile = setInterval(() => {
+      if (document.visibilityState !== 'visible' || currentTarget.current) return
+      catalogDirty.current = true
+      schedule()
+    }, 10000)
     wakeCatalog.current = schedule
     schedule()
     return () => {
       active = false
+      clearInterval(reconcile)
       clearTimeout(timer)
       if (running) catalogDirty.current = true
       wakeCatalog.current = undefined
@@ -593,7 +600,7 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
   if (target) {
     const subscribed = live.sessionId === target.sessionId
     const cancelTarget = connection && subscribed ? live.progressRequestId || null : null
-    return renderPage(<SessionDetail modelServices={connection?.modelServices && <PCModelServices connection={connection} directory={target.directory} sessionId={target.sessionId} />} loadToolDetail={loadToolDetail} dynamicInputStatus key={target.sessionId}
+    return renderPage(<SessionDetail liveProcessWindow modelServices={connection?.modelServices && <PCModelServices connection={connection} directory={target.directory} sessionId={target.sessionId} />} loadToolDetail={loadToolDetail} dynamicInputStatus key={target.sessionId}
       record={{ sessionId: target.sessionId, name: target.title || target.sessionId, wsUrl: invitation.wsUrl,
         pairToken: '', expiresAt: '', lastConnectedAt: null, status: connection ? 'connected' : 'disconnected' }}
       state={{ ...live, phase: connection ? live.phase : 'disconnected',
@@ -684,7 +691,7 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
           await applyCatalog(await fetchCatalog(connection))
           Toast.show('目录已刷新')
         } catch {
-          Toast.show('无法刷新电脑目录')
+          reconnect()
         }
       }}>
       {pendingCreate && <Button disabled={!connection || busy} onClick={() => connection && void run(

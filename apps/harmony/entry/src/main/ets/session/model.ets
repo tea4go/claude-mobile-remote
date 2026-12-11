@@ -67,7 +67,10 @@ export interface AnswerFeedMessage {
   answers: Array<ResolvedAnswer>
 }
 
+export interface CompactFeedMessage { kind: 'compact'; requestId: string }
+
 export type FeedMessage =
+  | CompactFeedMessage
   | ClaudeFeedMessage
   | InputFeedMessage
   | BlockFeedMessage
