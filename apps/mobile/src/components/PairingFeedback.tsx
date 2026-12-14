@@ -1,13 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { Button, Input, Toast, unstableSetRender } from 'antd-mobile'
-import { createRoot } from 'react-dom/client'
-
-unstableSetRender((node, container) => {
-  const root = createRoot(container)
-  root.render(node)
-  return async () => { root.unmount() }
-})
+import { Button, Input } from 'antd-mobile'
+import { Toast } from './toast'
 
 export function PairingLoading({ message, onCancel, cancelDisabled = false }: { message: string; onCancel?: () => void; cancelDisabled?: boolean }) {
   const cancel = useRef(onCancel)

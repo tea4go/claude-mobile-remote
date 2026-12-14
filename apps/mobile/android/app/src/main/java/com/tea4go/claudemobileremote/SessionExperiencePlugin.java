@@ -210,7 +210,14 @@ public class SessionExperiencePlugin extends Plugin {
                     if (values != null && !values.isEmpty()) transcript = values.get(0);
                 }
                 public void onResults(Bundle results) { if (current()) { accept(results); finishSpeech(false); } }
-                public void onPartialResults(Bundle results) { accept(results); }
+                public void onPartialResults(Bundle results) {
+                    if (!current()) return;
+                    accept(results);
+                    if (transcript == null || transcript.isEmpty()) return;
+                    JSObject data = new JSObject();
+                    data.put("text", transcript);
+                    notifyListeners("speechPartial", data);
+                }
                 public void onError(int error) { if (current()) { if (!transcript.isEmpty()) finishSpeech(false); else failSpeech(); } }
                 public void onReadyForSpeech(Bundle params) {}
                 public void onBeginningOfSpeech() {}

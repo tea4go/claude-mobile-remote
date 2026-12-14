@@ -1,3 +1,4 @@
+import type { PermissionMode } from '../protocol/types'
 import type { CSSProperties } from 'react'
 
 // 应用正文使用 antd-mobile 的字号变量，而不是在组件里写死 px。
@@ -100,3 +101,10 @@ export const ICON_BUTTON_STYLE: CSSProperties = {
   lineHeight: 1,
   cursor: 'pointer',
 }
+
+export const PERMISSION_OPTIONS = [
+  { label: '默认', value: 'default' },
+  { label: '自动接受编辑', value: 'acceptEdits' },
+  { label: '计划', value: 'plan' },
+  { label: '绕过权限', value: 'bypassPermissions' },
+] satisfies Array<{ label: string; value: PermissionMode }>

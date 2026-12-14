@@ -1,10 +1,20 @@
 # HANDOFF.md — Claude Mobile Remote 当前交接
 
-更新于 2026-12-11。新会话阅读规则见 [AGENTS.md](AGENTS.md)。
+更新于 2026-12-14。新会话阅读规则见 [AGENTS.md](AGENTS.md)。
 
 ## 当前执行
 
-- **Harmony 真机安装进行中**：隔离构建当前源码并签名，保留数据覆盖安装并确认启动。
+- **P4 SessionDetail iOS 验收通过**：用户确认八组反馈验证通过。815 项测试、生产构建、lint（50 条警告）、iOS 资源同步和无签名 Debug 编译通过。此前模拟页面核对了消息、输入栏、抽屉和工具详情滚动。[验证记录](docs/testing/2026-12-14-session-detail.md)。下一步按既定顺序同步 Harmony。
+
+- **iOS 原生 Markdown 预研**：已整理[选型对比与验证清单](docs/specs/2026-12-14-ios-native-markdown-research.md)，功能关键词和本地链接检查通过。未集成或真机验证，后续重点评估 iOS 15 兼容和 Mermaid 代码块替换。
+
+- **UED 状态简版**：已生成[独立设计稿说明](docs/specs/SessionDetail-UED.md)，对照完整规范核对标题、提示条及 Toast 示例。仅文档，待 UED 设计。
+
+- **SessionDetail 展示规范**：已记录[三端统一标准](docs/specs/2026-12-14-session-detail-status.md)及 D158，核对 37 个编号和文档路径。标题及待处理入口按 D159 调整，三端真机验收待完成。
+
+- **1.2.2 三端测试发包**：iOS 29 已获 Apple 接收并开始处理；Harmony 1000063 和 Android 16 已构建签名并验签归档。移动端 806 项、Harmony 164 项测试及 29 文件逻辑检查通过，三份产物 SHA-256 复核通过。按用户要求未检查后台；测试分发及真机验收待完成。[发包记录](docs/testing/2026-12-11-mobile-1.2.2-test-release.md)，产物及更新列表位于 `.local-tools/releases/20261211-v1.2.2-test/run/`。
+
+- **Harmony 真机安装**：当前源码隔离构建 Debug HAP 1000062，完整性、签名及 Profile 校验通过；保留数据覆盖安装并成功启动。真机交互及 PC 联调待复测。产物：`.local-tools/harmony-pc-parity/ccPocket-1000062-debug.hap`。
 
 - **12 月 11 日 iOS 问题5与 Harmony 问题3**：列表收到新会话或目录开始执行时自动展开对应目录；Harmony 在线进行中图标旋转。移动端列表 19 项测试、Harmony 164 项测试与 29 文件逻辑检查通过；用户确认验收通过。[记录](docs/testing/2026-12-09-pc-wide-ios-follow-up.md#12-月-11-日-ios-问题5与-harmony-问题3处理与验证)
 

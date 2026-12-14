@@ -1,5 +1,5 @@
 import './PendingActionCard.css'
-import SessionIcon from './SessionIcon'
+import CopyTextButton from './CopyTextButton'
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { ImageViewer, Tag, Toast } from 'antd-mobile'
 import MessageMarkdown from './MessageMarkdown'
@@ -174,43 +174,31 @@ function buildDisplayItems(messages: Message[], subagentTasks: SubagentTask[], r
 function MessageTime({ at, align = 'left' }: { at?: string; align?: 'left' | 'right' }) {
   const label = formatMessageTime(at)
   if (label === '') return null
-  return <time dateTime={at} style={{ display: 'block', marginTop: 4, textAlign: align, fontSize: FONT_SIZE_COMPACT, color: '#68748a' }}>{label}</time>
-}
-
-function ClaudeHeader() {
-  return <div style={{ fontSize: FONT_SIZE_COMPACT, color: '#68748a' }}>
-    <span className="claude-avatar"><SessionIcon name="logo" size={20} /></span>Claude
-  </div>
+  return <time dateTime={at} style={{ display: 'block', textAlign: align, fontSize: FONT_SIZE_COMPACT }}>{label}</time>
 }
 
 // 厂商、模型和时间属于回复的元数据，放在正文下方；缺少厂商时不回填当前配置。
-function ClaudeMeta({ model, provider, at }: { model?: string; provider?: string; at?: string }) {
+function ClaudeMeta({ text, model, provider, at }: { text: string; model?: string; provider?: string; at?: string }) {
   const time = formatMessageTime(at)
   const details = [provider, model].filter(Boolean).join(' · ')
-  if (details === '' && time === '') return null
-  return <div style={{ marginTop: 6, fontSize: FONT_SIZE_COMPACT, color: '#8c8c8c', overflowWrap: 'anywhere' }}>
-    {details}{details !== '' && time !== '' && ' · '}{time !== '' && <time dateTime={at}>{time}</time>}
+  if (!text && details === '' && time === '') return null
+  return <div className="reply-meta">
+    {text && <CopyTextButton icon label="复制回复" text={text} />}
+    <span className="reply-meta-details" style={{ fontSize: FONT_SIZE_COMPACT }}>
+      {details && <span title={details}>{details}</span>}
+      {details && time && ' · '}
+      {time && <time dateTime={at}>{time}</time>}
+    </span>
   </div>
 }
 
-function ClaudeReply({ text, plain = false }: { text: string; plain?: boolean }) {
-  return <div style={plain
-    ? { padding: '6px 16px 14px', color: '#34435b', wordBreak: 'break-word' }
-    : { marginTop: 4, background: '#fff', border: '1px solid #e0e7f1', color: '#34435b', borderRadius: 20, padding: '14px 16px', wordBreak: 'break-word' }}>
+function ClaudeReply({ text }: { text: string }) {
+  return <div style={{ padding: '6px 0', color: '#253148', wordBreak: 'break-word' }}>
     <SelectableMessage><MessageMarkdown text={text} /></SelectableMessage>
-    {!plain && <AiNotice />}
   </div>
 }
 
-// 执行过程与最终回答共用一块面板：标题行打开原步骤抽屉，面板内用分割线
-// 隔开正文，与 PC 端一致。
-const TURN_PANEL_STYLE = {
-  background: '#fff',
-  border: '1px solid #e0e7f1',
-  borderRadius: 20,
-  overflow: 'hidden',
-} as const
-
+const TURN_PANEL_STYLE = { minWidth: 0 } as const
 
 export default function MessageFeed({ liveProcessWindow, messages, historyIds, subagentTasks = [], scrollContainerRef, loadToolDetail, dynamicInputStatus = Boolean(loadToolDetail), connected = true }: MessageFeedProps) {
   const feedRef = useRef<HTMLDivElement>(null)
@@ -348,21 +336,19 @@ export default function MessageFeed({ liveProcessWindow, messages, historyIds, s
     }
     return (
       <div key={`turn-${view.requestId}`} data-history-id={historyId} style={{ alignSelf: 'stretch' }}>
-        <ClaudeHeader />
         {liveParts.length > 0 ? (
-          <div data-testid="turn-panel" style={{ ...TURN_PANEL_STYLE, padding: '12px 14px' }}>
+          <div data-testid="turn-panel" style={{ ...TURN_PANEL_STYLE, padding: 0 }}>
             {liveParts.length > 12 && steps(turnItem, 'inline')}
             {liveParts.map((part, index) => {
-              if ('messageIndex' in part) return <ClaudeReply key={part.messageIndex} text={part.text} plain />
+              if ('messageIndex' in part) return <ClaudeReply key={part.messageIndex} text={part.text} />
               const { activity, requestId } = part
               if (liveParts.length > 12 && index < liveParts.length - 6 && !(activity.kind === 'tool' && !activity.result && !activity.turnEnded)) return null
               return <ActivityGroup key={activity.id} activities={[activity]} rows requestId={requestId} loadToolDetail={loadToolDetail} />
             })}
-            {view.textIndices.length > 0 && <AiNotice />}
           </div>
         ) : view.collapsed ? (
           <div data-testid="turn-panel" style={TURN_PANEL_STYLE}>
-            <div style={{ padding: '10px 14px 8px' }}>{steps(turnItem, 'inline')}</div>
+            <div style={{ padding: '4px 0' }}>{steps(turnItem, 'inline')}</div>
             {view.textIndices.length > 0 && view.textIndices[0] !== view.finalIndex && <div style={{ height: 1, background: '#e8eef6' }} />}
             {view.textIndices.map(textIndex => {
               const entry = displayItems[textIndex]
@@ -370,20 +356,21 @@ export default function MessageFeed({ liveProcessWindow, messages, historyIds, s
               const final = textIndex === view.finalIndex
               return <div key={`text-${textIndex}`}>
                 {final && <div style={{ borderTop: '1px solid #e8eef6', padding: '10px 16px 0', fontSize: FONT_SIZE_COMPACT, color: '#8c8c8c' }}>最终回答</div>}
-                <ClaudeReply text={entry.message.text} plain />
+                <ClaudeReply text={entry.message.text} />
               </div>
             })}
-            {view.textIndices.length > 0 && <div style={{ padding: '0 14px 12px' }}><AiNotice /></div>}
           </div>
         ) : (
-          <div data-testid="turn-panel" style={{ ...TURN_PANEL_STYLE, display: 'flex', flexDirection: 'column', gap: 8, padding: '12px 14px' }}>
+          <div data-testid="turn-panel" style={{ ...TURN_PANEL_STYLE, display: 'flex', flexDirection: 'column', gap: 8, padding: 0 }}>
             {parts.map((part, partIndex) => 'activities' in part
               ? <div key={`activities-${partIndex}`}>{steps(part.activities, 'card')}</div>
-              : <div key={`message-${part.messageIndex}`}>{part.messageIndex === view.finalIndex && <div style={{ borderTop: '1px solid #e8eef6', paddingTop: 8 }}>最终回答</div>}<ClaudeReply text={part.text} plain /></div>)}
-            {view.textIndices.length > 0 && <AiNotice />}
+              : <div key={`message-${part.messageIndex}`}>{part.messageIndex === view.finalIndex && <div style={{ borderTop: '1px solid #e8eef6', paddingTop: 8 }}>最终回答</div>}<ClaudeReply text={part.text} /></div>)}
           </div>
         )}
-        {message !== undefined && <ClaudeMeta model={message.model} provider={message.provider} at={message.messageAt} />}
+        {message !== undefined && <ClaudeMeta text={view.textIndices.flatMap(i => {
+          const entry = displayItems[i]
+          return entry.kind === 'message' && entry.message.kind === 'claude' ? [entry.message.text] : []
+        }).join('\n\n')} model={message.model} provider={message.provider} at={message.messageAt} />}
         {message?.status === 'cancelled' && <Tag color="warning">已取消</Tag>}
         {message?.status === 'failed' && message.error !== null && (
           <div style={{ fontSize: FONT_SIZE_COMPACT, color: '#e00' }}>Turn 失败：{message.error.message}</div>
@@ -405,6 +392,7 @@ export default function MessageFeed({ liveProcessWindow, messages, historyIds, s
       }}
       style={{ display: 'flex', flexDirection: 'column', gap: 12, height: scrollContainerRef === undefined ? '100%' : undefined, overflowY: scrollContainerRef === undefined ? 'auto' : undefined, padding: '8px 0' }}
     >
+      {displayItems.length > 0 && <AiNotice />}
       {displayItems.map((item, index) => {
         const turnId = itemTurn.get(index)
         const view = turnId === undefined ? undefined : turnViews.get(turnId)
@@ -438,15 +426,18 @@ export default function MessageFeed({ liveProcessWindow, messages, historyIds, s
               : connected && message.status === 'accepted' && !message.processingStarted ? '等待处理' : ''
             : sourceLabel + statusLabel
           return (
-            <div key={historyId ? `history-${historyId}` : index} data-history-id={historyId} style={{ alignSelf: 'flex-end', maxWidth: '80%' }}>
-              <SelectableMessage selectionTone="inverse" style={{ background: '#3478f6', color: '#fff', borderRadius: 20, padding: '12px 16px' }}>
+            <div key={historyId ? `history-${historyId}` : index} data-history-id={historyId} style={{ alignSelf: 'flex-end', maxWidth: '100%' }}>
+              <SelectableMessage style={{ width: 'fit-content', marginLeft: 'auto', maxWidth: '100%', boxSizing: 'border-box', background: '#f2f3f5', color: '#20242b', borderRadius: '22px 0 22px 22px', padding: '10px 16px' }}>
                 <MessageMarkdown text={inputDisplayText(message.text)} />
                 {message.attachments?.map((attachment, i) => <div key={i} style={{ marginTop: 6 }}>
                   {attachment.data && /^image\/(jpeg|png|gif|webp)$/.test(attachment.mediaType) && <button type="button" aria-label={`预览 ${attachment.name}`} className="composer-attachment-image" onClick={() => setPreview(`data:${attachment.mediaType};base64,${attachment.data}`)}><img alt={attachment.name} src={`data:${attachment.mediaType};base64,${attachment.data}`} style={{ display: 'block', maxWidth: '100%', maxHeight: 240, borderRadius: 8, objectFit: 'contain' }} /></button>}
                   <span style={{ fontSize: FONT_SIZE_COMPACT }}>{attachment.name}</span>
                 </div>)}
               </SelectableMessage>
-              <MessageTime at={message.messageAt} align="right" />
+              <div className="reply-meta" style={{ justifyContent: 'flex-end' }}>
+                <MessageTime at={message.messageAt} align="right" />
+                {message.text && <CopyTextButton icon label="复制消息" text={inputDisplayText(message.text)} />}
+              </div>
               {tip && <div style={{ fontSize: FONT_SIZE_COMPACT, color: '#888', textAlign: 'right' }}>{tip}</div>}
             </div>
           )
@@ -467,12 +458,10 @@ export default function MessageFeed({ liveProcessWindow, messages, historyIds, s
             </div>
           )
         }
-        // Claude正文使用浅灰气泡，保留全宽Markdown和横向滚动空间。
         return (
           <div key={historyId ? `reply-${historyId}` : `message-${index}`} data-history-id={historyId} style={{ alignSelf: 'stretch' }}>
-            <ClaudeHeader />
             {message.text !== '' && <ClaudeReply text={message.text} />}
-            <ClaudeMeta model={message.model} provider={message.provider} at={message.messageAt} />
+            <ClaudeMeta text={message.text} model={message.model} provider={message.provider} at={message.messageAt} />
             {/* 取消生效与“已请求取消”必须可区分（B2 §7）：此标记只在终态出现。 */}
             {message.status === 'cancelled' && <Tag color="warning">已取消</Tag>}
             {message.status === 'failed' && message.error !== null && (

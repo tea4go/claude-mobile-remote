@@ -35,3 +35,4 @@
   pointer-events: none;
 }
 .activity-running { flex: none; color: #3478f6; }
+[data-testid="turn-panel"] .activity-list--compact .activity-row { min-height: 32px; padding: 3px 4px !important; }

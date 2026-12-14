@@ -64,7 +64,7 @@
   max-width: 100%;
   margin: 0;
   padding: 12px;
-  overflow-x: auto;
+  overflow-wrap: anywhere;
   border: 1px solid #dce5f2;
   border-radius: 10px;
   background: #fff;
@@ -75,11 +75,9 @@
 
 .tool-detail-page__code {
   font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  white-space: pre;
+  white-space: pre-wrap;
   tab-size: 4;
-  overscroll-behavior-x: contain;
 }
-.tool-detail-page__markdown { overflow-wrap: anywhere; }
 
 .tool-detail-page__feedback {
   flex: 1;

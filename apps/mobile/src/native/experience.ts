@@ -1,7 +1,8 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
-import type { DomainEvent } from '../protocol/types'
+import type { Attachment, DomainEvent } from '../protocol/types'
 
 export interface ExperiencePort {
+  pickAttachments?(options: { source: 'photo' | 'file'; limit: number }): Promise<{ files: Attachment[] }>
   deviceName?(): Promise<{ name: string }>
   readPasteboard?(): Promise<{ text: string }>
   copyText?(options: { text: string }): Promise<void>
@@ -19,7 +20,10 @@ export interface ExperiencePort {
   addListener(event: 'notificationOpened', callback: (value: { sessionId: string }) => void): Promise<PluginListenerHandle>
 }
 export type ReminderKind = 'approval' | 'question' | 'completed' | 'failed' | 'stopped'
-const plugin = registerPlugin<ExperiencePort>('SessionExperience')
+interface SpeechEvents {
+  addListener(event: 'speechPartial', callback: (value: { text: string }) => void): Promise<PluginListenerHandle>
+}
+const plugin = registerPlugin<ExperiencePort & SpeechEvents>('SessionExperience')
 export const nativeExperience = ['ios', 'android'].includes(Capacitor.getPlatform()) ? plugin : null
 
 export function reminderKind(event: DomainEvent): ReminderKind | null {

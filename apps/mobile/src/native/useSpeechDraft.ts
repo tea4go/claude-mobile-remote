@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ExperiencePort } from './experience'
+import { nativeExperience, type ExperiencePort } from './experience'
 
 export function useSpeechDraft(port: ExperiencePort | null, enabled: boolean, append: (text: string) => void) {
+  const [partial, setPartial] = useState('')
   const [recording, setRecording] = useState(false)
   const [finishing, setFinishing] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -29,7 +30,20 @@ export function useSpeechDraft(port: ExperiencePort | null, enabled: boolean, ap
     stopping.current = false
   }, [port])
 
-  const toggle = async () => {
+  useEffect(() => {
+    if (!port || port !== nativeExperience || !port.addListener) return
+    let disposed = false
+    const listener = nativeExperience.addListener('speechPartial', ({ text }) => {
+      if (!disposed && active.current) setPartial(text)
+    })
+    return () => {
+      disposed = true
+      void listener?.then(handle => handle.remove()).catch(() => undefined)
+    }
+  }, [port])
+
+  const toggle = async (stopOnly = false) => {
+    if (stopOnly && !active.current) return
     if (port === null || !enabled) return
     if (active.current) {
       if (stopping.current) return
@@ -48,6 +62,7 @@ export function useSpeechDraft(port: ExperiencePort | null, enabled: boolean, ap
     const current = ++generation.current
     active.current = true
     stopping.current = false
+    setPartial('')
     setRecording(true)
     setFinishing(false)
     setError(null)
@@ -68,5 +83,5 @@ export function useSpeechDraft(port: ExperiencePort | null, enabled: boolean, ap
       }
     }
   }
-  return { recording, finishing, error, toggle, clearError: () => setError(null) }
+  return { partial: recording ? partial : '', recording, finishing, error, toggle, clearError: () => setError(null) }
 }

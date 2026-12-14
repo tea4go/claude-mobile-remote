@@ -1,12 +1,16 @@
+// 按本地日历日计算间隔，避开夏令时和跨年边界。
+export function calendarDaysAgo(date: Date, now: Date) {
+  const day = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000
+  return day(now) - day(date)
+}
+
 export function formatActivityTime(value: string, now = new Date()): string {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return ''
   const year = date.getFullYear()
   const monthDay = `${date.getMonth() + 1}月${date.getDate()}日`
   if (year !== now.getFullYear()) return `${year}年${monthDay}`
-  // Calendar-day arithmetic avoids daylight-saving changes affecting day boundaries.
-  const dayNumber = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000
-  const daysAgo = dayNumber(now) - dayNumber(date)
+  const daysAgo = calendarDaysAgo(date, now)
   const time = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
   if (daysAgo === 0) return time
   if (daysAgo === 1) return `昨天${time}`
@@ -18,8 +22,7 @@ export function formatActivityTime(value: string, now = new Date()): string {
 export function formatPCActivityTime(value: string, now = new Date()): string {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return ''
-  const day = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000
-  const age = day(now) - day(date)
+  const age = calendarDaysAgo(date, now)
   const pad = (n: number) => String(n).padStart(2, '0')
   if (age === 0 || age === 1) return `${pad(date.getHours())}:${pad(date.getMinutes())}`
   if ((age >= 2 && age <= 6) || date.getFullYear() === now.getFullYear()) return `${pad(date.getMonth() + 1)}-${pad(date.getDate())}`

@@ -1,4 +1,4 @@
-.ai-notice { margin-top: 10px; }
+.ai-notice { margin-top: 10px; text-align: center; }
 .ai-notice__tag {
   display: inline-block;
   max-width: 100%;

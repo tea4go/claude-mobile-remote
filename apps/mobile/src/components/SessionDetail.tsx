@@ -1,7 +1,9 @@
 import type { Attachment, AttachmentSendResult } from '../protocol/types'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { ExperiencePort } from '../native/experience'
+import TurnLoading from './TurnLoading'
 import HomeButton from './HomeButton'
+import PCDetailHeader, { type PCInfo } from './PCDetailHeader'
 import { Button, NavBar, Popup, SpinLoading, Toast } from 'antd-mobile'
 import { LeftOutline } from 'antd-mobile-icons'
 import MessageComposer from './MessageComposer'
@@ -30,7 +32,7 @@ interface SessionDetailProps {
   historyIds?: ReadonlySet<string>
   modelServices?: ReactNode
   historyControls?: ReactNode
-  onReachFirst?: () => Promise<void>
+  pc?: PCInfo
   onLoadOlder?: () => void
   loadingOlder?: boolean
   experience?: ExperiencePort | null
@@ -70,7 +72,7 @@ export default function SessionDetail({
   modelServices,
   onLoadOlder,
   loadingOlder = false,
-  onReachFirst,
+  pc,
   experience,
   record,
   state,
@@ -93,7 +95,7 @@ export default function SessionDetail({
   managementFeedback = null,
 }: SessionDetailProps) {
   const showReconnect =
-    (state.phase === 'disconnected' || state.phase === 'protocolError') && (!pairingInvalid || canRetryPairing)
+    pc ? pc.connection === '已断开' : (state.phase === 'disconnected' || state.phase === 'protocolError') && (!pairingInvalid || canRetryPairing)
   // 所有命令共用单在途门控（B2 §5）：取消类命令不依赖 canSend，
   // 因为等待待处理事项时自由文本被禁用但仍应可取消。
   const sessionUsable = state.sessionStatus !== 'stopped' && state.sessionStatus !== 'failed'
@@ -229,7 +231,7 @@ export default function SessionDetail({
     <div
       style={{
         height: '100%',
-        background: SESSION_BACKGROUND,
+        background: pc ? '#fff' : SESSION_BACKGROUND,
         display: 'flex',
         flexDirection: 'column',
         overflow: 'hidden',
@@ -238,12 +240,14 @@ export default function SessionDetail({
       {/* 导航、状态与输入栏固定，中间的详情和消息共用滚动区。 */}
       <div className={`${topSafeArea ? 'mobile-safe-area-header' : ''} session-detail-header${onHome ? ' session-detail-header--home' : ''}`} style={GLASS_SURFACE_STYLE}>
         <NavBar back="" backIcon={<LeftOutline aria-label="返回" fontSize={24} />} onBack={onBack} right={<div className="session-detail-header-actions">
-          {showReconnect && <Button size="mini" color="primary" onClick={onReconnect}>重新连接</Button>}
-          {onHome && <HomeButton onClick={onHome} />}
+          {showReconnect && (pc
+            ? <button type="button" className="pc-detail-reconnect" onClick={onReconnect}>重连</button>
+            : <Button size="mini" color="primary" onClick={onReconnect}>重新连接</Button>)}
+          {!pc && onHome && <HomeButton onClick={onHome} />}
         </div>}>
           <div className="session-detail-heading">
             <span className="session-detail-title">{record.name}</span>
-            <SessionStatus
+            {pc ? <PCDetailHeader pc={pc} state={state} onMode={onPermissionModeChange} /> : <SessionStatus
               connection={pairingInvalid ? 'disconnected' : state.connection}
               sessionStatus={state.sessionStatus}
               sessionError={state.sessionError}
@@ -251,11 +255,12 @@ export default function SessionDetail({
               backgroundRunning={backgroundRunning}
               queueDepthHint={state.queueDepthHint}
               variant="compact"
-            />
+            />}
           </div>
         </NavBar>
       </div>
-      {state.cachedAt != null && <div role="status" style={{ padding: '8px 16px', fontSize: 12, color: '#666' }}>本地缓存 · {new Date(state.cachedAt).toLocaleString()} · 运行状态待连接 PC 确认</div>}
+      {historyControls}
+      {!pc && state.cachedAt != null && <div role="status" style={{ padding: '8px 16px', fontSize: 12, color: '#666' }}>本地缓存 · {new Date(state.cachedAt).toLocaleString()} · 运行状态待连接 PC 确认</div>}
       <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>
       <div
         ref={contentScrollRef}
@@ -264,7 +269,7 @@ export default function SessionDetail({
       >
       <div ref={sentinelRef} aria-hidden="true" data-testid="history-sentinel" style={{ height: 1 }} />
       <div ref={contentRef}>
-      {showDetailNotices && <div style={{ flexShrink: 0, padding: '8px 16px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+      {!pc && showDetailNotices && <div style={{ flexShrink: 0, padding: '8px 16px', display: 'flex', flexDirection: 'column', gap: 8 }}>
         <SessionStatus
           connection={pairingInvalid ? 'disconnected' : state.connection}
           sessionStatus={state.sessionStatus}
@@ -292,20 +297,14 @@ export default function SessionDetail({
         )}
       </div>}
       <div style={{ padding: '0 16px' }}>
-        {historyControls}
         <MessageFeed liveProcessWindow={liveProcessWindow} dynamicInputStatus={dynamicInputStatus} historyIds={historyIds} messages={state.messages} subagentTasks={state.subagentTasks} scrollContainerRef={contentScrollRef} loadToolDetail={loadToolDetail} connected={state.connection === 'connected'} />
       </div>
       </div>
       </div>
       {/* 加载指示悬浮在顶部，避免插入占位后正文跳动。 */}
       {loadingOlder && <div className="detail-history-loading" role="status" aria-label="加载更早消息"><SpinLoading color="primary" /></div>}
-      {(!scrollEdges.top || !scrollEdges.bottom) && <div className="detail-scroll-navigation">
-        {(!scrollEdges.top || onReachFirst) && <button type="button" className="composer-scroll-button" aria-label="到顶部" onClick={async () => {
-          const scroll = () => contentScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
-          if (onReachFirst) { await onReachFirst(); requestAnimationFrame(scroll) }
-          else scroll()
-        }}>↑</button>}
-        {!scrollEdges.bottom && <button type="button" className="composer-scroll-button" aria-label="到底部" onClick={() => contentScrollRef.current?.scrollTo({ top: contentScrollRef.current.scrollHeight, behavior: 'smooth' })}>↓</button>}
+      {!scrollEdges.bottom && <div className="detail-scroll-navigation">
+        <button type="button" className="composer-scroll-button" aria-label="到底部" onClick={() => contentScrollRef.current?.scrollTo({ top: contentScrollRef.current.scrollHeight, behavior: 'smooth' })}>↓</button>
       </div>}
       </div>
       <div
@@ -313,9 +312,8 @@ export default function SessionDetail({
           ...GLASS_SURFACE_STYLE,
           position: 'relative',
           zIndex: 1,
-          background: '#f9fafc',
+          background: '#fff',
           padding: '8px 16px calc(8px + env(safe-area-inset-bottom, 0px))',
-          borderTop: '1px solid rgba(15, 23, 42, 0.06)',
           display: 'flex',
           flexDirection: 'column',
           gap: 8,
@@ -326,10 +324,9 @@ export default function SessionDetail({
         {!hideComposer && state.pendingAction !== null && (
           <PendingActionCard
             action={state.pendingAction}
+            status={pc ? <TurnLoading waiting progress={state.progress} /> : undefined}
             enabled={state.canResolveAction}
-            cancelEnabled={commandReady && cancelTarget !== null}
             onResolve={onResolveAction}
-            onCancel={onCancelTurn}
           />
         )}
         {state.steeringRequests.length > 0 && <div className="queued-request-list__steering" role="status">
@@ -339,6 +336,7 @@ export default function SessionDetail({
           </div>)}
         </div>}
         {!hideComposer && <MessageComposer
+          pcDetail={!!pc}
           textOnly={textOnly}
           placeholder={composerPlaceholder}
           experience={experience}

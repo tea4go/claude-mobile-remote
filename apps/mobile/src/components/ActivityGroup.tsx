@@ -171,10 +171,10 @@ function summaryOf(activities: Activity[]): string {
     }
   }
   const parts: string[] = []
-  if (tools > 0) parts.push(`${tools} 次工具调用`)
-  if (commands > 0) parts.push(`${commands} 个命令`)
-  if (files.size > 0) parts.push(`改动 ${files.size} 个文件`)
-  if (failures > 0) parts.push(`${failures} 个失败`)
+  if (tools > 0) parts.push(`${tools} 工具`)
+  if (commands > 0) parts.push(`${commands} 命令`)
+  if (files.size > 0) parts.push(`${files.size} 文件`)
+  if (failures > 0) parts.push(`${failures} 失败`)
   return parts.join(' · ')
 }
 
@@ -262,7 +262,7 @@ function DrawerHeader({
           gap: 6,
         }}
       >
-        <span style={{ fontSize: FONT_SIZE_BODY, color: '#333', wordBreak: 'break-word' }}>{title}</span>
+        <span style={{ fontSize: FONT_SIZE_BODY, color: '#333', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{title}</span>
         {status !== undefined && status !== null && (
           <Tag
             style={{ fontSize: FONT_SIZE_COMPACT, padding: '0 5px', flexShrink: 0 }}
@@ -367,7 +367,7 @@ export function ActivitySummary({ activities, variant = 'inline', onOpen }: {
     <SessionIcon name="steps" size={18} style={{ color: '#3478f6', marginRight: 6 }} />
     <span style={{ flexShrink: 0, color: '#34435b' }}>执行过程</span>
     {stats !== '' && <span aria-hidden="true" style={{ flexShrink: 0 }}>·</span>}
-    {stats !== '' && <span style={{ flex: 1, wordBreak: 'break-word' }}>{stats}</span>}
+    {stats !== '' && <span style={{ flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{stats}</span>}
     <Chevron direction="right" />
   </button>
 }
@@ -384,6 +384,7 @@ function ActivityDetail({ activity }: { activity: Activity }) {
     <div
       data-testid="activity-detail"
       style={{
+        flex: 1,
         display: 'flex',
         flexDirection: 'column',
         gap: 14,
@@ -463,7 +464,6 @@ export default function ActivityGroup({ activities, variant = 'inline', requestI
         {drawer !== null && (revised || detail === undefined ? (
           <>
             <DrawerHeader title={summary} onClose={close} />
-            <AiNotice execution />
             <div
               data-testid="activity-list"
               className={revised ? 'activity-list--compact' : undefined}
@@ -493,8 +493,8 @@ export default function ActivityGroup({ activities, variant = 'inline', requestI
               onBack={openList}
               onClose={close}
             />
-            <AiNotice execution />
             <ActivityDetail activity={detail} />
+            <AiNotice execution />
           </>
         ))}
       </BottomDrawer>

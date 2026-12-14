@@ -208,7 +208,7 @@ describe('MessageFeed：Markdown 渲染边界（B1）', () => {
   test('Claude 文本中的恶意 HTML 不进入 DOM', () => {
     const messages: Message[] = [claude({ text: '<img src=x onerror="x()"><script>x()</script>' })]
     const { container } = render(<MessageFeed messages={messages} />)
-    expect(container.querySelector('img')).toBeNull()
+    expect(container.querySelector('img:not(button img)')).toBeNull()
     expect(container.querySelector('script')).toBeNull()
   })
 
@@ -251,9 +251,9 @@ describe('MessageFeed：结构化活动分组（B2 §6）', () => {
     const panel = screen.getByTestId('turn-panel')
     expect(within(panel).getByText('执行过程')).toBeInTheDocument()
     expect(within(panel).getByText('执行过程')).toBeInTheDocument()
-    expect(within(panel).queryByText(/次工具调用/)).not.toBeInTheDocument()
+    expect(within(panel).queryByText(/\d+ 工具/)).not.toBeInTheDocument()
     expect(within(panel).getByText('最终答复')).toBeInTheDocument()
-    expect(within(panel).getAllByText('内容均由AI生成，仅供参考')).toHaveLength(1)
+    expect(screen.getAllByText('内容均由AI生成，仅供参考')).toHaveLength(1)
     expect(within(panel).getByText('最终回答').style.borderTop).toContain('1px')
     expect(screen.queryByText('展开执行过程')).not.toBeInTheDocument()
     fireEvent.click(screen.getByTestId('activity-group-summary'))
@@ -273,7 +273,7 @@ describe('MessageFeed：结构化活动分组（B2 §6）', () => {
     const panels = screen.getAllByTestId('turn-panel')
     expect(panels).toHaveLength(1)
     expect(within(panels[0]!).getAllByText('执行过程')).toHaveLength(1)
-    expect(within(panels[0]!).getByText('2 次工具调用 · 1 个命令')).toBeInTheDocument()
+    expect(within(panels[0]!).getByText('2 工具 · 1 命令')).toBeInTheDocument()
     expect(within(panels[0]!).getByText('已完成的段落')).toBeInTheDocument()
     expect(within(panels[0]!).getByText('继续输出')).toBeInTheDocument()
     expect(within(panels[0]!).queryByText('最终回答')).not.toBeInTheDocument()
@@ -304,7 +304,7 @@ describe('MessageFeed：结构化活动分组（B2 §6）', () => {
     ]
     const view = render(<MessageFeed messages={finished} />)
     const idlePanel = view.getByTestId('turn-panel')
-    expect(within(idlePanel).getByText('1 次工具调用 · 1 个命令')).toBeInTheDocument()
+    expect(within(idlePanel).getByText('1 工具 · 1 命令')).toBeInTheDocument()
     expect(within(idlePanel).getByText('最终回答')).toBeInTheDocument()
     view.rerender(<MessageFeed messages={[
       ...finished,
@@ -314,7 +314,7 @@ describe('MessageFeed：结构化活动分组（B2 §6）', () => {
     ]} />)
     const panels = view.getAllByTestId('turn-panel')
     expect(panels).toHaveLength(2)
-    expect(within(panels[0]!).getByText('1 次工具调用 · 1 个命令')).toBeInTheDocument()
+    expect(within(panels[0]!).getByText('1 工具 · 1 命令')).toBeInTheDocument()
     expect(within(panels[0]!).getByText('最终回答')).toBeInTheDocument()
     expect(within(panels[1]!).queryByText('最终回答')).not.toBeInTheDocument()
   })
@@ -327,14 +327,14 @@ describe('MessageFeed：结构化活动分组（B2 §6）', () => {
     messages.push(claude({ text: '处理中', status: 'streaming' }))
     const { rerender } = render(<MessageFeed messages={messages} />)
     expect(within(screen.getByTestId('turn-panel')).getByText('执行过程')).toBeInTheDocument()
-    expect(within(screen.getByTestId('turn-panel')).queryByText(/次工具调用/)).not.toBeInTheDocument()
+    expect(within(screen.getByTestId('turn-panel')).queryByText(/\d+ 工具/)).not.toBeInTheDocument()
     expect(screen.queryByText('最终回答')).not.toBeInTheDocument()
     rerender(<MessageFeed messages={[
       ...messages,
       block({ id: 'tool-13', kind: 'tool_use', toolUseId: 'tu-13', toolClass: 'builtin', toolName: 'Bash', mcpServer: '' }),
     ]} />)
     const panel = screen.getByTestId('turn-panel')
-    expect(within(panel).getByText('1 次工具调用 · 1 个命令')).toBeInTheDocument()
+    expect(within(panel).getByText('1 工具 · 1 命令')).toBeInTheDocument()
     expect(within(panel).getByText('处理中')).toBeInTheDocument()
     expect(screen.getAllByTestId('turn-panel')).toHaveLength(1)
   })
@@ -363,7 +363,7 @@ describe('MessageFeed：结构化活动分组（B2 §6）', () => {
       />,
     )
     expect(screen.getByText('执行过程')).toBeInTheDocument()
-    expect(screen.queryByText(/次工具调用/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/\d+ 工具/)).not.toBeInTheDocument()
     expect(container.textContent).not.toContain('只读占位')
   })
 
@@ -379,7 +379,7 @@ describe('MessageFeed：结构化活动分组（B2 §6）', () => {
       />,
     )
     expect(screen.getAllByTestId('activity-group')).toHaveLength(1)
-    expect(screen.getByText('2 次工具调用 · 1 个命令')).toBeInTheDocument()
+    expect(screen.getByText('2 工具 · 1 命令')).toBeInTheDocument()
   })
 
   test('执行过程摘要始终位于该轮最终回复之前', () => {
@@ -424,8 +424,7 @@ describe('MessageFeed：结构化活动分组（B2 §6）', () => {
         ]}
       />,
     )
-    // 只剩一个「Claude」来源标记（属于带正文的那条）。
-    expect(screen.getAllByText('Claude')).toHaveLength(1)
+    expect(screen.queryByText('Claude')).toBeNull()
     const text = container.textContent ?? ''
     expect(text.indexOf('执行过程')).toBeLessThan(text.indexOf('执行完成'))
   })
@@ -462,7 +461,7 @@ describe('MessageFeed：结构化活动分组（B2 §6）', () => {
         ]}
       />,
     )
-    expect(screen.getByText('2 次工具调用 · 1 个命令')).toBeInTheDocument()
+    expect(screen.getByText('2 工具 · 1 命令')).toBeInTheDocument()
     expect(screen.queryByText('工具：Bash')).not.toBeInTheDocument()
   })
 
@@ -647,19 +646,19 @@ test('重新进入 PC 历史会话后可从步骤打开 Agent 详情和结果', 
 })
 
 test('回复的厂商、模型和时间显示在正文下方', () => {
-  const messageAt = new Date(2026, 11, 9, 14, 38, 17).toISOString()
+  const messageAt = new Date(new Date().setHours(14, 38, 17)).toISOString()
   render(<MessageFeed messages={[claude({ text: '回复内容', status: 'done', model: 'm-1', provider: 'Prov', messageAt })]} />)
-  expect(screen.getByText('Claude')).toBeInTheDocument()
-  const time = screen.getByText('2026-12-09 14:38:17')
+  expect(screen.getByRole('button', { name: '复制回复' })).toBeInTheDocument()
+  const time = screen.getByText('14:38')
   const meta = time.closest('div')!
   expect(meta.textContent).toContain('Prov · m-1')
   expect(meta.previousElementSibling?.textContent).toContain('回复内容')
 })
 
-test('用户消息时间使用本地 yyyy-MM-dd HH:mm:ss 并靠右', () => {
-  const messageAt = new Date(2026, 11, 9, 14, 38, 14).toISOString()
+test('用户消息当天只显示本地时分并靠右', () => {
+  const messageAt = new Date(new Date().setHours(14, 38, 14)).toISOString()
   render(<MessageFeed messages={[input({ messageAt })]} />)
-  const time = screen.getByText('2026-12-09 14:38:14')
+  const time = screen.getByText('14:38')
   expect(time.tagName).toBe('TIME')
   expect((time as HTMLElement).style.textAlign).toBe('right')
 })

@@ -39,7 +39,7 @@ it('pages history on scroll, reuses it after remount, without a manual refresh c
     expect(request).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'subscribe' }))
     fireEvent.click(screen.getByText('旧会话'))
     expect(await screen.findByText('历史正文')).toBeInTheDocument()
-    expect(screen.getByText('当前电脑服务未持有此会话，只能查看历史。')).toBeInTheDocument()
+    expect(screen.getByText('当前会话为只读，仅可查看历史消息')).toBeInTheDocument()
     expect(request).toHaveBeenCalledWith({
       type: 'history', directory: '/project', sessionId: 'session', before: undefined, limit: 8,
     })
@@ -77,7 +77,7 @@ it('shows the first tool batch before the next request finishes and bounds autom
     render(<PCRemotePage invitation={grant} native={false} onGrant={vi.fn()} onBack={vi.fn()} />)
     fireEvent.click(await screen.findByText('工具密集'))
     await waitFor(() => expect(cursors).toEqual([undefined, '1']))
-    expect(screen.getByTestId('message-feed')).toHaveTextContent('1 次工具调用')
+    expect(screen.getByTestId('message-feed')).toHaveTextContent('1 工具')
     await act(async () => release())
     act(() => lastIntersectionObserver()!.trigger(true))
     await waitFor(() => expect(cursors).toEqual([undefined, '1', '2', '3']))
@@ -118,7 +118,7 @@ it('opens the host-assigned session after creating it in a listed directory', as
     fireEvent.click(await screen.findByRole('button', { name: '/project' }))
     expect(await screen.findByTestId('attachment-toggle')).toBeEnabled()
     expect(screen.getByTestId('voice-input')).toBeEnabled()
-    fireEvent.click(screen.getByTestId('permission-mode'))
+    fireEvent.click(screen.getByRole('button', { name: '192.0.2.1:8766' }))
     fireEvent.click(await screen.findByText('计划'))
     expect(request).toHaveBeenCalledWith({ type: 'set_permission_mode', directory: '/project', sessionId: 'host-session', permissionMode: 'plan' })
     await waitFor(() => expect(screen.getByTestId('attachment-toggle')).toBeEnabled())
@@ -161,7 +161,7 @@ it('keeps cached summaries usable offline and never restores message bodies', as
     expect(screen.getByLabelText('当前电脑 Offline Mac')).toBeInTheDocument()
     expect(screen.getByRole('img', { name: '状态待同步' }).querySelector('img')).toHaveAttribute('src', completeIcon)
     fireEvent.click(screen.getByText('离线会话'))
-    expect(screen.getByText('连接电脑后可读取会话详情')).toBeInTheDocument()
+    expect(screen.getByText('连接电脑后可查看会话详情')).toBeInTheDocument()
     expect(screen.queryByText('旧正文')).not.toBeInTheDocument()
     expect(saved).toHaveBeenCalledWith({ key: 'cmr.pc-catalog.v1.offline-pc' })
   } finally {
@@ -194,6 +194,10 @@ it('routes an approval from the existing drawer to its PC session', async () => 
     render(<PCRemotePage invitation={grant} native={false} onGrant={vi.fn()} onBack={vi.fn()} />)
     fireEvent.click(await screen.findByText('待审批会话'))
     expect(await screen.findByText(/42 tokens/)).toBeInTheDocument()
+    fireEvent.click(document.querySelector('.mobile-drawer-mask')!)
+    const reopen = screen.getByRole('button', { name: '查看待处理事项' })
+    expect(reopen).toHaveTextContent('42 tokens')
+    fireEvent.click(reopen)
     fireEvent.click(await screen.findByRole('button', { name: '本次允许' }))
     expect(request).toHaveBeenCalledWith({
       type: 'resolve_action', sessionId: 'session', directory: '/project', actionId: 'action', decision: 'allow_once',
@@ -312,7 +316,7 @@ it('reuses the existing device authorization when scanning the same PC at a new 
     const onGrant = vi.fn()
     render(<PCRemotePage invitation={invitation} savedGrant={savedGrant} native={false} onGrant={onGrant} onBack={vi.fn()} />)
     await waitFor(() => expect(onGrant).toHaveBeenCalledWith(grant))
-    expect(connect).toHaveBeenCalledExactlyOnceWith(grant, expect.any(Function), undefined, expect.any(Function))
+    expect(connect).toHaveBeenCalledExactlyOnceWith(grant, expect.any(Function), undefined, expect.any(Function), expect.any(Function))
   } finally {
     connect.mockRestore()
   }
@@ -333,7 +337,7 @@ it('automatically reauthenticates and reloads the directory after a socket disco
     expect(screen.getByRole('button', { name: '新建会话' })).toBeDisabled()
     await waitFor(() => expect(screen.getByRole('button', { name: '新建会话' })).toBeEnabled(), { timeout: 3000 })
     expect(connect).toHaveBeenCalledTimes(2)
-    expect(connect).toHaveBeenLastCalledWith(grant, expect.any(Function), undefined, expect.any(Function))
+    expect(connect).toHaveBeenLastCalledWith(grant, expect.any(Function), undefined, expect.any(Function), expect.any(Function))
     expect(request.mock.calls.filter(([message]) => message.type === 'catalog')).toHaveLength(2)
     expect(screen.queryByRole('button', { name: '重新连接' })).toBeNull()
   } finally {
@@ -356,7 +360,7 @@ it('reads the saved authorization when the home list has not loaded before a sca
     render(<PCRemotePage invitation={invitation} native onGrant={onGrant} onBack={vi.fn()} />)
     await waitFor(() => expect(onGrant).toHaveBeenCalledWith(grant))
     expect(get).toHaveBeenCalledWith(saved.pcId)
-    expect(connect).toHaveBeenCalledExactlyOnceWith(grant, expect.any(Function), undefined, expect.any(Function))
+    expect(connect).toHaveBeenCalledExactlyOnceWith(grant, expect.any(Function), undefined, expect.any(Function), expect.any(Function))
     expect(save).toHaveBeenCalledWith(grant)
   } finally {
     get.mockRestore()

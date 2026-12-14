@@ -1,4 +1,7 @@
 import UIKit
+import PhotosUI
+import UniformTypeIdentifiers
+import ImageIO
 import CryptoKit
 import Capacitor
 import Speech
@@ -10,6 +13,7 @@ public class SessionExperiencePlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "SessionExperiencePlugin"
     public let jsName = "SessionExperience"
     public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "pickAttachments", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "deviceName", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "readPasteboard", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "copyText", returnType: CAPPluginReturnPromise),
@@ -29,6 +33,41 @@ public class SessionExperiencePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "notify", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "clearNotifications", returnType: CAPPluginReturnPromise)
     ]
+    private var pickerCall: CAPPluginCall?
+
+    @objc func pickAttachments(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            guard self.pickerCall == nil, let controller = self.bridge?.viewController,
+                  controller.presentedViewController == nil,
+                  let limit = call.getInt("limit"), (1...4).contains(limit) else {
+                call.reject("Picker unavailable")
+                return
+            }
+            let picker: UIViewController
+            switch call.getString("source") {
+            case "photo":
+                var config = PHPickerConfiguration()
+                config.filter = .images
+                config.selectionLimit = limit
+                config.selection = .ordered
+                let photos = PHPickerViewController(configuration: config)
+                photos.delegate = self
+                picker = photos
+            case "file":
+                let files = UIDocumentPickerViewController(forOpeningContentTypes: [.data])
+                files.allowsMultipleSelection = limit > 1
+                files.delegate = self
+                picker = files
+            default:
+                call.reject("Invalid source")
+                return
+            }
+            self.pickerCall = call
+            picker.modalPresentationStyle = .fullScreen
+            controller.present(picker, animated: true)
+        }
+    }
+
     @objc func deviceName(_ call: CAPPluginCall) {
         DispatchQueue.main.async { call.resolve(["name": UIDevice.current.name]) }
     }
@@ -268,7 +307,10 @@ public class SessionExperiencePlugin: CAPPlugin, CAPBridgedPlugin {
                     guard let self, self.speechCall === call else { return }
                     if let result {
                         let text = result.bestTranscription.formattedString
-                        if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { self.transcript = text }
+                        if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            self.transcript = text
+                            self.notifyListeners("speechPartial", data: ["text": text])
+                        }
                     }
                     if result?.isFinal == true { self.finishSpeech(cancelled: false) }
                     else if error != nil {
@@ -410,6 +452,98 @@ public class SessionExperiencePlugin: CAPPlugin, CAPBridgedPlugin {
             }
         }
         call.resolve()
+    }
+}
+
+extension SessionExperiencePlugin: PHPickerViewControllerDelegate, UIDocumentPickerDelegate {
+    public func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+        picker.dismiss(animated: true)
+        finishPicking(count: results.count) { index in
+            // The provider owns the temporary URL. Read it before its callback returns.
+            try await withCheckedThrowingContinuation { continuation in
+                results[index].itemProvider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { url, _ in
+                    guard let url else { continuation.resume(throwing: PickerError.read); return }
+                    continuation.resume(with: Result { try Self.readAttachment(url) })
+                }
+            }
+        }
+    }
+
+    public func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        pickerCall?.resolve(["files": [JSObject]()])
+        pickerCall = nil
+    }
+
+    public func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        finishPicking(count: urls.count) { index in
+            let url = urls[index]
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            var result: Result<PickedFile, Error>?
+            NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: nil) { local in
+                result = Result { try Self.readAttachment(local) }
+            }
+            guard let result else { throw PickerError.read }
+            return try result.get()
+        }
+    }
+
+    private enum PickerError: Error { case read, limit }
+    private struct PickedFile {
+        let name: String
+        let mediaType: String
+        let data: Data
+    }
+
+    private func finishPicking(count: Int, read: @escaping (Int) async throws -> PickedFile) {
+        guard let call = pickerCall else { return }
+        pickerCall = nil
+        guard count <= call.getInt("limit", 0) else { call.reject("Too many files", "LIMIT"); return }
+        Task.detached(priority: .userInitiated) {
+            do {
+                var files = [JSObject]()
+                var total = 0
+                for index in 0..<count {
+                    let file = try await read(index)
+                    total += file.data.count
+                    guard total <= 8 * 1024 * 1024 else { throw PickerError.limit }
+                    files.append(["name": file.name, "mediaType": file.mediaType, "data": file.data.base64EncodedString()])
+                }
+                call.resolve(["files": files])
+            } catch PickerError.limit {
+                call.reject("Attachment limit exceeded", "LIMIT")
+            } catch {
+                call.reject("Cannot read attachment")
+            }
+        }
+    }
+
+    // Match attachments.ts before crossing the bridge. Downsample large photos one at a time.
+    private static func readAttachment(_ url: URL) throws -> PickedFile {
+        let maximum = 4 * 1024 * 1024
+        let info = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+        guard info.isRegularFile == true, let size = info.fileSize, size > 0 else { throw PickerError.read }
+        let type = UTType(filenameExtension: url.pathExtension)
+        let heic = type == .heic || type == .heif
+        if heic || (type == .jpeg && size > 512 * 1024) {
+            guard size <= 20 * 1024 * 1024 else { throw PickerError.limit }
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 2048
+            ]
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+                  let jpeg = UIImage(cgImage: image).jpegData(compressionQuality: 0.85) else { throw PickerError.read }
+            if heic || jpeg.count < size {
+                guard jpeg.count <= maximum else { throw PickerError.limit }
+                return PickedFile(name: url.deletingPathExtension().lastPathComponent + ".jpg", mediaType: "image/jpeg", data: jpeg)
+            }
+        }
+        guard size <= maximum else { throw PickerError.limit }
+        let data = try Data(contentsOf: url)
+        guard !data.isEmpty, data.count <= maximum else { throw PickerError.limit }
+        return PickedFile(name: url.lastPathComponent, mediaType: type?.preferredMIMEType ?? "application/octet-stream", data: data)
     }
 }
 

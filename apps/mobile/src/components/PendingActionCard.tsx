@@ -3,9 +3,6 @@ import { Button, Checkbox, Radio, Space, TextArea } from 'antd-mobile'
 import BottomDrawer from './BottomDrawer'
 import './PendingActionCard.css'
 import {
-  COMPACT_BUTTON_STYLE,
-  DRAWER_HEADER_STYLE,
-  ICON_BUTTON_STYLE,
   FONT_SIZE_BODY,
   FONT_SIZE_COMPACT,
   FONT_SIZE_SECONDARY,
@@ -14,16 +11,12 @@ import type { ActionResolution } from '../protocol/client'
 import type { ActionDecision, PendingAction, Question } from '../protocol/types'
 
 interface PendingActionCardProps {
+  status?: ReactNode
   action: PendingAction
   // 父组件的 canResolveAction：连接就绪、有待处理事项且无在途命令。
   enabled: boolean
-  // 取消命令是否可发（父组件的单在途命令门控）；为假时关闭按钮禁用，
-  // 避免出现「抽屉已收起但取消没发出去」的悬空状态。
-  cancelEnabled: boolean
   // 返回 false 表示命令未真正写入 WebSocket；此时不能把按钮锁死。
   onResolve: (resolution: ActionResolution) => boolean | void
-  // 关闭审批取消本轮；关闭提问拒绝本次问题。
-  onCancel: (requestId: string) => boolean | void
 }
 
 const BODY_STYLE: CSSProperties = {
@@ -41,53 +34,25 @@ const BODY_STYLE: CSSProperties = {
 
 // 待处理事项自动弹出；收起只影响本地展示，可随时重新打开。
 function Drawer({
-  title,
   visible,
-  canClose,
+  status,
   onClose,
   children,
   footer,
 }: {
-  title: string
+  status?: ReactNode
   visible: boolean
-  canClose: boolean
   onClose: () => void
   children: ReactNode
   footer?: ReactNode
 }) {
   return (
     <div data-testid="pending-action" data-drawer={visible ? 'open' : 'closed'}>
-      {!visible && <button type="button" className="pending-collapsed" onClick={onClose}><span aria-hidden="true">●</span> 查看待处理事项 <span aria-hidden="true">›</span></button>}
-      <BottomDrawer
-        visible={visible}
-      >
-        <div className="pending-header" style={DRAWER_HEADER_STYLE}>
-          <span style={{ width: 32, flexShrink: 0 }} />
-          <span
-            style={{
-              flex: 1,
-              minWidth: 0,
-              textAlign: 'center',
-              fontSize: FONT_SIZE_BODY,
-              color: '#333',
-              wordBreak: 'break-word',
-            }}
-          >
-            {title}
-          </span>
-          <button
-            type="button"
-            aria-label="收起"
-            style={{ ...ICON_BUTTON_STYLE, width: 52, fontSize: FONT_SIZE_COMPACT, opacity: canClose ? 1 : 0.4 }}
-            disabled={!canClose}
-            onClick={onClose}
-          >
-            收起
-          </button>
-        </div>
+      {visible ? status : <button type="button" className="pending-collapsed" aria-label="查看待处理事项" onClick={onClose}>
+        {status ?? '查看待处理事项'} <span aria-hidden="true">›</span>
+      </button>}
+      <BottomDrawer visible={visible} compact onMaskClick={visible ? onClose : undefined}>
         <div data-testid="pending-action-card" style={BODY_STYLE}>
-          {/* 关闭语义不直观，直接写明，避免用户把它当成「稍后再说」。 */}
-          <div style={{ fontSize: FONT_SIZE_COMPACT, color: '#8c8c8c' }}>收起后可继续查看会话，待处理事项会保留。</div>
           {children}
         </div>
         {footer && <div className="pending-footer">{footer}</div>}
@@ -98,13 +63,13 @@ function Drawer({
 
 export default function PendingActionCard({
   action,
+  status,
   enabled,
-  cancelEnabled,
   onResolve,
-  onCancel,
 }: PendingActionCardProps) {
   // 提交后立即本地禁用，等 command_result 让父组件重新给出 enabled。
   const [submitted, setSubmitted] = useState(false)
+  const [tab, setTab] = useState(0)
   const [answers, setAnswers] = useState<Record<string, string[]>>({})
   // 收起只影响展示，事项和已选择的答案继续保留。
   const [dismissed, setDismissed] = useState(false)
@@ -116,6 +81,7 @@ export default function PendingActionCard({
     // 换事项就丢弃上一个事项的输入。
     setTracked({ actionId: action.actionId, enabled })
     setSubmitted(false)
+    setTab(0)
     setAnswers({})
     setDismissed(false)
     setSubmitError(false)
@@ -132,8 +98,8 @@ export default function PendingActionCard({
   const active = enabled && !submitted
   const close = () => setDismissed((current) => !current)
   const cancel = () => {
-    if (submitted || !(action.kind === 'tool_approval' ? cancelEnabled : enabled)) return
-    const sent = action.kind === 'tool_approval' ? onCancel(action.requestId) : onResolve({ actionId: action.actionId, decision: 'deny' })
+    if (!active) return
+    const sent = onResolve({ actionId: action.actionId, decision: 'deny' })
     if (sent === false) { setSubmitError(true); return }
     setSubmitted(true)
   }
@@ -150,59 +116,26 @@ export default function PendingActionCard({
       setSubmitted(true)
     }
     return (
-      <Drawer title="权限请求" visible={!dismissed} canClose={true} onClose={close} footer={<Button block disabled={!cancelEnabled || submitted} onClick={cancel}>取消当前任务</Button>}>
-        {submitError && <SubmitError />}
-        <div style={{ fontSize: FONT_SIZE_SECONDARY }}>Claude 请求使用工具：{action.toolName}</div>
-        {/* preview 由服务端按白名单抽取；未下发时只显示工具名，不自行拼接。 */}
-        {action.preview !== '' && (
-          <div
-            data-testid="action-preview"
-            style={{
-              fontSize: FONT_SIZE_COMPACT,
-              color: '#555',
-              background: 'rgba(255, 255, 255, 0.7)',
-              border: '1px solid rgba(255, 255, 255, 0.8)',
-              borderRadius: 6,
-              padding: '6px 8px',
-              wordBreak: 'break-word',
-            }}
-          >
-            {action.preview}
-          </div>
-        )}
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <Button
-            color="primary"
-            size="small"
-            style={{ ...COMPACT_BUTTON_STYLE, minHeight: 44, paddingInline: 16 }}
-            disabled={!active}
-            onClick={() => resolve('allow_once')}
-          >
-            本次允许
-          </Button>
+      <Drawer status={status} visible={!dismissed} onClose={close} footer={
+        <div className="approval-actions">
+          <Button block color="primary" disabled={!active} onClick={() => resolve('allow_once')}>本次允许</Button>
           {action.allowSessionAvailable && (
-            <Button
-              color="primary"
-              fill="outline"
-              size="small"
-              style={{ ...COMPACT_BUTTON_STYLE, minHeight: 44, paddingInline: 16 }}
-              disabled={!active}
-              onClick={() => resolve('allow_session')}
-            >
-              本会话允许
-            </Button>
+            <Button block color="primary" fill="outline" disabled={!active} onClick={() => resolve('allow_session')}>本会话允许</Button>
           )}
-          <Button
-            color="danger"
-            fill="outline"
-            size="small"
-            style={{ ...COMPACT_BUTTON_STYLE, minHeight: 44, paddingInline: 16 }}
-            disabled={!active}
-            onClick={() => resolve('deny')}
-          >
-            拒绝
-          </Button>
+          <Button block color="danger" fill="outline" disabled={!active} onClick={() => resolve('deny')}>拒绝</Button>
+          <Button block aria-label="收起" onClick={close}>收起</Button>
         </div>
+      }>
+        {submitError && <SubmitError />}
+        <div style={{ margin: '16px 12px 0', fontSize: FONT_SIZE_SECONDARY, fontWeight: 500, overflowWrap: 'anywhere' }}>Claude 请求使用工具：{action.toolName}</div>
+        {/* 预览仅使用服务端下发的内容。 */}
+        {action.preview !== '' && (
+          <div data-testid="action-preview" style={{
+            margin: '0 12px', fontSize: FONT_SIZE_COMPACT, lineHeight: 1.5,
+            color: '#374151', background: '#f1f3f6', borderRadius: 12, padding: 12,
+            whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontFamily: 'monospace',
+          }}>{action.preview}</div>
+        )}
       </Drawer>
     )
   }
@@ -238,16 +171,18 @@ export default function PendingActionCard({
   }
 
   return (
-    <Drawer title="需要你的回答" visible={!dismissed} canClose={true} onClose={close} footer={<div className="pending-footer-actions"><Button block disabled={!active} onClick={cancel}>取消提问</Button><Button color="primary" block disabled={!active || !answered} onClick={submit}>提交</Button></div>}>
+    <Drawer status={status} visible={!dismissed} onClose={close} footer={<div className="pending-footer-actions"><Button block aria-label="收起" onClick={close}>收起</Button><Button block disabled={!active} onClick={cancel}>取消提问</Button><Button color="primary" block disabled={!active || !answered} onClick={submit}>提交</Button></div>}>
       {submitError && <SubmitError />}
-      {action.questions.map((question) => (
-        <div key={question.questionId} className="pending-question" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <div
-            data-testid={`question-header-${question.questionId}`}
-            style={{ fontSize: FONT_SIZE_COMPACT, color: '#3478f6' }}
-          >
-            {question.header}
-          </div>
+      <div className="question-tabs" role="tablist">
+        {action.questions.map((question, index) => (
+          <button key={question.questionId} role="tab" aria-selected={tab === index}
+            data-testid={`question-header-${question.questionId}`} onClick={() => setTab(index)}>
+            {question.header || `问题 ${index + 1}`}
+          </button>
+        ))}
+      </div>
+      {action.questions.slice(tab, tab + 1).map((question) => (
+        <div key={question.questionId} className="pending-question">
           <div style={{ fontSize: FONT_SIZE_BODY, wordBreak: 'break-word' }}>{question.question}</div>
           {question.inputType === 'text' ? (
             <TextArea
@@ -266,7 +201,7 @@ export default function PendingActionCard({
               <Space direction="vertical">
                 {question.options.map((option) => (
                   <Checkbox className={valuesOf(question).includes(option.label) ? "pending-option pending-option--selected" : "pending-option"} key={option.label} value={option.label} disabled={!active}>
-                    <span style={{ fontSize: FONT_SIZE_BODY }}>{option.label}</span>
+                    <strong>{option.label}</strong>
                     {option.description !== '' && (
                       <div style={{ fontSize: FONT_SIZE_COMPACT, color: '#888' }}>{option.description}</div>
                     )}
@@ -280,9 +215,9 @@ export default function PendingActionCard({
               onChange={(value) => setChoice(question, [String(value)])}
             >
               <Space direction="vertical">
-                {question.options.map((option) => (
+                {question.options.map((option, index) => (
                   <Radio className={valuesOf(question).includes(option.label) ? "pending-option pending-option--selected" : "pending-option"} key={option.label} value={option.label} disabled={!active}>
-                    <span style={{ fontSize: FONT_SIZE_BODY }}>{option.label}</span>
+                    <span aria-hidden="true">{index + 1}. </span><strong>{option.label}</strong>
                     {option.description !== '' && (
                       <div style={{ fontSize: FONT_SIZE_COMPACT, color: '#888' }}>{option.description}</div>
                     )}

@@ -5,6 +5,7 @@ import { FONT_SIZE_BODY, FONT_SIZE_SECONDARY } from './ui'
 
 interface MessageMarkdownProps {
   text: string
+  wrapCode?: boolean
 }
 
 // 安全约束（B1）：不启用 rehype-raw，raw HTML 一律按纯文本转义；
@@ -88,16 +89,21 @@ const components: Components = {
   ol: ({ children }) => <ol style={{ margin: '4px 0', paddingLeft: 20 }}>{children}</ol>,
 }
 
+const wrappedCodeComponents: Components = {
+  ...components,
+  pre: ({ children }) => <pre style={{ ...codeBlockStyle, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{children}</pre>,
+}
+
 // Claude 文本的受限 Markdown 渲染（B1）：只支持 Markdown 文本、GFM
 // 表格/删除线和代码块；HarmonyOS NEXT 复用同一受限语法语义，不复用本组件。
-// 表格与代码块不擅自折行，溢出由容器提供横向滚动，便于阅读。
-function MessageMarkdown({ text }: MessageMarkdownProps) {
+// 普通消息的表格和代码块横向滚动，工具详情单独开启代码折行。
+function MessageMarkdown({ text, wrapCode }: MessageMarkdownProps) {
   return (
     <div>
       <Markdown
         remarkPlugins={[remarkGfm]}
         disallowedElements={DISALLOWED_ELEMENTS}
-        components={components}
+        components={wrapCode ? wrappedCodeComponents : components}
       >
         {text}
       </Markdown>

@@ -11,7 +11,7 @@ interface ServiceList {
   services: { id: string; name: string; model: string }[]
 }
 
-// 入口是输入栏内麦克风左侧的图标按钮；服务列表与切换都在同一个底部抽屉里完成。
+// 入口是输入栏内附件左侧的图标按钮；服务列表与切换都在同一个底部抽屉里完成。
 export default function PCModelServices({ connection, directory, sessionId }: {
   connection: PCRemoteConnection; directory: string; sessionId: string
 }) {

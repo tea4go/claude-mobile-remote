@@ -1,5 +1,6 @@
-import { fireEvent, render, screen } from '@testing-library/react'
-import { describe, expect, test } from 'vitest'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { describe, expect, test, vi } from 'vitest'
+import * as clipboard from '../native/clipboard'
 import ActivityGroup, { type Activity } from './ActivityGroup'
 import type { ContentBlock } from '../protocol/types'
 
@@ -58,7 +59,7 @@ function drawerLevel(): string | null {
 describe('ActivityGroup：摘要行（B2 会话详情）', () => {
   test('默认只显示一行摘要，不渲染任何活动内容', () => {
     render(<ActivityGroup activities={[thinking('先读配置'), tool(builtinTool('Bash', 'ls'))]} />)
-    expect(screen.getByText('1 次工具调用 · 1 个命令')).toBeInTheDocument()
+    expect(screen.getByText('1 工具 · 1 命令')).toBeInTheDocument()
     expect(screen.queryByTestId('activity-list')).not.toBeInTheDocument()
     expect(screen.queryByText('先读配置')).not.toBeInTheDocument()
     expect(screen.queryByText(/工具：Bash/)).not.toBeInTheDocument()
@@ -67,16 +68,50 @@ describe('ActivityGroup：摘要行（B2 会话详情）', () => {
   test('全部是思考步骤时不出现工具计数', () => {
     render(<ActivityGroup activities={[thinking('第一步'), thinking('第二步', 'act-2')]} />)
     expect(screen.getByText('执行过程')).toBeInTheDocument()
-    expect(screen.queryByText(/次工具调用/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/\d+ 工具/)).not.toBeInTheDocument()
   })
 
   test('点击摘要行从抽屉展示活动列表', () => {
     render(<ActivityGroup activities={[thinking('先读配置'), tool(builtinTool('Bash', 'ls cmd'))]} />)
     openList()
     expect(screen.getByTestId('activity-list')).toBeInTheDocument()
+    expect(screen.queryByText(/含AI生成内容/)).not.toBeInTheDocument()
     expect(screen.getAllByTestId('activity-row')).toHaveLength(2)
     expect(screen.getByText('思考过程')).toBeInTheDocument()
     expect(screen.getByText('工具：Bash')).toBeInTheDocument()
+  })
+
+  test('执行过程仅在工具详情滚动区下方显示 AI 提示，命令与结果按原文复制', async () => {
+    const input = 'printf "%s" ' + 'x'.repeat(120) + '\n  echo done'
+    const output = '结果\n  ' + 'y'.repeat(120)
+    const copy = vi.spyOn(clipboard, 'copyText').mockResolvedValue(undefined)
+    try {
+      render(<ActivityGroup activities={[tool({ ...builtinTool('Bash'), detailAvailable: true })]}
+        loadToolDetail={async () => ({ input, output })} />)
+      openList()
+      expect(screen.queryByText(/含AI生成内容/)).not.toBeInTheDocument()
+      fireEvent.click(screen.getByTestId('activity-row'))
+      const dialog = screen.getByRole('dialog')
+      const body = dialog.querySelector('.tool-detail-page__body')!
+      expect(body.nextElementSibling).toContainElement(screen.getByText(/含AI生成内容/))
+      fireEvent.click(await screen.findByRole('button', { name: '复制命令' }))
+      fireEvent.click(screen.getByRole('button', { name: '复制输出' }))
+      expect(copy.mock.calls).toEqual([[input], [output]])
+      expect(Array.from(body.querySelectorAll('pre'), node => node.textContent)).toEqual([input, output])
+      expect(body.querySelector('[data-horizontal-scroll]')).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: '返回步骤' }))
+      await waitFor(() => expect(screen.queryByText(/含AI生成内容/)).not.toBeInTheDocument())
+      expect(drawerLevel()).toBe('list')
+    } finally {
+      copy.mockRestore()
+    }
+  })
+
+  test('工具详情的 Markdown 代码块允许长行折行', () => {
+    render(<ActivityGroup activities={[thinking('```bash\n' + 'x'.repeat(120) + '\n```')]} loadToolDetail={vi.fn()} />)
+    openList()
+    fireEvent.click(screen.getByTestId('activity-row'))
+    expect(screen.getByRole('dialog').querySelector('pre')).toHaveStyle({ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' })
   })
 
   test('抽屉可关闭，关闭后回到未展开层级', () => {

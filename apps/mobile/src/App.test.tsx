@@ -1062,7 +1062,7 @@ describe('App：B2 结构化内容块', () => {
     })
 
     await waitFor(() => {
-      expect(screen.getByText('1 次工具调用 · 1 个命令')).toBeInTheDocument()
+      expect(screen.getByText('1 工具 · 1 命令')).toBeInTheDocument()
     })
     fireEvent.click(screen.getByTestId('activity-group-summary'))
     expect(screen.getByText('工具：Bash')).toBeInTheDocument()

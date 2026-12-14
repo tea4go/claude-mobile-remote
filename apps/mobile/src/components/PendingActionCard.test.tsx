@@ -4,16 +4,14 @@ import { describe, expect, test, vi } from 'vitest'
 import PendingActionCard from './PendingActionCard'
 import type { PendingAction, Question } from '../protocol/types'
 
-// 只关心某几个 prop 的用例不必每次都写全五个入参；未给出的走可用默认值。
+// 只关心某几个 prop 的用例不必每次都写全入参；未给出的走可用默认值。
 function Card(
   props: Partial<ComponentProps<typeof PendingActionCard>> & { action: PendingAction },
 ) {
   return (
     <PendingActionCard
       enabled
-      cancelEnabled
       onResolve={vi.fn()}
-      onCancel={vi.fn()}
       {...props}
     />
   )
@@ -64,17 +62,17 @@ function drawerState(): string | null {
 }
 
 describe('PendingActionCard：底部抽屉与关闭语义（D53）', () => {
-  test('权限取消当前任务，提问取消仅拒绝问题', () => {
-    const onCancel = vi.fn()
+  test('审批不提供取消当前任务，提问取消仅拒绝问题', () => {
     const onResolve = vi.fn()
-    const view = render(<Card action={approval()} onCancel={onCancel} onResolve={onResolve} />)
-    fireEvent.click(screen.getByRole('button', { name: '取消当前任务' }))
-    expect(onCancel).toHaveBeenCalledWith('req-1')
+    const view = render(<Card action={approval()} onResolve={onResolve} />)
+    expect(screen.queryByRole('button', { name: '取消当前任务' })).toBeNull()
+    fireEvent.click(document.querySelector('.mobile-drawer-mask')!)
+    expect(drawerState()).toBe('closed')
     view.unmount()
-    render(<Card action={ask([question()])} onCancel={onCancel} onResolve={onResolve} />)
+    render(<Card action={ask([question()])} onResolve={onResolve} />)
     fireEvent.click(screen.getByRole('button', { name: '取消提问' }))
     expect(onResolve).toHaveBeenCalledWith({ actionId: 'act-2', decision: 'deny' })
-    expect(onCancel).toHaveBeenCalledTimes(1)
+    expect(onResolve).toHaveBeenCalledOnce()
   })
   test('取消发送失败时允许重试', () => {
     const onResolve = vi.fn(() => false)
@@ -86,20 +84,16 @@ describe('PendingActionCard：底部抽屉与关闭语义（D53）', () => {
   })
   test('收起提问不发送决议或取消', () => {
     const onResolve = vi.fn()
-    const onCancel = vi.fn()
-    render(<Card action={ask([question()])} onResolve={onResolve} onCancel={onCancel} />)
+    render(<Card action={ask([question()])} onResolve={onResolve} />)
     fireEvent.click(screen.getByLabelText('收起'))
     expect(onResolve).not.toHaveBeenCalled()
-    expect(onCancel).not.toHaveBeenCalled()
   })
   test('事项出现即自动弹出抽屉', () => {
     render(
       <Card
         action={approval()}
         enabled
-        cancelEnabled
         onResolve={vi.fn()}
-        onCancel={vi.fn()}
       />,
     )
     expect(drawerState()).toBe('open')
@@ -107,18 +101,16 @@ describe('PendingActionCard：底部抽屉与关闭语义（D53）', () => {
   })
 
   test('收起权限请求后可重新打开且不取消 Turn', () => {
-    const onCancel = vi.fn()
+    const onResolve = vi.fn()
     render(
       <Card
         action={approval()}
         enabled
-        cancelEnabled
-        onResolve={vi.fn()}
-        onCancel={onCancel}
+        onResolve={onResolve}
       />,
     )
     fireEvent.click(screen.getByLabelText('收起'))
-    expect(onCancel).not.toHaveBeenCalled()
+    expect(onResolve).not.toHaveBeenCalled()
     expect(drawerState()).toBe('closed')
     fireEvent.click(screen.getByRole('button', { name: '查看待处理事项' }))
     expect(drawerState()).toBe('open')
@@ -136,22 +128,20 @@ describe('PendingActionCard：底部抽屉与关闭语义（D53）', () => {
     expect(screen.getByTestId('pending-action-error')).toHaveTextContent('请重试')
   })
 
-  test('点遮罩不关闭，不会误取消整个 Turn', () => {
-    const onCancel = vi.fn()
+  test('点遮罩收起，不会误取消整个 Turn', () => {
+    const onResolve = vi.fn()
     render(
       <Card
         action={ask([question()])}
         enabled
-        cancelEnabled
-        onResolve={vi.fn()}
-        onCancel={onCancel}
+        onResolve={onResolve}
       />,
     )
     const mask = document.querySelector('.mobile-drawer-mask')
     expect(mask).not.toBeNull()
     fireEvent.click(mask!)
-    expect(onCancel).not.toHaveBeenCalled()
-    expect(drawerState()).toBe('open')
+    expect(onResolve).not.toHaveBeenCalled()
+    expect(drawerState()).toBe('closed')
   })
 
   test('抽屉使用白色表面和浅色遮罩', () => {
@@ -162,33 +152,28 @@ describe('PendingActionCard：底部抽屉与关闭语义（D53）', () => {
     expect(sheet.style.background).toBe('rgb(255, 255, 255)')
   })
 
-  test('取消命令不可发时仍可收起', () => {
-    const onCancel = vi.fn()
+  test('决议不可发时仍可收起', () => {
+    const onResolve = vi.fn()
     render(
       <Card
         action={approval()}
-        enabled
-        cancelEnabled={false}
-        onResolve={vi.fn()}
-        onCancel={onCancel}
+        enabled={false}
+        onResolve={onResolve}
       />,
     )
     const close = screen.getByLabelText('收起')
     expect(close).not.toBeDisabled()
     fireEvent.click(close)
-    expect(onCancel).not.toHaveBeenCalled()
+    expect(onResolve).not.toHaveBeenCalled()
     expect(drawerState()).toBe('closed')
   })
 
   test('连接状态变化不会自动重新弹出已收起的事项', () => {
-    const onCancel = vi.fn()
     const { rerender } = render(
       <Card
         action={approval()}
         enabled
-        cancelEnabled
         onResolve={vi.fn()}
-        onCancel={onCancel}
       />,
     )
     fireEvent.click(screen.getByLabelText('收起'))
@@ -199,18 +184,14 @@ describe('PendingActionCard：底部抽屉与关闭语义（D53）', () => {
       <Card
         action={approval()}
         enabled={false}
-        cancelEnabled={false}
         onResolve={vi.fn()}
-        onCancel={onCancel}
       />,
     )
     rerender(
       <Card
         action={approval()}
         enabled
-        cancelEnabled
         onResolve={vi.fn()}
-        onCancel={onCancel}
       />,
     )
     expect(drawerState()).toBe('closed')
@@ -355,6 +336,8 @@ describe('PendingActionCard：AskUserQuestion（B2 §6）', () => {
 
     fireEvent.click(screen.getByText('深色'))
     expect(screen.getByRole('button', { name: '提交' })).toBeDisabled()
+    expect(screen.queryByText('大号')).toBeNull()
+    fireEvent.click(screen.getByRole('tab', { name: '字号' }))
     fireEvent.click(screen.getByText('大号'))
     fireEvent.click(screen.getByRole('button', { name: '提交' }))
     expect(onResolve).toHaveBeenCalledWith({

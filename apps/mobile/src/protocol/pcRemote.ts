@@ -149,6 +149,7 @@ export class PCRemoteConnection {
     onEvent?: (sessionId: string, data: unknown) => void,
     connectSocket = (url: string) => new WebSocket(url),
     onCatalogChanged?: () => void,
+    onAuthenticating?: () => void,
   ): Promise<{ connection: PCRemoteConnection; grant: PCGrant }> {
     const { pcId, wsUrl } = credential
     const connectionId = registerPCConnection(`pc:${pcId}`)
@@ -166,6 +167,7 @@ export class PCRemoteConnection {
         const fail = () => { clearTimeout(timer); reject(new Error('电脑连接失败')) }
         socket.addEventListener('close', fail, { once: true })
         socket.addEventListener('open', () => {
+          onAuthenticating?.()
           connection.log('socket_open', 'socket', '已连接电脑，正在验证')
           const auth = async () => {
             if ('token' in credential) {

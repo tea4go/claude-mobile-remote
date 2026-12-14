@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
+  <!-- 显示器外框（右上角为状态点留出缺口） -->
+  <path
+    d="M15.5 4.5H5A2 2 0 0 0 3 6.5V14.5A2 2 0 0 0 5 16.5H18A2 2 0 0 0 20 14.5V9"
+    stroke="#7A7A7A"
+    stroke-width="1.6"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <!-- 显示器支架与底座 -->
+  <path
+    d="M11.5 16.5V19.5M7.5 19.5H15.5"
+    stroke="#7A7A7A"
+    stroke-width="1.6"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <!-- 右上角绿色在线状态点 -->
+  <circle cx="19.5" cy="5" r="2.4" fill="#34C759" />
+</svg>

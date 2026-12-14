@@ -24,7 +24,7 @@ export default function useEdgeBack(onEdgeBack?: () => void) {
       const touch = event.touches[0]
       if (touch.clientX > 28 || touch.clientX < 0) return
       const target = event.target
-      if (target instanceof Element && target.closest('input, textarea, [contenteditable="true"], [data-horizontal-scroll], .tool-detail-page__markdown pre, .tool-detail-page__markdown table')) return
+      if (target instanceof Element && target.closest('input, textarea, [contenteditable="true"], [data-horizontal-scroll], .tool-detail-page__code, .tool-detail-page__markdown pre, .tool-detail-page__markdown table')) return
       edgeTouch.current = { x: touch.clientX, y: touch.clientY, cancelled: false }
     },
     onTouchMove: (event: TouchEvent) => {

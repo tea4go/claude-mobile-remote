@@ -86,6 +86,7 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
   const autoRetryUsed = useRef(false)
   const [attempt, setAttempt] = useState(0)
   const [pendingCreate, setPendingCreate] = useState<{ id: string; directory: string }>()
+  const [authenticating, setAuthenticating] = useState(false)
   const [readOnly, setReadOnly] = useState(false)
   const [refreshing, setRefreshing] = useState(true)
   const pagingTarget = useRef<Target | undefined>(undefined)
@@ -96,6 +97,7 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
 
   useEffect(() => {
     if (error && !target) Toast.show(error)
+    if (target && error === '无法连接电脑或读取目录') Toast.show('无法连接电脑，请检查网络或 VPN')
   }, [error, target])
 
   async function subscribe(socket: PCRemoteConnection, session: Target) {
@@ -127,6 +129,8 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
     let disposed = false
     let open: PCRemoteConnection | undefined
     let retry: ReturnType<typeof setTimeout> | undefined
+    setReadOnly(false)
+    setAuthenticating(false)
     setRefreshing(true)
     setConnection(undefined)
     watch.current = null
@@ -171,10 +175,11 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
         const candidate = 'code' in original && existing
           ? { ...existing, wsUrl: original.wsUrl }
           : original
-        const { connection, grant } = await PCRemoteConnection.connect(candidate, onEvent, undefined, onCatalogChanged).catch(cause => {
+        const onAuth = () => { if (!disposed) setAuthenticating(true) }
+        const { connection, grant } = await PCRemoteConnection.connect(candidate, onEvent, undefined, onCatalogChanged, onAuth).catch(cause => {
           if (disposed || candidate === original ||
               !(cause instanceof PCRemoteRequestError) || cause.code !== 'authorization_failed') throw cause
-          return PCRemoteConnection.connect(original, onEvent, undefined, onCatalogChanged)
+          return PCRemoteConnection.connect(original, onEvent, undefined, onCatalogChanged, onAuth)
         })
         open = connection
         if (disposed) { open.close(); return }
@@ -222,7 +227,8 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
           } else if (!session && (attempt > 0 || !('code' in invitation))) Toast.show('目录已刷新')
         } catch {
           if (disposed || disconnected) return
-          Toast.show('无法刷新电脑目录')
+          if (currentTarget.current) setError('无法恢复会话连接')
+          else Toast.show('无法刷新电脑目录')
         }
       } catch (cause) {
         if (disposed) return
@@ -328,7 +334,7 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
     return JSON.stringify([grant.pcId, 'deviceId' in grant ? grant.deviceId : null, session.directory, session.sessionId])
   }
 
-  async function read(socket: PCRemoteConnection, next: Target, before?: string, preserveLoaded = false, reachFirst = false) {
+  async function read(socket: PCRemoteConnection, next: Target, before?: string, preserveLoaded = false) {
     const key = historyKey(next)
     let cursor = before
     const seen = new Set<string>()
@@ -336,7 +342,7 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
     do {
       if (cursor && seen.has(cursor)) throw new Error('Repeated history cursor')
       if (cursor) seen.add(cursor)
-      const page = await socket.request({ type: 'history', directory: next.directory, sessionId: next.sessionId, before: cursor, limit: reachFirst || cursor ? 100 : historyPageSize }) as HistoryPage
+      const page = await socket.request({ type: 'history', directory: next.directory, sessionId: next.sessionId, before: cursor, limit: cursor ? 100 : historyPageSize }) as HistoryPage
       if (!page || (!Array.isArray(page.messages) && page.messages !== null)) throw new Error('Invalid history response')
       pages.push(page)
       cursor = page.before
@@ -345,8 +351,8 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
           currentTarget.current === next && !detailCache.get(key)?.history) {
         setPreviewMessages(mergePCHistory(page.messages ?? [], []))
       }
-    } while (cursor && currentTarget.current === next && (reachFirst ||
-      pages.length < 2 && !pageHasReadingContent(pages[pages.length - 1])))
+    } while (cursor && currentTarget.current === next &&
+      pages.length < 2 && !pageHasReadingContent(pages[pages.length - 1]))
     const cached = detailCache.get(key)?.history
     const latest = pages.reverse().flatMap(page => page.messages ?? [])
     const stored = cached?.messages ?? []
@@ -375,7 +381,7 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
     if (native && !next.draft && !cached?.history) {
       void loadDetail(detailKey(invitation.pcId, next.directory, next.sessionId)).then(rows => {
         if (currentTarget.current === next) setPreviewMessages(previous => previous.length ? previous : rows.slice(-32))
-      }).catch(() => undefined)
+      }).catch(() => { if (currentTarget.current === next) Toast.show('读取离线消息失败') })
     }
     let baseline = cached?.history
     if (!next.draft && !baseline) {
@@ -403,14 +409,14 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
     }
   }
 
-  async function loadOlder(reachFirst = false) {
+  async function loadOlder() {
     if (!target || !connection || !history?.before || pagingTarget.current === target) return
     pagingTarget.current = target
     setLoadingOlder(true)
     try {
-      await read(connection, target, history.before, false, reachFirst)
+      await read(connection, target, history.before)
     } catch {
-      if (currentTarget.current === target) setError('无法读取更早的会话历史')
+      if (currentTarget.current === target) Toast.show('加载更早的消息失败，请重试')
     } finally {
       if (pagingTarget.current === target) {
         pagingTarget.current = undefined
@@ -424,7 +430,10 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
     operationInFlight.current = true
     setBusy(true)
     setError('')
-    try { await operation() } catch { setError(failure) } finally {
+    try { await operation() } catch {
+      if (currentTarget.current && failure !== '无法打开会话') Toast.show(failure)
+      else setError(failure)
+    } finally {
       operationInFlight.current = false
       setBusy(false)
     }
@@ -517,7 +526,7 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
     if (!native || !target || !connection || (!history && live.sessionId !== target.sessionId)) return
     const messages = mergePCHistory(history?.messages ?? [], live.sessionId === target.sessionId ? live.messages : [], historyBaseline)
     if (history || messages.length) void saveDetail(detailKey(invitation.pcId, target.directory, target.sessionId), messages)
-      .catch(() => setError('无法保存离线详情'))
+      .catch(() => Toast.show('保存离线消息失败'))
   }, [native, target, connection, history, live, historyBaseline, invitation.pcId])
 
   function closeSession() {
@@ -555,6 +564,7 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
       return 'accepted'
     } catch (cause) {
       const rejected = cause instanceof PCRemoteRequestError
+      if (watch.current === stream) Toast.show(rejected ? '电脑未能发送消息，请确认会话可用后重试' : '发送结果未确认，请核对后重试')
       if (watch.current === stream) dispatch(rejected ? commandRejected({ commandId, code: 'input_rejected', message: '电脑未能发送消息，请确认会话可用后重试' }) : commandUnknown({ commandId }))
       return rejected ? 'rejected' : 'unknown'
     } finally {
@@ -585,7 +595,7 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
           ? commandRejected({ commandId, code: cause.code, message: '电脑未能执行排队操作，请核对队列状态' })
           : commandUnknown({ commandId }))
       }
-    }, '电脑未确认排队操作')
+    }, '队列操作失败，请刷新后重试')
     return true
   }
 
@@ -598,15 +608,38 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
 
   if ('code' in invitation && 'code' in credential.current) return <div role="status" aria-label="正在配对"><SpinLoading color="primary" /></div>
   if (target) {
-    const subscribed = live.sessionId === target.sessionId
-    const cancelTarget = connection && subscribed ? live.progressRequestId || null : null
-    return renderPage(<SessionDetail liveProcessWindow modelServices={connection?.modelServices && <PCModelServices connection={connection} directory={target.directory} sessionId={target.sessionId} />} loadToolDetail={loadToolDetail} dynamicInputStatus key={target.sessionId}
+    const subscribed = live.sessionId === target.sessionId && live.phase === 'connected'
+    const synced = !!connection && subscribed && !readOnly
+    const cancelTarget = synced ? live.progressRequestId || null : null
+    const address = new URL(invitation.wsUrl).host
+    const name = savedGrant?.displayName || ('token' in credential.current && credential.current.pcName) || address
+    const messages = !history && !live.messages.length ? previewMessages : mergePCHistory(history?.messages ?? [], live.sessionId === target.sessionId ? live.messages : [], historyBaseline)
+    const invalid = error === '电脑授权失败，请检查验证码或重新配对'
+    const protocolError = live.phase === 'protocolError'
+    const failed = error === '无法打开会话' || error === '无法恢复会话连接'
+    const loading = !target.draft && !history && !messages.length
+    const notice = invalid ? '电脑授权已失效，请重新配对'
+      : !connection ? messages.length ? '离线 · 当前显示已缓存的消息' : '连接电脑后可查看会话详情'
+      : protocolError ? '会话状态异常，请重新连接'
+      : failed ? '无法同步会话状态，请重新连接'
+      : synced && live.sessionStatus === 'stopped' ? '会话已停止，无法继续发送消息'
+      : synced && live.sessionStatus === 'failed' ? '会话已失败，无法继续发送消息'
+      : readOnly ? '当前会话为只读，仅可查看历史消息'
+      : error === '无法读取会话历史' ? '无法加载会话历史，请重试'
+      : loading ? '正在加载会话历史…' : ''
+    const tone = invalid || (connection && (protocolError || (synced && live.sessionStatus === 'failed'))) ? '#c83232'
+      : !connection || notice === '正在加载会话历史…' ? '#68748a' : '#b45d00'
+    return renderPage(<SessionDetail liveProcessWindow pc={{ name, address, directory: target.directory,
+      readOnly, connection: !connection ? refreshing ? authenticating ? '认证中' : '连接中' : '已断开'
+        : protocolError || failed ? '已断开' : synced || readOnly ? '已连接' : '订阅中' }} modelServices={synced && connection?.modelServices && <PCModelServices connection={connection} directory={target.directory} sessionId={target.sessionId} />} loadToolDetail={loadToolDetail} dynamicInputStatus key={target.sessionId}
       record={{ sessionId: target.sessionId, name: target.title || target.sessionId, wsUrl: invitation.wsUrl,
         pairToken: '', expiresAt: '', lastConnectedAt: null, status: connection ? 'connected' : 'disconnected' }}
       state={{ ...live, phase: connection ? live.phase : 'disconnected',
-        messages: !history && !live.messages.length ? previewMessages : mergePCHistory(history?.messages ?? [], subscribed ? live.messages : [], historyBaseline),
-        canSend: Boolean(connection && subscribed && !readOnly && live.canSend && !busy),
-        canResolveAction: Boolean(connection && subscribed && live.canResolveAction && !busy) }}
+        messages, pendingAction: synced ? live.pendingAction : null,
+        canSteerQueue: synced && live.canSteerQueue,
+        subagentTasks: synced ? live.subagentTasks : [],
+        canSend: synced && live.canSend && !busy,
+        canResolveAction: synced && live.canResolveAction && !busy }}
       experience={experience}
       turnStatus={readOnly ? '只读' : connection && subscribed ? live.turnStatus ?? 'idle' : 'unknown'}
       pairingInvalid={false} cancelTarget={cancelTarget} managementBusy={busy}
@@ -615,14 +648,14 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
         if (!connection || !subscribed || !live.canResolveAction || busy) return false
         void run(async () => {
           await connection.request({ type: 'resolve_action', directory: target.directory, sessionId: target.sessionId, ...resolution })
-        }, '电脑未确认此操作，请核对待处理事项')
+        }, '操作结果未确认，请核对待处理事项')
         return true
       }}
       onCancelTurn={turnRequestId => {
         if (!connection || busy || turnRequestId !== cancelTarget) return false
         void run(async () => {
           await connection.request({ type: 'cancel_turn', directory: target.directory, sessionId: target.sessionId, turnRequestId })
-        }, '电脑未确认取消，请核对当前会话')
+        }, '取消结果未确认，请核对当前会话')
         return true
       }}
       onCancelQueued={id => queueOperation('cancel_queued', id)}
@@ -631,22 +664,18 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
         if (!connection || !subscribed || !live.canSend || busy) return
         void run(async () => {
           await connection.request({ type: 'set_permission_mode', directory: target.directory, sessionId: target.sessionId, permissionMode })
-        }, '电脑未确认权限模式切换')
+        }, '权限模式切换失败，请重试')
       }}
       onSendAttachments={sendInput}
       onSend={text => { void sendInput(text) }}
       onLoadOlder={history?.before && connection ? () => { void loadOlder() } : undefined}
-      onReachFirst={history?.before && connection && !busy ? () => loadOlder(true) : undefined}
       loadingOlder={loadingOlder}
       historyIds={new Set(history?.messages?.map(message => message.id))}
-      historyControls={<>
-
-        {error && <p role="alert">{error}</p>}
-        {connection && !target.draft && !history && !live.messages.length && !error && <p role="status">正在读取会话历史…</p>}
-        {!connection && <p>{previewMessages.length || history?.messages?.length || live.messages.length ? '离线 · 显示已缓存的详情' : '连接电脑后可读取会话详情'}</p>}
-        {readOnly && <p role="status">当前电脑服务未持有此会话，只能查看历史。</p>}
-        {readOnly && history?.messages?.length === 0 && <p>暂无历史消息</p>}
-      </>}
+      historyControls={notice && <div className="detail-notice" role="status" style={{ color: tone }}>
+        {notice === '正在加载会话历史…' && <SpinLoading style={{ '--size': '14px' }} />}
+        {notice}
+        {notice === '无法加载会话历史，请重试' && <button onClick={reconnect}>重试</button>}
+      </div>}
     />)
   }
 
@@ -747,7 +776,7 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
                 setPreviewMessages([])
                 if (native) void loadDetail(detailKey(invitation.pcId, next.directory, id)).then(rows => {
                   if (currentTarget.current === next) setPreviewMessages(rows)
-                }).catch(() => setError('无法读取离线详情'))
+                }).catch(() => Toast.show('读取离线消息失败'))
                 const cached = detailCache.get(historyKey(next))
                 setHistory(cached?.history)
                 setHistoryBaseline(cached?.baseline)

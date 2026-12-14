@@ -145,8 +145,7 @@ describe('SessionDetail：基本渲染', () => {
     scroll.scrollTop = 800
     fireEvent.scroll(scroll)
     expect(screen.queryByRole('button', { name: '到底部' })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '到顶部' }))
-    expect(scroll.scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' })
+    expect(screen.queryByRole('button', { name: '到顶部' })).toBeNull()
   })
   test('状态和重连固定在标题栏，消息使用全宽滚动区，输入栏固定在滚动区外', () => {
     render(
@@ -442,4 +441,27 @@ describe('SessionDetail：错误与重连', () => {
 
     expect(screen.getByText('会话忙')).toBeInTheDocument()
   })
+})
+
+test('PC 详情断线隐藏过期轮次并提供重连，恢复后显示实时状态', () => {
+  const props = {
+    record: record(), state: connectedState({ turnStatus: 'running' }), turnStatus: 'running',
+    pairingInvalid: false, cancelTarget: null, onResolveAction: noop, onCancelTurn: noop,
+    onCancelQueued: noop, onBack: noop, onReconnect: vi.fn(), onSend: noop,
+  }
+  const pc = { address: 'localhost', directory: '/project', name: '开发机', readOnly: false }
+  const view = render(<SessionDetail {...props} pc={{ ...pc, connection: '已断开' }} />)
+  const settings = screen.getByRole('button', { name: '开发机' })
+  expect(settings.textContent).toBe('开发机')
+  fireEvent.click(settings)
+  expect(screen.getByText('已断开')).toBeInTheDocument()
+  expect(screen.getByText('待同步')).toBeInTheDocument()
+  expect(screen.getByText('计划')).toBeDisabled()
+  fireEvent.click(screen.getByRole('button', { name: '重连' }))
+  expect(props.onReconnect).toHaveBeenCalledOnce()
+  view.rerender(<SessionDetail {...props} pc={{ ...pc, connection: '已连接' }} />)
+  expect(settings.textContent).toBe('开发机')
+  expect(screen.getByText('已连接')).toBeInTheDocument()
+  expect(screen.getByText('运行中')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '重连' })).toBeNull()
 })

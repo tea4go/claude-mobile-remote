@@ -1,5 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, test, vi } from 'vitest'
+import { Capacitor } from '@capacitor/core'
+import type { ExperiencePort } from '../native/experience'
 import MessageComposer from './MessageComposer'
 
 describe('MessageComposer', () => {
@@ -48,7 +50,7 @@ describe('MessageComposer', () => {
     const onPermissionModeChange = vi.fn()
     render(<MessageComposer enabled onSend={vi.fn()} onPermissionModeChange={onPermissionModeChange} />)
     const input = screen.getByRole('textbox')
-    input.focus()
+    act(() => input.focus())
     const pointerDown = (target: Element) => {
       const event = new Event('pointerdown', { bubbles: true, cancelable: true })
       target.dispatchEvent(event)
@@ -128,8 +130,8 @@ describe('MessageComposer', () => {
     expect(screen.getByTestId('choose-photo')).toHaveTextContent('照片')
     expect(screen.getByTestId('choose-file')).toHaveTextContent('文件')
     expect(screen.getByTestId('open-camera')).toHaveTextContent('相机')
-    fireEvent.click(document.body)
-    expect(document.querySelector('.composer-popover-menu')).toHaveClass('adm-popover-hidden')
+    expect(screen.getByTestId('choose-file').closest('.mobile-drawer-sheet')).toBeTruthy()
+    fireEvent.click(document.querySelector('.mobile-drawer-mask')!)
     fireEvent.click(screen.getByTestId('attachment-toggle'))
     fireEvent.click(screen.getByTestId('voice-input'))
     expect(screen.getByText('语音输入需要原生麦克风能力，当前 Web 版本暂未启用。')).toBeInTheDocument()
@@ -255,9 +257,78 @@ describe('attachment sending', () => {
   })
 })
 
-test('模型服务入口位于麦克风左侧', () => {
+test('模型服务入口位于麦克风右侧', () => {
   render(<MessageComposer enabled onSend={vi.fn()} modelServices={<span data-testid="model-slot" />} />)
   const slot = screen.getByTestId('model-slot')
   const voice = screen.getByTestId('voice-input')
-  expect(slot.compareDocumentPosition(voice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(voice.compareDocumentPosition(slot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+})
+
+test('PC 输入框仅在空白且失焦时收起，附件抽屉可从收起态打开', () => {
+  const { container } = render(<MessageComposer pcDetail enabled onSend={vi.fn()} />)
+  const editor = screen.getByRole('textbox')
+  const compact = () => container.querySelector('.composer-compact')
+  expect(compact()).toBeTruthy()
+  expect(editor).toHaveAttribute('rows', '1')
+  expect(screen.queryByRole('button', { name: '发送' })).toBeNull()
+  fireEvent.focus(editor)
+  expect(compact()).toBeNull()
+  fireEvent.change(editor, { target: { value: '测试' } })
+  fireEvent.blur(editor)
+  expect(compact()).toBeNull()
+  fireEvent.change(editor, { target: { value: '' } })
+  expect(compact()).toBeTruthy()
+  fireEvent.click(screen.getByTestId('attachment-toggle'))
+  expect(screen.getByTestId('choose-photo').closest('.mobile-drawer-sheet')).toBeTruthy()
+})
+
+test.each(['模型服务', '添加照片或文件'])('空输入发生 blur 后第一次点击仍可打开%s', name => {
+  const model = vi.fn()
+  const { container } = render(<MessageComposer pcDetail enabled onSend={vi.fn()}
+    modelServices={<button data-testid="model-services-toggle" onClick={model}>模型服务</button>} />)
+  const editor = screen.getByRole('textbox')
+  act(() => editor.focus())
+  const button = screen.getByRole('button', { name })
+  fireEvent.pointerDown(button)
+  act(() => editor.blur())
+  fireEvent.pointerUp(button)
+  expect(container.querySelector('.composer-compact')).toBeNull()
+  fireEvent.click(button)
+  if (name === '模型服务') expect(model).toHaveBeenCalledOnce()
+  else expect(screen.getByTestId('choose-photo')).toBeInTheDocument()
+  expect(container.querySelector('.composer-compact')).toBeTruthy()
+})
+
+test('iOS 照片和文件直达各自选择器，取消与超限保留已选文件，发送保留原始字节', async () => {
+  const platform = vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('ios')
+  const photo = { name: 'a.png', mediaType: 'image/png', data: btoa('image') }
+  const file = { name: 'note.txt', mediaType: 'text/plain', data: btoa('notes') }
+  const pickAttachments = vi.fn()
+    .mockResolvedValueOnce({ files: [photo] })
+    .mockResolvedValueOnce({ files: [] })
+    .mockRejectedValueOnce({ code: 'LIMIT' })
+    .mockResolvedValueOnce({ files: [file] })
+  const send = vi.fn(async () => 'accepted' as const)
+  try {
+    render(<MessageComposer pcDetail enabled onSend={vi.fn()} onSendAttachments={send}
+      experience={{ pickAttachments } as unknown as ExperiencePort} />)
+    const webpage = vi.fn()
+    screen.getByTestId('photo-picker').addEventListener('click', webpage)
+    screen.getByTestId('file-picker').addEventListener('click', webpage)
+    const choose = async (type: 'photo' | 'file') => {
+      fireEvent.click(screen.getByTestId('attachment-toggle'))
+      await act(async () => { fireEvent.click(screen.getByTestId('choose-' + type)) })
+    }
+    await choose('photo')
+    expect(pickAttachments).toHaveBeenCalledWith({ source: 'photo', limit: 4 })
+    await choose('file')
+    expect(pickAttachments).toHaveBeenCalledWith({ source: 'file', limit: 3 })
+    expect(screen.getByTestId('composer-attachments')).toHaveTextContent('a.png')
+    await choose('file')
+    expect(screen.getByText(/最多添加 4 个附件/)).toBeInTheDocument()
+    await choose('file')
+    expect(webpage).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '发送' }))
+    await waitFor(() => expect(send).toHaveBeenCalledWith('', [photo, file]))
+  } finally { platform.mockRestore() }
 })

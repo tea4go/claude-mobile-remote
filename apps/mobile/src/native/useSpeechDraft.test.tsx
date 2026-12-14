@@ -1,7 +1,10 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { Toast } from 'antd-mobile'
 import MessageComposer from '../components/MessageComposer'
-import type { ExperiencePort } from './experience'
+import { nativeExperience, type ExperiencePort } from './experience'
+
+vi.mock('./experience', () => ({ nativeExperience: { addListener: vi.fn() } }))
 
 function port() {
   let resolve!: (value: { text: string; cancelled?: boolean }) => void
@@ -15,6 +18,10 @@ function port() {
   return { fake: fake as unknown as ExperiencePort, resolve, reject }
 }
 describe('语音草稿', () => {
+  const toast = vi.spyOn(Toast, 'show')
+  beforeEach(() => { toast.mockClear() })
+  afterEach(() => { act(() => Toast.clear()) })
+
   test('停止后等待最终识别，禁止重复停止及发送，结果只追加一次', async () => {
     const { fake, resolve } = port()
     fake.stopSpeech = vi.fn(async () => undefined)
@@ -49,24 +56,26 @@ describe('语音草稿', () => {
     expect(screen.getByRole('textbox')).toHaveValue('已有草稿')
   })
 
-  test('真正空识别提示重试，手动编辑后清除旧提示', async () => {
+  test('空识别通过 Toast 提示重试，不在输入框上方展示', async () => {
     const { fake, resolve } = port()
     render(<MessageComposer enabled experience={fake} onSend={vi.fn()} />)
     fireEvent.click(screen.getByRole('button', { name: '语音输入' }))
     await act(async () => resolve({ text: '  ' }))
-    expect(screen.getByRole('alert')).toHaveTextContent('未识别到文字，请重试')
+    expect(toast).toHaveBeenCalledWith({ content: '未识别到文字，请重试' })
+    expect((await screen.findByText('未识别到文字，请重试')).closest('.adm-toast-main')).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
     fireEvent.change(screen.getByRole('textbox'), { target: { value: '手动文字' } })
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
-  test('保留原草稿的空识别提示在手动发送后清除', async () => {
+  test('空识别只发一次 Toast，原草稿仍可手动发送', async () => {
     const { fake, resolve } = port()
     const onSend = vi.fn()
     render(<MessageComposer enabled experience={fake} onSend={onSend} />)
     fireEvent.change(screen.getByRole('textbox'), { target: { value: '原草稿' } })
     fireEvent.click(screen.getByRole('button', { name: '语音输入' }))
     await act(async () => resolve({ text: '' }))
-    expect(screen.getByRole('alert')).toBeInTheDocument()
+    expect(toast).toHaveBeenCalledOnce()
     fireEvent.click(screen.getByRole('button', { name: '发送' }))
     expect(onSend).toHaveBeenCalledWith('原草稿')
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
@@ -121,7 +130,49 @@ describe('语音草稿', () => {
     render(<MessageComposer enabled experience={second.fake} onSend={vi.fn()} />)
     fireEvent.click(screen.getByRole('button', { name: '语音输入' }))
     await act(async () => second.reject(new Error('private diagnostic')))
-    expect(screen.getByRole('alert')).toHaveTextContent('语音不可用')
+    expect(toast).toHaveBeenCalledWith({ content: expect.stringContaining('语音不可用') })
+    expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.queryByText('private diagnostic')).not.toBeInTheDocument()
   })
+})
+
+test('按住语音后松手结束，合成点击不会开启第二次录音', async () => {
+  const { fake } = port()
+  const onSend = vi.fn()
+  render(<MessageComposer pcDetail enabled experience={fake} onSend={onSend} />)
+  const voice = screen.getByTestId('voice-input')
+  fireEvent.pointerDown(voice, { pointerId: 1, button: 0 })
+  expect(fake.recognize).toHaveBeenCalledOnce()
+  fireEvent.pointerUp(voice, { pointerId: 1 })
+  fireEvent.click(voice, { detail: 1 })
+  await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue('识别文字'))
+  expect(fake.recognize).toHaveBeenCalledOnce()
+  expect(fake.stopSpeech).toHaveBeenCalledOnce()
+  expect(onSend).not.toHaveBeenCalled()
+})
+
+test('实时结果替换预览，最终结果仅追加一次，离开时移除监听', async () => {
+  const { fake, resolve } = port()
+  const remove = vi.fn()
+  let preview!: (value: { text: string }) => void
+  Object.assign(nativeExperience!, fake, {
+    addListener: async (event: string, callback: typeof preview) => {
+      expect(event).toBe('speechPartial')
+      preview = callback
+      return { remove }
+    },
+  })
+  const view = render(<MessageComposer pcDetail enabled onSend={vi.fn()} />)
+  const editor = screen.getByRole('textbox')
+  fireEvent.change(editor, { target: { value: '草稿' } })
+  fireEvent.pointerDown(screen.getByTestId('voice-input'), { pointerId: 7, button: 0 })
+  act(() => preview({ text: '第一版' }))
+  act(() => preview({ text: '第二版' }))
+  expect(editor).toHaveValue('草稿\n第二版')
+  await act(async () => resolve({ text: '定稿' }))
+  fireEvent.pointerUp(screen.getByTestId('voice-input'), { pointerId: 7 })
+  expect(fake.recognize).toHaveBeenCalledOnce()
+  expect(editor).toHaveValue('草稿\n定稿')
+  view.unmount()
+  await waitFor(() => expect(remove).toHaveBeenCalledOnce())
 })

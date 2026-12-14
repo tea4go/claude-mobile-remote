@@ -1,15 +1,17 @@
 .pending-header { position: relative; padding-top: 25px !important; border-bottom: 1px solid #e5ebf3; }
 .pending-collapsed { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 8px 12px; border: 1px solid #cfdeff; border-radius: 12px; background: #f1f6ff; color: #245db8; text-align: left; font-size: 14px; }
-.pending-collapsed span:last-child { margin-left: auto; font-size: 20px; }
+.pending-collapsed > span:last-child { margin-left: auto; font-size: 20px; }
 .pending-header::before { content: ''; position: absolute; top: 10px; left: calc(50% - 18px); width: 36px; height: 5px; border-radius: 4px; background: #d5deeb; }
 .pending-question { padding: 8px 0 14px; }
-.pending-question > div:nth-child(2) { font-weight: 600; color: #1e293b; }
-.pending-question .adm-space { display: flex; width: 100%; gap: 0 !important; }
+.pending-question .pending-option strong { font-size: 15px; font-weight: 500; color: #1e293b; }
+.pending-question .adm-space { display: flex; width: 100%; gap: 6px !important; }
 .pending-question .adm-space-item { width: 100%; }
 .pending-option { display: flex; width: 100%; box-sizing: border-box; padding: 10px 8px; border: 1px solid transparent; border-bottom-color: #e8edf4; border-radius: 10px; }
 .pending-option--selected { background: #f1f6ff; border-color: #cfdeff; }
 .pending-footer { flex: 0 0 auto; padding: 12px 24px; background: #fff; }
 .pending-footer .adm-button { border-radius: 16px; min-height: 52px; font-weight: 600; }
+.approval-actions { display: grid; gap: 8px; }
+.approval-actions .adm-button { min-height: 46px; font-size: 16px; font-weight: 500; border-radius: 12px; }
 .pending-footer-actions { display: flex; gap: 10px; }
 .pending-footer-actions > * { flex: 1; min-width: 0; }
 .answer-echo { align-self: stretch; padding: 16px; background: white; border: 1px solid #e0e7f1; border-radius: 20px; color: #253148; }
@@ -21,3 +23,11 @@
 .pending-question .adm-checkbox-icon { border-radius: 4px; }
 .answer-echo-values .adm-tag { border-radius: 8px; padding: 3px 8px; }
 .claude-avatar { display: inline-grid; place-items: center; width: 28px; height: 28px; margin-right: 6px; border-radius: 9px; background: #e7efff; color: #3478f6; vertical-align: middle; }
+.question-tabs { display: flex; flex: none; overflow-x: auto; gap: 12px; border-bottom: 1px solid #eee; }
+.question-tabs button { flex: none; padding: 12px 6px; background: transparent; border: none; color: #68748a; font-size: 16px; font-weight: 600; }
+.question-tabs button[aria-selected=true] { color: #2465db; border-bottom: 2px solid; }
+.pending-question { display: grid; gap: 8px; min-height: min-content; }
+.pending-question .pending-option { padding: 6px; }
+.pending-question .adm-space-item { margin: 0 !important; }
+
+.pending-collapsed .composer-running { color: inherit; padding: 0; text-align: left; }

@@ -1,18 +1,22 @@
+import { Capacitor } from '@capacitor/core'
+import { Toast } from './toast'
+import BottomDrawer from './BottomDrawer'
 import SessionIcon from './SessionIcon'
 import TurnLoading from './TurnLoading'
 import type { TurnProgress } from '../protocol/types'
-import { encodeFile, needsPhotoPreparation, preparePickedFile, validateFiles } from '../native/attachments'
+import { MAX_FILES, encodeFile, needsPhotoPreparation, preparePickedFile, validateFiles } from '../native/attachments'
 import type { Attachment, AttachmentSendResult } from '../protocol/types'
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Button, ImageViewer, Popover, Space, TextArea, type TextAreaRef } from 'antd-mobile'
 import { CheckOutline } from 'antd-mobile-icons'
 import { MAX_TEXT_BYTES, type PermissionMode } from '../protocol/types'
-import { FONT_SIZE_COMPACT, FONT_SIZE_BODY } from './ui'
+import { FONT_SIZE_COMPACT, FONT_SIZE_BODY, PERMISSION_OPTIONS } from './ui'
 import './MessageComposer.css'
 import { nativeExperience, type ExperiencePort } from '../native/experience'
 import { useSpeechDraft } from '../native/useSpeechDraft'
 
 interface MessageComposerProps {
+  pcDetail?: boolean
   enabled: boolean
   experience?: ExperiencePort | null
   textOnly?: boolean
@@ -66,13 +70,6 @@ const ICON_BUTTON_STYLE: CSSProperties = {
   fontSize: 22,
   lineHeight: 1,
 }
-const PERMISSION_OPTIONS = [
-  { label: '默认', value: 'default' },
-  { label: '自动接受编辑', value: 'acceptEdits' },
-  { label: '计划', value: 'plan' },
-  { label: '绕过权限', value: 'bypassPermissions' },
-] satisfies Array<{ label: string; value: PermissionMode }>
-
 function AttachmentPreview({ file }: { file: File }) {
   const [preview, setPreview] = useState<{ file: File; source: string } | null>(null)
   const [visible, setVisible] = useState(false)
@@ -94,6 +91,7 @@ function AttachmentPreview({ file }: { file: File }) {
 
 export default function MessageComposer({
   enabled,
+  pcDetail,
   experience = nativeExperience,
   onSend,
   onSendAttachments,
@@ -115,8 +113,13 @@ export default function MessageComposer({
   onOpenQueue,
   modelServices,
 }: MessageComposerProps) {
+  const [focused, setFocused] = useState(false)
+  const held = useRef<number | null>(null)
   const [text, setText] = useState('')
   const speech = useSpeechDraft(experience, enabled, (value) => setText((draft) => draft + (draft.trim() ? '\n' : '') + value))
+  useEffect(() => {
+    if (speech.error) Toast.show({ content: speech.error })
+  }, [speech.error])
   const [oversize, setOversize] = useState(false)
   const [attachmentMenuOpen, setAttachmentMenuOpen] = useState(false)
   const [permissionMenuOpen, setPermissionMenuOpen] = useState(false)
@@ -140,7 +143,7 @@ export default function MessageComposer({
     const keepComposerFocus = (event: PointerEvent) => {
       if (document.activeElement !== textAreaRef.current?.nativeElement) return
       if (event.target instanceof Element && event.target.closest(
-        '[data-testid="attachment-toggle"], [data-testid="permission-mode"], .composer-popover-menu',
+        '[data-testid="attachment-toggle"], [data-testid="permission-mode"], .composer-popover-menu, .attachment-options, [data-testid="model-services-toggle"]',
       )) {
         event.preventDefault()
       }
@@ -161,6 +164,30 @@ export default function MessageComposer({
     feedbackTimerRef.current = setTimeout(() => setBlockedFeedback(false), 2200)
   }
 
+  // iOS 可能先派发 blur，再派发 click。按住工具时固定布局，避免按钮被移走或隐藏。
+  const [toolPressed, setToolPressed] = useState(false)
+  useEffect(() => {
+    if (!toolPressed) return
+    let timer: number
+    const release = () => setToolPressed(false)
+    const afterTap = () => { timer = window.setTimeout(release, 350) }
+    window.addEventListener('pointerup', afterTap, { once: true })
+    window.addEventListener('pointercancel', release)
+    window.addEventListener('blur', release)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('pointerup', afterTap)
+      window.removeEventListener('pointercancel', release)
+      window.removeEventListener('blur', release)
+    }
+  }, [toolPressed])
+
+  const compact = pcDetail && !focused && !toolPressed && !text && !selectedFiles.length && !speech.recording
+  const release = (pointerId: number) => {
+    if (held.current !== pointerId) return
+    held.current = null
+    void speech.toggle(true)
+  }
   const trimmed = text.trim()
   const oversizeNow = trimmed !== '' && new TextEncoder().encode(trimmed).length > MAX_TEXT_BYTES
 
@@ -213,6 +240,41 @@ export default function MessageComposer({
     })()
   }
 
+  // WKWebView 的 file input 会再次询问来源。iOS 由原生选择器直接打开指定来源。
+  const openPicker = async (source: 'photo' | 'file') => {
+    if (!enabled || sendingAttachments || pickingRef.current) return
+    const limit = MAX_FILES - selectedFiles.length
+    if (!limit) { setNativeNotice('最多添加 4 个附件'); return }
+    if (Capacitor.getPlatform() !== 'ios' || !experience?.pickAttachments) {
+      (source === 'photo' ? photoInputRef : fileInputRef).current?.click()
+      return
+    }
+    pickingRef.current = true
+    setPreparingAttachments(true)
+    setNativeNotice(null)
+    try {
+      const { files } = await experience.pickAttachments({ source, limit })
+      if (!mountedRef.current || !files.length) return
+      const picked = files.map(({ name, mediaType, data }) => {
+        const raw = atob(data)
+        const bytes = new Uint8Array(raw.length)
+        for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i)
+        return new File([bytes], name, { type: mediaType })
+      })
+      const combined = [...selectedFiles, ...picked]
+      validateFiles(combined)
+      setSelectedFiles(combined)
+    } catch (error) {
+      if (mountedRef.current) {
+        const code = (error as { code?: string } | null)?.code
+        setNativeNotice(code === 'LIMIT' ? '最多添加 4 个附件，每个最多 4 MiB，合计最多 8 MiB' : '读取附件失败，请重新选择')
+      }
+    } finally {
+      pickingRef.current = false
+      if (mountedRef.current) setPreparingAttachments(false)
+    }
+  }
+
   const attachmentActions = [
     {
       key: 'camera',
@@ -224,13 +286,13 @@ export default function MessageComposer({
       key: 'photo',
       icon: <SessionIcon name="image" size={20} style={{ color: "#3478f6" }} />,
       text: <span data-testid="choose-photo">照片</span>,
-      onClick: () => photoInputRef.current?.click(),
+      onClick: () => void openPicker('photo'),
     },
     {
       key: 'file',
       icon: <SessionIcon name="file" size={20} style={{ color: "#3478f6" }} />,
       text: <span data-testid="choose-file">文件</span>,
-      onClick: () => fileInputRef.current?.click(),
+      onClick: () => void openPicker('file'),
     },
   ]
 
@@ -262,20 +324,25 @@ export default function MessageComposer({
       )}
       {preparingAttachments && <div role="status">正在处理照片或文件…</div>}
       {sendingAttachments && <div role="status">正在发送附件，等待电脑确认…</div>}
-      {speech.recording && <div className="composer-speech-status" role="status">{speech.finishing ? '正在识别，请稍候…' : '正在聆听，点击语音按钮结束（最长 60 秒）'}</div>}
-      {speech.error !== null && <div role="alert">{speech.error}</div>}
+      {speech.recording && <div className="composer-speech-status" role="status">{speech.finishing ? '正在识别，请稍候…' : '正在聆听，松手结束（最长 60 秒）'}</div>}
       {nativeNotice !== null && <div style={{ fontSize: FONT_SIZE_COMPACT, color: '#64748b' }}>{nativeNotice}</div>}
       {((oversize && oversizeNow) || oversizeNow) && <div style={{ fontSize: FONT_SIZE_COMPACT, color: '#dc2626' }}>文本超出长度上限</div>}
-      {(turnRunning || backgroundRunning) && <TurnLoading progress={progress} waiting={turnWaiting} backgroundOnly={!turnRunning} />}
+      {(!pcDetail || !turnWaiting) && (turnRunning || backgroundRunning) && <TurnLoading progress={progress} waiting={turnWaiting} backgroundOnly={!turnRunning} />}
       <div style={{ position: 'relative' }}>
         {blockedFeedback && !enabled && <div className="composer-disabled-feedback" role="status">{disabledReason}</div>}
-        <div style={{ ...SHELL_STYLE, ...(!enabled ? { background: '#eceef1' } : {}), ...(blockedFeedback && !enabled ? { borderColor: '#d97706', boxShadow: '0 0 0 3px rgba(217, 119, 6, 0.18)' } : {}) }}>
-          <div style={{ position: 'relative' }}>
+        <div className={compact ? 'composer-compact' : undefined} style={{ ...SHELL_STYLE, ...(compact ? { padding: '1px 8px' } : {}), ...(!enabled ? { background: '#eceef1' } : {}), ...(blockedFeedback && !enabled ? { borderColor: '#d97706', boxShadow: '0 0 0 3px rgba(217, 119, 6, 0.18)' } : {}) }}>
+          <div className="composer-editor" style={{ position: 'relative',
+            marginLeft: compact && queueCount ? 84 : undefined,
+            marginRight: compact && turnRunning ? 84 : undefined }}>
             <TextArea
               ref={textAreaRef}
               data-testid="composer-input"
-              style={INPUT_STYLE}
-              value={text}
+              style={compact ? { ...INPUT_STYLE, padding: 0 } : INPUT_STYLE}
+              rows={compact ? 1 : 2}
+              value={speech.partial ? [text, speech.partial].filter(Boolean).join('\n') : text}
+              readOnly={speech.recording}
+              onFocus={() => setFocused(true)}
+              onBlur={() => setFocused(false)}
               onChange={(value) => {
                 setText(value)
                 speech.clearError()
@@ -288,7 +355,7 @@ export default function MessageComposer({
                 }
               }}
               placeholder={placeholder ?? (textOnly ? "输入消息体验模拟回复" : "输入消息或添加附件")}
-              autoSize={{ minRows: 1, maxRows: 4 }}
+              autoSize={compact ? false : { minRows: pcDetail ? 2 : 1, maxRows: 4 }}
               disabled={!enabled || sendingAttachments || preparingAttachments}
             />
             {!enabled && <button
@@ -298,28 +365,44 @@ export default function MessageComposer({
               onClick={showBlockedFeedback}
             />}
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', width: '100%', minHeight: 32 }}>
-            <Space align="center" style={{ '--gap': '2px' }}>
-              <Popover.Menu
-                className="composer-popover-menu"
-                placement="top-start"
-                trigger="click"
-                visible={attachmentMenuOpen}
-                onVisibleChange={setAttachmentMenuOpen}
-                actions={attachmentActions}
+          <div className="composer-tools"
+            onPointerDownCapture={() => { if (pcDetail && focused) setToolPressed(true) }}
+            onClickCapture={() => {
+              setToolPressed(false)
+              if (pcDetail) textAreaRef.current?.blur()
+            }}
+            style={{ display: 'flex', alignItems: 'center', width: '100%', minHeight: 32 }}>
+              <button
+                type="button"
+                onPointerDown={event => {
+                  if (!experience || !enabled || textOnly || sendingAttachments || preparingAttachments ||
+                      event.button !== 0 || held.current !== null || speech.recording) return
+                  event.preventDefault()
+                  event.currentTarget.setPointerCapture?.(event.pointerId)
+                  held.current = event.pointerId
+                  void speech.toggle()
+                }}
+                onPointerUp={event => release(event.pointerId)}
+                onPointerCancel={event => release(event.pointerId)}
+                onLostPointerCapture={event => release(event.pointerId)}
+                onContextMenu={event => event.preventDefault()}
+                aria-label={experience === null ? '语音输入（原生能力预留）' : speech.finishing ? '正在识别语音' : speech.recording ? '结束语音输入' : '语音输入'}
+                aria-pressed={speech.recording}
+                aria-busy={speech.finishing}
+                className={`composer-icon-button composer-voice${speech.recording && !speech.finishing ? ' composer-voice-recording' : ''}`}
+                data-testid="voice-input"
+                style={{ ...ICON_BUTTON_STYLE, minWidth: 48, width: 48, height: 48, borderRadius: 24, touchAction: 'none', WebkitTouchCallout: 'none' }}
+                disabled={textOnly || !enabled || sendingAttachments || preparingAttachments || speech.finishing}
+                onClick={event => {
+                  if (experience === null) setNativeNotice('语音输入需要原生麦克风能力，当前 Web 版本暂未启用。')
+                  else if (event.detail === 0) void speech.toggle()
+                  else if (speech.error && speech.recording) void speech.toggle(true)
+                }}
               >
-                <Button
-                  aria-label="添加照片或文件"
-                  className="composer-icon-button"
-                  data-testid="attachment-toggle"
-                  fill="none"
-                  style={ICON_BUTTON_STYLE}
-                  disabled={textOnly || !enabled || sendingAttachments || preparingAttachments}
-                >
-                  <SessionIcon name="paperclip" size={20} />
-                </Button>
-              </Popover.Menu>
-              <Popover.Menu
+                <SessionIcon name="microphone" size={24} />
+              </button>
+            <Space align="center" style={{ '--gap': '2px' }}>
+              {!pcDetail && <Popover.Menu
                 className="composer-popover-menu composer-permission-menu"
                 placement="top-start"
                 trigger="click"
@@ -337,7 +420,7 @@ export default function MessageComposer({
                 >
                   <SessionIcon name="permission" size={19} />
                 </Button>
-              </Popover.Menu>
+              </Popover.Menu>}
               {queueCount > 0 && onOpenQueue && <Button
                 aria-label={`查看排队队列（${queueCount}）`}
                 aria-expanded={queueOpen}
@@ -352,28 +435,23 @@ export default function MessageComposer({
             <div style={{ flex: 1 }} />
             <Space align="center" style={{ '--gap': modelServices ? '6px' : '12px' }}>
               {modelServices}
-              <Button
-                aria-label={experience === null ? '语音输入（原生能力预留）' : speech.finishing ? '正在识别语音' : speech.recording ? '结束语音输入' : '语音输入'}
-                aria-pressed={speech.recording}
-                aria-busy={speech.finishing}
-                className={`composer-icon-button${speech.recording && !speech.finishing ? ' composer-voice-recording' : ''}`}
-                data-testid="voice-input"
-                fill="none"
-                style={ICON_BUTTON_STYLE}
-                disabled={textOnly || !enabled || sendingAttachments || preparingAttachments || speech.finishing}
-                onClick={() => {
-                  if (experience === null) setNativeNotice('语音输入需要原生麦克风能力，当前 Web 版本暂未启用。')
-                  else void speech.toggle()
-                }}
-              >
-                <SessionIcon name="microphone" size={20} />
-              </Button>
+                <Button
+                  onClick={() => setAttachmentMenuOpen(true)}
+                  aria-label="添加照片或文件"
+                  className="composer-icon-button"
+                  data-testid="attachment-toggle"
+                  fill="none"
+                  style={ICON_BUTTON_STYLE}
+                  disabled={textOnly || !enabled || sendingAttachments || preparingAttachments}
+                >
+                  <SessionIcon name="paperclip" size={20} />
+                </Button>
               {turnRunning && cancelTarget !== null && onCancelTurn !== undefined && (
                 <Button aria-label="取消当前 Turn" data-testid="floating-cancel-turn" className="composer-icon-button composer-stop-button" fill="none" style={ICON_BUTTON_STYLE} disabled={!cancelEnabled} onClick={() => onCancelTurn(cancelTarget)}>
                   <span className="composer-stop" aria-hidden="true">■</span>
                 </Button>
               )}
-              {(!turnRunning || trimmed !== '' || selectedFiles.length > 0) && <Button
+              {!compact && (!turnRunning || trimmed !== '' || selectedFiles.length > 0) && <Button
                 aria-label="发送"
                 className="composer-icon-button composer-send-button"
                 fill="none"
@@ -387,6 +465,14 @@ export default function MessageComposer({
           </div>
         </div>
       </div>
+      <BottomDrawer visible={attachmentMenuOpen} compact onMaskClick={() => setAttachmentMenuOpen(false)}>
+        <div className="attachment-options">
+          {attachmentActions.map(action => <button type="button" key={action.key} onClick={() => {
+            setAttachmentMenuOpen(false)
+            action.onClick()
+          }}>{action.icon}{action.text}</button>)}
+        </div>
+      </BottomDrawer>
       <input ref={photoInputRef} data-testid="photo-picker" hidden type="file" accept="image/*" multiple disabled={textOnly || !enabled || sendingAttachments || preparingAttachments} onChange={(event) => { chooseFiles(event.target.files); event.target.value = '' }} />
       <input ref={fileInputRef} data-testid="file-picker" hidden type="file" multiple disabled={textOnly || !enabled || sendingAttachments || preparingAttachments} onChange={(event) => { chooseFiles(event.target.files); event.target.value = '' }} />
       <input ref={cameraInputRef} data-testid="camera-picker" hidden type="file" accept="image/*" capture="environment" disabled={textOnly || !enabled || sendingAttachments || preparingAttachments} onChange={(event) => { chooseFiles(event.target.files); event.target.value = '' }} />

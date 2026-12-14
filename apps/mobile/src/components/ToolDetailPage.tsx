@@ -34,8 +34,8 @@ type DetailResult = { attempt: number; resultId: string | undefined } &
 
 function DetailText({ text, markdown = false }: { text: string; markdown?: boolean }) {
   return markdown
-    ? <div className="tool-detail-page__markdown"><MessageMarkdown text={text} /></div>
-    : <pre data-horizontal-scroll className="tool-detail-page__code" tabIndex={0}><code>{text}</code></pre>
+    ? <div className="tool-detail-page__markdown"><MessageMarkdown text={text} wrapCode /></div>
+    : <pre className="tool-detail-page__code"><code>{text}</code></pre>
 }
 
 export function ToolDetailContent({ toolName, thinking, answers, fallback, requestId, toolUseId, resultId, load, hideEmpty = false }: DetailContentProps & { hideEmpty?: boolean }) {
@@ -117,11 +117,11 @@ export default function ToolDetailPage({ title, status, onBack, subtools, ...con
         <h1 title={title}>{title}</h1>
         {status && <span className="tool-detail-page__status">{status}</span>}
       </header>
-      <AiNotice execution />
       <div className={subtools === undefined ? 'tool-detail-page__body tool-detail-page__body--standalone' : 'tool-detail-page__body'}>
         <ToolDetailContent {...content} hideEmpty={subtools !== undefined} />
         {subtools}
       </div>
+      <AiNotice execution />
     </section>,
     document.body,
   )
