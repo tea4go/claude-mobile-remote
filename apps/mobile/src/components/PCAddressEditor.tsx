@@ -1,5 +1,5 @@
 import type { PCGrant } from '../protocol/pcRemote'
-import { verifyPCGrantAddress } from '../native/pcManualPairing'
+import { buildPCGrantURL, verifyPCGrantAddress } from '../native/pcManualPairing'
 import { validPairingAddress } from '../native/recentPairingAddresses'
 import HomeButton from './HomeButton'
 import { PCEditor } from './PCManagement'
@@ -24,7 +24,8 @@ export function PCAddressEditor({ grant, onSave, onClose, onHome }: {
       }
     }}
     onSave={async profile => {
-      const updated = profile.ip === address.host ? grant : await verifyPCGrantAddress(grant, profile.ip)
+      const wsUrl = profile.ip === address.host ? grant.wsUrl : buildPCGrantURL(grant.wsUrl, profile.ip)
+      const updated = wsUrl === grant.wsUrl ? grant : { ...grant, wsUrl }
       await onSave(profile.name === name ? updated : { ...updated, displayName: profile.name })
     }} />
 }

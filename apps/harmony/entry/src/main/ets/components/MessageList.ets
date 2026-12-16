@@ -1,5 +1,6 @@
 import { promptAction } from '@kit.ArkUI'
 import { LengthMetrics } from '@kit.ArkUI'
+import { TIMEOUT_MESSAGE } from '../protocol/networkTimeout'
 import { copyVisibleText } from '../native/clipboard'
 import { pageSlide } from '../ui/transitions'
 import { FeedbackFrame } from '../ui/feedbackFrame'
@@ -109,7 +110,7 @@ struct StepRow {
   build() {
     Button({ type: ButtonType.Normal }) {
       Row({ space: 10 }) {
-        Stack() {
+        Stack({ alignContent: Alignment.Center }) {
           if (this.continues) {
             Column().width(1).height(32).backgroundColor($r('app.color.border')).translate({ y: 16 })
           }
@@ -619,7 +620,7 @@ struct ToolDetailContent {
       if (generation !== this.generation) return
       this.loading = false
       this.error = error.message
-      promptAction.showToast({ message: error.message.includes('超时') ? '读取工具详情超时，请重试' : '无法读取工具详情，请检查连接或刷新会话' })
+      promptAction.showToast({ message: error.message.includes('超时') ? TIMEOUT_MESSAGE : '无法读取工具详情，请检查网络、VPN 或刷新会话' })
     })
   }
 
@@ -786,10 +787,10 @@ export struct ActivityOverlay {
     Column() {
       if (visibleSteps(group).length > 1) {
         Row({ space: 6 }) {
+          Text(visibleSteps(group).length + ' 个步骤').fontSize(13).layoutWeight(1)
           Image($r('app.media.nav_back')).width(14).height(14)
             .rotate({ angle: this.folded.includes(group.blocks[0].block.id) ? 180 : -90 })
-          Text(visibleSteps(group).length + ' 个步骤').fontSize(13)
-        }.width('100%').height(40).padding({ left: 4 }).onClick(() => {
+        }.width('100%').height(40).padding({ left: 4, right: 4 }).alignItems(VerticalAlign.Center).onClick(() => {
             const key = group.blocks[0].block.id
             this.folded = this.folded.includes(key) ? this.folded.filter(id => id !== key) : this.folded.concat([key])
           })
@@ -836,7 +837,8 @@ export struct ActivityOverlay {
                     Text(this.title(child)).fontSize(14).layoutWeight(1).textAlign(TextAlign.Start)
                       .maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis })
                     this.mark(child)
-                    Text(this.expandedTool === child.block.id ? '⌄' : '›').fontSize(16).fontColor($r('app.color.text_secondary'))
+                    Image($r('app.media.nav_back')).width(14).height(14)
+                      .rotate({ angle: this.expandedTool === child.block.id ? -90 : 180 })
                   }.width('100%')
                 }.width('100%').constraintSize({ minHeight: 44 }).padding({ left: 10, right: 10 })
                   .backgroundColor(Color.Transparent)

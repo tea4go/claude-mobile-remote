@@ -2,7 +2,7 @@ import { PCAddressEditor } from './components/PCAddressEditor'
 import { PCRemotePage } from './components/PCRemotePage'
 import { pcGrants } from './native/pcGrants'
 import { decodePCCatalog, directoriesByActivity, refreshedPCCache, readPCCatalogCache, removePCCatalogCache, writePCCatalogCache } from './native/pcCatalogCache'
-import { networkLimit, networkToast } from './protocol/networkBudget'
+import { describeNetworkError, isNetworkOffline, networkLimit, networkReason, networkToast } from './protocol/networkBudget'
 import { parsePCInvitation, PCRemoteConnection, type PCGrant, type PCInvitation } from './protocol/pcRemote'
 import { appDisplayName } from './appDisplayName'
 import HomeButton from './components/HomeButton'
@@ -103,7 +103,9 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
   const [editingPCGrant, setEditingPCGrant] = useState<PCGrant>()
   const [pairedComputers, setPairedComputers] = useState<PCGrant[]>([])
   const rememberComputer = useCallback((grant: PCGrant) => {
-    setPairedComputers(previous => [...previous.filter(item => item.pcId !== grant.pcId), grant])
+    setPairedComputers(previous => previous.some(item => item.pcId === grant.pcId)
+      ? previous.map(item => item.pcId === grant.pcId ? grant : item)
+      : [...previous, grant])
   }, [])
   useEffect(() => {
     if (!isNativeMobile || !pcRemoteEnabled) return
@@ -127,26 +129,42 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
   async function probeComputer(grant: PCGrant, signal: AbortSignal) {
     const port = new URL(grant.wsUrl).port
     const result = { sessionId: '', port, token: '' }
-    const deadline = Date.now() + networkLimit(3000)
-    const socket = await PCRemoteConnection.connect(grant, undefined, undefined, undefined, undefined, deadline)
-    const close = () => socket.connection.close()
-    signal.addEventListener('abort', close, { once: true })
+    const limit = networkLimit(3000)
+    const started = Date.now()
+    const deadline = started + limit
     try {
-      if (signal.aborted) return []
-      const cache = isNativeMobile ? await readPCCatalogCache(grant.pcId) : { created: [] }
-      if (signal.aborted) return []
-      const fresh = decodePCCatalog(await socket.connection.request({ type: 'catalog', created: cache.created }, undefined, Math.max(0, deadline - Date.now())))
-      if (!fresh) throw new Error('目录响应无效')
-      if (signal.aborted) return []
-      const refreshed = refreshedPCCache(cache, fresh)
-      if (isNativeMobile) void writePCCatalogCache(grant.pcId, refreshed).catch(() => showToast('目录缓存保存失败'))
-      if (!signal.aborted) setPCDirectories(previous => ({
-        ...previous, [grant.pcId]: directoriesByActivity(fresh).map(directory => directory.path),
-      }))
-      return [{ ...result, ok: true, message: '电脑连接成功，目录已同步' }]
-    } finally {
-      signal.removeEventListener('abort', close)
-      close()
+      const socket = await PCRemoteConnection.connect(grant, undefined, undefined, undefined, undefined, deadline)
+      const close = () => socket.connection.close()
+      signal.addEventListener('abort', close, { once: true })
+      try {
+        if (signal.aborted) return []
+        const cache = isNativeMobile ? await readPCCatalogCache(grant.pcId) : { created: [] }
+        if (signal.aborted) return []
+        const fresh = decodePCCatalog(await socket.connection.request({ type: 'catalog', created: cache.created }, undefined, Math.max(0, deadline - Date.now())))
+        if (!fresh) throw new Error('目录响应无效')
+        if (signal.aborted) return []
+        const refreshed = refreshedPCCache(cache, fresh)
+        if (isNativeMobile) void writePCCatalogCache(grant.pcId, refreshed).catch(() => showToast('目录缓存保存失败'))
+        if (!signal.aborted) setPCDirectories(previous => ({
+          ...previous, [grant.pcId]: directoriesByActivity(fresh).map(directory => directory.path),
+        }))
+        const ok = { ...result, ok: true, reason: 'ok' as const, message: '电脑连接成功，目录已同步' }
+        recordPCProbe(`pc:${grant.pcId}`, grant.wsUrl, ok, { elapsedMs: Date.now() - started, timeoutMs: limit, online: !isNetworkOffline(), stage: 'catalog' })
+        return [ok]
+      } finally {
+        signal.removeEventListener('abort', close)
+        close()
+      }
+    } catch (cause) {
+      if (!signal.aborted) {
+        const message = networkReason(cause)
+        recordPCProbe(`pc:${grant.pcId}`, grant.wsUrl, {
+          ...result, ok: false, reason: message.includes('超时') ? 'timeout' : 'network_error', message,
+        }, {
+          elapsedMs: Date.now() - started, timeoutMs: limit, online: !isNetworkOffline(), stage: 'connect', reason: describeNetworkError(cause),
+        })
+      }
+      throw cause
     }
   }
 
@@ -978,6 +996,14 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
     onSave={async grant => {
       await pcGrants.save(grant)
       rememberComputer(grant)
+      setPCProbeResults(previous => {
+        const key = `catalog:${grant.pcId}`
+        const ip = new URL(grant.wsUrl).hostname
+        if (!previous[key] || previous[key]!.ip === ip) return previous
+        const next = { ...previous }
+        delete next[key]
+        return next
+      })
       setPCRemote(current => current?.pcId === grant.pcId ? grant : current)
       closeEditor()
     }} />
@@ -987,8 +1013,10 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
   const pairing = pcRemote && 'code' in pcRemote
   const onRemoteGrant = useCallback((grant: PCGrant) => {
     rememberComputer(grant)
-    if (pcRemote && 'code' in pcRemote) setPairingComplete(true)
-  }, [rememberComputer, pcRemote])
+    setPCProbeResults(previous => ({ ...previous, [`catalog:${grant.pcId}`]: { ip: new URL(grant.wsUrl).hostname, ok: true } }))
+    setPairingComplete(true)
+    setPCRemote(current => current?.pcId === grant.pcId ? grant : current)
+  }, [rememberComputer])
   let remotePage
   if (pcRemote) {
     if (!pairing) route = 'pc-remote'

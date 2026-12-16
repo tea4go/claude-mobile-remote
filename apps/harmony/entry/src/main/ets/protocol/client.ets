@@ -705,7 +705,7 @@ export class ProtocolClient {
         return
       case 'pong':
         if (this.stage !== 'READY' || this.pongAt === 0) { this.terminate('PROTOCOL_ERROR', makeError('protocol_error', 'unexpected pong')); return }
-        if (Date.now() - this.pongAt >= NETWORK_TIMEOUT_MS) { this.logConnection('heartbeat_timeout', NETWORK_TIMEOUT_MS); this.terminate('DISCONNECTED', makeError('heartbeat_timeout', '连接探活响应超过2秒，操作结果未知')); return }
+        if (Date.now() - this.pongAt >= NETWORK_TIMEOUT_MS) { this.logConnection('heartbeat_timeout', NETWORK_TIMEOUT_MS); this.terminate('DISCONNECTED', makeError('heartbeat_timeout', '连接探活响应超时，操作结果未知')); return }
         this.logConnection('pong', Date.now() - this.pongAt)
         this.pongAt = 0
         this.scheduleHeartbeat()

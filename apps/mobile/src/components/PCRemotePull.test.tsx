@@ -30,7 +30,7 @@ it('断线下拉直到重连失败提示出现才结束', async () => {
     await act(async () => { void pull().then(() => events.push('finished')) })
     expect(events).toEqual([])
     await act(async () => rejectConnect(new Error('电脑连接超时')))
-    expect(toast).toHaveBeenCalledExactlyOnceWith('请求超时')
+    expect(toast).toHaveBeenCalledExactlyOnceWith('连接超时，请检查网络、VPN 或电脑服务')
     expect(events).toEqual(['toast', 'finished'])
   } finally { Toast.clear(); vi.restoreAllMocks() }
 })
@@ -70,7 +70,7 @@ it('在线下拉遇到半开连接断开，等待 0ms 接力重连结果和提�
     await act(() => vi.advanceTimersByTimeAsync(1299))
     expect(events).toEqual([])
     await act(() => vi.advanceTimersByTimeAsync(1))
-    expect(toast).toHaveBeenCalledExactlyOnceWith('请求超时')
+    expect(toast).toHaveBeenCalledExactlyOnceWith('连接超时，请检查网络、VPN 或电脑服务')
     expect(events).toEqual(['toast', 'finished'])
   } finally { Toast.clear(); vi.restoreAllMocks(); vi.useRealTimers() }
 })

@@ -53,3 +53,45 @@ it.each(['ios', 'android'])('animates PC routes and allows editing during a pend
     vi.unstubAllGlobals()
   }
 })
+
+it('re-scanning an already paired PC at a new IP overwrites its saved address in place on Home', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false }))
+  vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('ios')
+  const oldGrant = { pcId: 'same-pc', pcName: 'Mac', displayName: '办公电脑', wsUrl: 'ws://192.0.2.10:8766/pc', deviceId: 'dev1', token: 'tok1' }
+  const newWsUrl = 'ws://192.0.2.20:8766/pc'
+  const newGrant = { ...oldGrant, wsUrl: newWsUrl }
+  vi.spyOn(pcGrants, 'list').mockResolvedValue([oldGrant])
+  const save = vi.spyOn(pcGrants, 'save').mockResolvedValue(undefined)
+  const qrPayload = JSON.stringify({ version: 1, scope: 'pc', pcId: 'same-pc', wsUrl: newWsUrl, code: '123456', expiresAt: new Date(Date.now() + 60000).toISOString() })
+  vi.spyOn(PCRemoteConnection, 'connect').mockImplementation(async credential => {
+    if (credential.wsUrl === oldGrant.wsUrl) throw new Error('offline')
+    return {
+      grant: newGrant,
+      connection: { close: vi.fn(), onDisconnect: vi.fn(), request: async () => ({ directories: [] }) } as unknown as PCRemoteConnection,
+    }
+  })
+  const native = {
+    scanner: { scan: vi.fn().mockResolvedValue(qrPayload) },
+    appState: { onForeground: vi.fn(() => () => {}) },
+    logic: {
+      restore: vi.fn().mockResolvedValue({ available: [], needsPairing: [] }),
+      saveScanned: vi.fn(),
+      rename: vi.fn(),
+      remove: vi.fn(),
+    },
+  }
+  try {
+    render(<App cache={null} experience={null} native={native as never} />)
+    await screen.findByText('192.0.2.10')
+    fireEvent.click(screen.getByRole('button', { name: '扫描二维码' }))
+    await waitFor(() => expect(save).toHaveBeenCalledWith(newGrant))
+    await screen.findByLabelText('返回首页')
+    fireEvent.click(screen.getByLabelText('返回首页'))
+    await screen.findByText('192.0.2.20')
+    expect(screen.queryByText('192.0.2.10')).toBeNull()
+    expect(screen.getAllByText('办公电脑')).toHaveLength(1)
+  } finally {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  }
+})

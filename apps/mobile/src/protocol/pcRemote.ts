@@ -1,6 +1,6 @@
-import { networkLimit, remaining } from './networkBudget'
+import { describeNetworkError, isNetworkOffline, networkLimit, remaining } from './networkBudget'
 import { nativeExperience } from '../native/experience'
-import { recordConnection, registerPCConnection } from '../debug/log'
+import { recordConnection, registerPCConnection, type ConnectionDetails } from '../debug/log'
 import type { Attachment, PermissionMode } from './types'
 import type { ActionResolution } from './client'
 const version = 1
@@ -134,16 +134,37 @@ export class PCRemoteConnection {
     this.socket = socket
     this.onEvent = onEvent
     socket.addEventListener('message', this.receive)
-    socket.addEventListener('close', () => { this.log('socket_closed', 'socket', '电脑连接已断开'); this.close() })
-    socket.addEventListener('error', () => { this.log('socket_error', 'socket', '电脑连接错误'); this.close() })
+    socket.addEventListener('close', (event) => {
+      const close = event as CloseEvent
+      const closeCode = typeof close?.code === 'number' ? close.code : undefined
+      const wasClean = typeof close?.wasClean === 'boolean' ? close.wasClean : undefined
+      this.log('socket_closed', 'socket', '电脑连接已断开', Date.now(), {
+        readyState: socket.readyState,
+        online: !isNetworkOffline(),
+        ...(closeCode !== undefined ? { closeCode } : {}),
+        ...(wasClean !== undefined ? { wasClean } : {}),
+        reason: closeCode !== undefined ? `WebSocket 已关闭（code=${closeCode}，clean=${Boolean(wasClean)}）` : 'WebSocket 已关闭',
+      })
+      this.close()
+    })
+    socket.addEventListener('error', () => {
+      this.log('socket_error', 'socket', '电脑连接错误', Date.now(), {
+        readyState: socket.readyState,
+        online: !isNetworkOffline(),
+        reason: `WebSocket 传输层错误（readyState=${socket.readyState}${isNetworkOffline() ? '，系统无网络' : ''}）`,
+      })
+      this.close()
+    })
   }
 
   debugContext() {
     return { target: this.target, connectionId: this.connectionId }
   }
 
-  private log(code: string, stage: string, message: string, started = Date.now()) {
-    recordConnection(message, this.target, Date.now() - started, { code, stage, connectionId: this.connectionId, protocolVersion: version })
+  private log(code: string, stage: string, message: string, started = Date.now(), extra?: Partial<ConnectionDetails>) {
+    recordConnection(message, this.target, Math.max(0, Date.now() - started), {
+      code, stage, connectionId: this.connectionId, protocolVersion: version, ...extra,
+    })
   }
 
   static async connect(
@@ -157,22 +178,51 @@ export class PCRemoteConnection {
     const wait = remaining(deadline, pcProbeLimit())
     const { pcId, wsUrl } = credential
     const connectionId = registerPCConnection(`pc:${pcId}`)
-    recordConnection('正在连接电脑', wsUrl, 0, { code: 'started', stage: 'socket', connectionId })
+    const started = Date.now()
+    recordConnection('正在连接电脑', wsUrl, 0, { code: 'started', stage: 'socket', connectionId, timeoutMs: wait, online: !isNetworkOffline() })
     let socket: WebSocket
     try { socket = connectSocket(wsUrl) } catch (error) {
-      recordConnection('无法创建连接', wsUrl, 0, { code: 'constructor_error', stage: 'socket', connectionId })
+      recordConnection('无法创建连接', wsUrl, Date.now() - started, {
+        code: 'constructor_error', stage: 'socket', connectionId, online: !isNetworkOffline(), reason: describeNetworkError(error),
+      })
       throw error
     }
     const connection = new PCRemoteConnection(socket, wsUrl, connectionId, onEvent)
     connection.onCatalogChanged = onCatalogChanged
     try {
       const grant = await new Promise<PCGrant>((resolve, reject) => {
-        const timer = setTimeout(() => { connection.log('connect_timeout', 'connect', '电脑连接超时'); reject(new Error('电脑连接超时')) }, wait)
-        const fail = () => { clearTimeout(timer); reject(new Error('电脑连接失败')) }
+        let opened = false
+        const timer = setTimeout(() => {
+          connection.log('connect_timeout', opened ? 'auth' : 'connect', '电脑连接超时', started, {
+            timeoutMs: wait,
+            readyState: socket.readyState,
+            online: !isNetworkOffline(),
+            reason: opened ? 'WebSocket 已建立，等待电脑验证响应超时' : 'WebSocket 握手超时（目标不可达、未连 VPN 或电脑服务未开启）',
+          })
+          reject(new Error('电脑连接超时'))
+        }, wait)
+        const fail = (event?: Event) => {
+          clearTimeout(timer)
+          const close = event as CloseEvent | undefined
+          const closeCode = typeof close?.code === 'number' ? close.code : undefined
+          const wasClean = typeof close?.wasClean === 'boolean' ? close.wasClean : undefined
+          connection.log('connect_failed', opened ? 'auth' : 'connect', '电脑连接失败', started, {
+            timeoutMs: wait,
+            readyState: socket.readyState,
+            online: !isNetworkOffline(),
+            ...(closeCode !== undefined ? { closeCode } : {}),
+            ...(wasClean !== undefined ? { wasClean } : {}),
+            reason: opened
+              ? `验证阶段连接关闭${closeCode !== undefined ? `（code=${closeCode}）` : ''}`
+              : `握手阶段连接失败${closeCode !== undefined ? `（code=${closeCode}）` : ''}（目标不可达、端口未开启或被拒绝）`,
+          })
+          reject(new Error('电脑连接失败'))
+        }
         socket.addEventListener('close', fail, { once: true })
         socket.addEventListener('open', () => {
+          opened = true
           onAuthenticating?.()
-          connection.log('socket_open', 'socket', '已连接电脑，正在验证')
+          connection.log('socket_open', 'socket', '已连接电脑，正在验证', started, { readyState: socket.readyState, online: !isNetworkOffline() })
           const auth = async () => {
             if ('token' in credential) {
               const reply = object(await connection.send({ type: 'auth', pcId, watchCatalog: onCatalogChanged ? true : undefined, deviceId: credential.deviceId, token: credential.token }, 'auth', remaining(deadline, pcProbeLimit())))
@@ -225,14 +275,18 @@ export class PCRemoteConnection {
     const stage = request.type
     const label = operationNames[stage]
     if (!requestId || this.socket.readyState !== 1 || this.pending.has(requestId)) {
-      this.log('pc_request_unavailable', stage, label + '：无法发送')
+      this.log('pc_request_unavailable', stage, label + '：无法发送', Date.now(), {
+        readyState: this.socket.readyState, online: !isNetworkOffline(), reason: `连接未就绪（readyState=${this.socket.readyState}）`,
+      })
       return Promise.reject(new Error('电脑请求无法发送'))
     }
     const started = Date.now()
-    this.log('pc_request_sent', stage, label + '：发起请求')
+    this.log('pc_request_sent', stage, label + '：发起请求', started, { timeoutMs })
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
-        this.log('pc_request_timeout', stage, label + '：超时', started)
+        this.log('pc_request_timeout', stage, label + '：超时', started, {
+          timeoutMs, readyState: this.socket.readyState, online: !isNetworkOffline(), reason: `${label}等待响应超时（可能网络中断或电脑未回复）`,
+        })
         this.pending.delete(requestId)
         reject(new Error('电脑请求结果未知'))
       }, timeoutMs)
@@ -278,7 +332,9 @@ export class PCRemoteConnection {
     }
     const reason = pending.stage === 'suggest_title' && typeof reply.error === 'string'
       ? titleErrors[reply.error] : undefined
-    this.log(failed ? 'pc_request_error' : 'pc_request_ok', pending.stage, operationNames[pending.stage] + (failed ? '：' + (reason ?? '电脑拒绝请求') : '：收到响应'), pending.started)
+    this.log(failed ? 'pc_request_error' : 'pc_request_ok', pending.stage, operationNames[pending.stage] + (failed ? '：' + (reason ?? '电脑拒绝请求') : '：收到响应'), pending.started, failed
+      ? { readyState: this.socket.readyState, online: !isNetworkOffline(), reason: `服务端返回错误（code=${reply.error}）` }
+      : undefined)
     if (typeof reply.error === 'string') pending.reject(new PCRemoteRequestError(reply.error, reason))
     else pending.resolve(reply.data)
   }

@@ -1,4 +1,4 @@
-import { timeoutMessage, networkToast, isMobilePlatform, networkDeadline, networkReason, remaining } from '../protocol/networkBudget'
+import { describeNetworkError, isNetworkOffline, offlineMessage, timeoutMessage, networkToast, isMobilePlatform, networkDeadline, networkReason, remaining } from '../protocol/networkBudget'
 import { RightOutline } from 'antd-mobile-icons'
 import MiddleEllipsisPath from './MiddleEllipsisPath'
 import { recordConnection, recordDomainDiagnostic } from '../debug/log'
@@ -191,6 +191,7 @@ export function PCRemotePage({ foregroundEvents, invitation, savedGrant, native,
     const deadline = attempt.deadline ?? networkDeadline()
     const budget = deadline === undefined ? undefined : Math.max(0, deadline - Date.now())
     const started = Date.now()
+    let phase = 'connect'
     function failAttempt(message: string) {
       watch.current = null
       setConnection(undefined)
@@ -207,8 +208,10 @@ export function PCRemotePage({ foregroundEvents, invitation, savedGrant, native,
       clearTimeout(retry)
       if (open) suppressedDisconnect.current = open
       open?.close()
-      failAttempt('电脑连接已断开')
-      recordConnection('电脑连接已断开', invitation.wsUrl, Date.now() - started, { code: 'network_offline', stage: 'socket' })
+      failAttempt('手机网络已断开，电脑连接中断')
+      recordConnection('手机网络已断开，电脑连接中断', invitation.wsUrl, Date.now() - started, {
+        code: 'network_offline', stage: phase, online: false, reason: '系统通知网络离线（offline）',
+      })
     }
     function failPair(cause?: unknown) {
       if (disposed) return
@@ -217,8 +220,11 @@ export function PCRemotePage({ foregroundEvents, invitation, savedGrant, native,
       clearTimeout(retry)
       if (open) suppressedDisconnect.current = open
       open?.close()
-      const message = networkReason(cause) === timeoutMessage ? timeoutMessage : '配对失败，请检查网络或验证码'
-      recordConnection(message, invitation.wsUrl, Date.now() - started, { code: 'pair_error', stage: 'pair' })
+      const resolved = networkReason(cause)
+      const message = resolved === offlineMessage ? offlineMessage : resolved === timeoutMessage ? timeoutMessage : '配对失败，请检查网络、VPN 或验证码'
+      recordConnection(message, invitation.wsUrl, Date.now() - started, {
+        code: 'pair_error', stage: phase, ...(budget !== undefined ? { timeoutMs: budget } : {}), online: !isNetworkOffline(), reason: describeNetworkError(cause),
+      })
       Toast.show(message)
       onBack()
     }
@@ -229,12 +235,20 @@ export function PCRemotePage({ foregroundEvents, invitation, savedGrant, native,
       clearTimeout(retry)
       if (open) suppressedDisconnect.current = open
       open?.close()
-      failAttempt(timeoutMessage)
-      recordConnection('请求超时', invitation.wsUrl, Date.now() - started, { code: 'connect_timeout', stage: 'connect' })
+      const message = isNetworkOffline() ? offlineMessage : timeoutMessage
+      failAttempt(message)
+      recordConnection(message, invitation.wsUrl, Date.now() - started, {
+        code: 'connect_timeout',
+        stage: phase,
+        timeoutMs: budget,
+        online: !isNetworkOffline(),
+        reason: `${phase} 阶段超过总预算未完成（${isNetworkOffline() ? '系统无网络' : '目标不可达、未连 VPN 或电脑未响应'}）`,
+      })
     }, budget)
     async function load() {
       try {
         if (native && !cacheLoaded.current) {
+          phase = 'cache'
           const saved = await readPCCatalogCache(invitation.pcId).catch(() => undefined)
           if (disposed) return
           if (saved) {
@@ -262,6 +276,7 @@ export function PCRemotePage({ foregroundEvents, invitation, savedGrant, native,
         const current = credential.current
         const original = 'deviceId' in current && savedGrant?.deviceId === current.deviceId && savedGrant.wsUrl === current.wsUrl
           ? savedGrant : current
+        phase = 'grant'
         const existing = savedGrant?.pcId === original.pcId ? savedGrant
           : native && 'code' in original ? await pcGrants.get(original.pcId) : null
         if (disposed) return
@@ -269,7 +284,8 @@ export function PCRemotePage({ foregroundEvents, invitation, savedGrant, native,
           ? { ...existing, wsUrl: original.wsUrl }
           : original
         const deadlineArg: [] | [number] = deadline === undefined ? [] : [deadline]
-        const onAuth = () => { if (!disposed && !attempt.silent) setAuthenticating(true) }
+        const onAuth = () => { phase = 'auth'; if (!disposed && !attempt.silent) setAuthenticating(true) }
+        phase = 'connect'
         const { connection, grant } = await PCRemoteConnection.connect(candidate, onEvent, undefined, onCatalogChanged, onAuth, ...deadlineArg).catch(cause => {
           if (disposed || candidate === original ||
               !(cause instanceof PCRemoteRequestError) || cause.code !== 'authorization_failed') throw cause
@@ -314,26 +330,43 @@ export function PCRemotePage({ foregroundEvents, invitation, savedGrant, native,
           }
         })
         autoRetryUsed.current = false
-        if (native) {
-          if ('code' in original) await pcGrants.save(grant)
-          else if (original.pcName !== grant.pcName || original.pcOS !== grant.pcOS) await pcGrants.save(grant).catch(() => {})
-        }
+        const finalGrant: PCGrant = existing?.displayName && !grant.displayName
+          ? { ...grant, displayName: existing.displayName }
+          : grant
+        const grantChanged = !existing ||
+          existing.wsUrl !== finalGrant.wsUrl ||
+          existing.deviceId !== finalGrant.deviceId ||
+          existing.token !== finalGrant.token ||
+          existing.pcName !== finalGrant.pcName ||
+          existing.pcOS !== finalGrant.pcOS ||
+          existing.displayName !== finalGrant.displayName
         if (disposed) return
         if (disconnected) return
         const restoreTarget = currentTarget.current
         if (!initialPair && !attempt.silent) setConnection(connection)
         try {
+          phase = 'catalog'
           const result = await fetchCatalog(connection, deadline)
           if (disposed || disconnected) return
           await applyCatalog(result)
           if (disposed || disconnected) return
-          credential.current = grant
-          onGrant(grant)
+          if (native && ('code' in original || grantChanged)) {
+            phase = 'save_grant'
+            if ('code' in original) await pcGrants.save(finalGrant)
+            else await pcGrants.save(finalGrant).catch(() => {})
+            recordConnection(existing ? '已覆盖本地电脑配对配置' : '已保存本地电脑配对配置', finalGrant.wsUrl, Date.now() - started, {
+              code: 'grant_saved', stage: 'save_grant', online: !isNetworkOffline(), ...connection.debugContext?.(),
+            })
+          }
+          if (disposed || disconnected) return
+          credential.current = finalGrant
+          onGrant(finalGrant)
           if (attempt.silent) {
             // Keep the offline view until the PC and the selected session have replied.
             const session = currentTarget.current
             let readonly = false
             if (session) {
+              phase = 'subscribe'
               try {
                 await subscribe(connection, session, deadline)
               } catch (cause) {
@@ -373,6 +406,9 @@ export function PCRemotePage({ foregroundEvents, invitation, savedGrant, native,
         } catch (cause) {
           if (disposed || disconnected) return
           if (initialPair) { failPair(cause); return }
+          recordConnection((currentTarget.current ? '无法恢复会话连接：' : '同步目录失败：') + networkReason(cause), invitation.wsUrl, Date.now() - started, {
+            code: 'load_error', stage: phase, ...(budget !== undefined ? { timeoutMs: budget } : {}), online: !isNetworkOffline(), reason: describeNetworkError(cause), ...open?.debugContext?.(),
+          })
           if (isMobilePlatform()) {
             disposed = true
             if (open) suppressedDisconnect.current = open
@@ -389,9 +425,13 @@ export function PCRemotePage({ foregroundEvents, invitation, savedGrant, native,
         disposed = true
         if (open) suppressedDisconnect.current = open
         open?.close()
-        failAttempt(cause instanceof PCRemoteRequestError && cause.code === 'authorization_failed'
+        const message = cause instanceof PCRemoteRequestError && cause.code === 'authorization_failed'
           ? '电脑授权失败，请检查验证码或重新配对'
-          : isMobilePlatform() ? '连接电脑失败：' + networkReason(cause) : '无法连接电脑或读取目录')
+          : isMobilePlatform() ? '连接电脑失败：' + networkReason(cause) : '无法连接电脑或读取目录'
+        recordConnection(message, invitation.wsUrl, Date.now() - started, {
+          code: 'load_error', stage: phase, ...(budget !== undefined ? { timeoutMs: budget } : {}), online: !isNetworkOffline(), reason: describeNetworkError(cause),
+        })
+        failAttempt(message)
       } finally {
         clearTimeout(timer)
         if (!disposed) setRefreshing(false)
@@ -413,7 +453,8 @@ export function PCRemotePage({ foregroundEvents, invitation, savedGrant, native,
     if (activeCheck.current && activeCheck.current.socket === socket) return activeCheck.current.task
     const session = currentTarget.current
     const deadline = networkDeadline()
-    lastAttemptStarted.current = Date.now()
+    const checkStarted = Date.now()
+    lastAttemptStarted.current = checkStarted
     let finishHandoff: (() => void) | undefined
     const handoff = waitForHandoff ? new Promise<void>(resolve => { finishHandoff = resolve }) : undefined
     const entry: NonNullable<typeof activeCheck.current> = {
@@ -450,7 +491,16 @@ export function PCRemotePage({ foregroundEvents, invitation, savedGrant, native,
       setOnlineDirectories([])
       setConnection(undefined)
       dispatch(connectionFailed({ kind: 'disconnected' }))
-      reportError('刷新失败：' + networkReason(cause))
+      const message = '刷新失败：' + networkReason(cause)
+      recordConnection(message, invitation.wsUrl, Date.now() - checkStarted, {
+        code: 'wake_check_failed',
+        stage: 'catalog',
+        ...(deadline !== undefined ? { timeoutMs: Math.max(0, deadline - checkStarted) } : {}),
+        online: !isNetworkOffline(),
+        reason: describeNetworkError(cause),
+        ...socket.debugContext?.(),
+      })
+      reportError(message)
       socket.close()
     }).finally(() => {
       if (activeCheck.current === entry) activeCheck.current = null

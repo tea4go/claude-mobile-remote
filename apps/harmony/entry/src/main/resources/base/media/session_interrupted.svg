@@ -1,14 +1,6 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 10 10" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
-    <title>被中断</title>
-    <g id="确定" stroke="none" stroke-width="1" fill="none" fill-rule="evenodd">
-        <g id="01-会话列表-当前主机" transform="translate(-58, -628)" stroke="#C42121" stroke-width="1.2">
-            <g id="会话卡片-3" transform="translate(24, 587)">
-                <g id="编组-15" transform="translate(34, 41)">
-                    <circle id="椭圆形" cx="5" cy="5" r="4.4"></circle>
-                    <line x1="1.21428571" y1="5" x2="8.94018555" y2="5" id="直线-7" stroke-linecap="round"></line>
-                </g>
-            </g>
-        </g>
-    </g>
+<svg viewBox="0 0 10 10" xmlns="http://www.w3.org/2000/svg" stroke="#C42121" stroke-width="1.2" fill="none">
+  <title>被中断</title>
+  <circle cx="5" cy="5" r="4.4"></circle>
+  <line x1="4.99985" y1="3.296875" x2="4.99985" y2="5" stroke-linecap="round"></line>
+  <circle cx="5" cy="6.7" r="0.6" fill="#C42121" stroke="none"/>
 </svg>

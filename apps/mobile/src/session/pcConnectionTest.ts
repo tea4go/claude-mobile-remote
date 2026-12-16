@@ -1,4 +1,4 @@
-import { networkLimit } from '../protocol/networkBudget'
+import { isNetworkOffline, networkLimit, offlineMessage, timeoutMessage } from '../protocol/networkBudget'
 import { Capacitor, CapacitorHttp } from '@capacitor/core'
 import { replacePCIP } from '../native/pcProfiles'
 
@@ -30,9 +30,10 @@ export async function testPCConnection(ip: string, signal: AbortSignal): Promise
     return result('ok', 'PC 探测连接成功', response.status)
   } catch (error) {
     if (signal.aborted) return result('cancelled', '测试已取消')
+    if (isNetworkOffline()) return result('network_error', offlineMessage)
     return error instanceof Error && error.message === 'timeout'
-      ? result('timeout', '请求超时')
-      : result('network_error', 'PC 探测连接失败：网络请求失败，具体原因未提供')
+      ? result('timeout', timeoutMessage)
+      : result('network_error', 'PC 探测连接失败：网络请求失败，请检查网络、VPN 或电脑服务')
   } finally {
     clearTimeout(timer)
     if (abort) signal.removeEventListener('abort', abort)

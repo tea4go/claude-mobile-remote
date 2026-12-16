@@ -421,7 +421,7 @@ test('PC address changes require the same PC and a matching successful device au
   assert.equal(closed, 2)
 })
 
-test('PC scan waits for authentication, reuses grants, and reports connection failures', async () => {
+test('PC scan waits for authentication and initial catalog, reuses grants, and reports connection failures', async () => {
   let mode = 'reuse', requests = [], closed = 0
   const { pairPC } = loader({ '@kit.BasicServicesKit': { deviceInfo: { marketName: 'Phone' } }, '@kit.NetworkKit': {
     webSocket: { createWebSocket: () => {
@@ -431,8 +431,10 @@ test('PC scan waits for authentication, reuses grants, and reports connection fa
         async connect(_url, options) { assert.equal(options, undefined); queueMicrotask(() => mode === 'offline' ? listeners.error({ code: 2301007, message: 'private detail' }) : listeners.open()); return true },
         async send(raw) {
           const req = JSON.parse(raw); requests.push(req)
-          const data = req.type === 'pair' ? { deviceId: 'new-device', token: 'new-token' } : { pcName: 'Desktop' }
-          const error = mode === 'fallback' && req.type === 'auth' ? 'authorization_failed' : undefined
+          const data = req.type === 'pair' ? { deviceId: 'new-device', token: 'new-token' } :
+            req.type === 'catalog' ? { directories: [{ path: '/work', sessions: [] }] } : { pcName: 'Desktop' }
+          const error = (mode === 'fallback' && req.type === 'auth') ? 'authorization_failed' :
+            (mode === 'catalog_error' && req.type === 'catalog') ? 'catalog_unavailable' : undefined
           queueMicrotask(() => listeners.message(null, JSON.stringify({ version: 1, requestId: req.requestId, data, error })))
           return true
         },
@@ -442,14 +444,20 @@ test('PC scan waits for authentication, reuses grants, and reports connection fa
   } })('native/pcPairing')
   const invitation = { version: 1, scope: 'pc', pcId: 'pc', wsUrl: 'ws://pc.test/pc', code: 'one-time', expiresAt: '' }
   const saved = { ...invitation, deviceId: 'old-device', token: 'old-token' }
-  assert.equal((await pairPC(invitation, saved)).deviceId, 'old-device')
-  assert.deepEqual(requests.map(req => req.type), ['auth'])
+  const reused = await pairPC(invitation, saved)
+  assert.equal(reused.grant.deviceId, 'old-device')
+  assert.equal(reused.directories.length, 1)
+  assert.deepEqual(requests.map(req => req.type), ['auth', 'catalog'])
   mode = 'fallback'; requests = []
-  assert.equal((await pairPC(invitation, saved)).deviceId, 'new-device')
-  assert.deepEqual(requests.map(req => req.type), ['auth', 'pair'])
+  const paired = await pairPC(invitation, saved)
+  assert.equal(paired.grant.deviceId, 'new-device')
+  assert.equal(paired.directories.length, 1)
+  assert.deepEqual(requests.map(req => req.type), ['auth', 'pair', 'catalog'])
+  mode = 'catalog_error'; requests = []
+  await assert.rejects(pairPC(invitation, saved), /无法读取电脑目录/)
   mode = 'offline'
   await assert.rejects(pairPC(invitation), /无法连接电脑/)
-  assert.equal(closed, 4)
+  assert.equal(closed, 5)
 })
 
 // Run the production page's event handlers with native services replaced.
@@ -661,7 +669,7 @@ test('refresh replaces sessions in an expanded PC directory after a desktop chan
 })
 
 
-test('a manual catalog pull joins the current read and reconnects once if that socket fails', async () => {
+test('a manual catalog pull joins the current read and degrades cleanly if that socket fails', async () => {
   const page = pcPageForTest()
   page.testLifecycle.active(true); page.testLifecycle.setAccountAuthorized(true)
   page.mounted = page.ready = true
@@ -673,11 +681,12 @@ test('a manual catalog pull joins the current read and reconnects once if that s
   page.pullCatalog(); page.pullCatalog()
   assert.equal(page.refreshing, true); assert.equal(reads, 1)
   fail(new Error('timeout')); await active
-  assert.equal(connects, 1); assert.equal(closes, 1); assert.equal(page.refreshing, false)
+  assert.equal(connects, 0); assert.equal(closes, 1); assert.equal(page.ready, false); assert.equal(page.refreshing, false)
+  assert.equal(page.toasts.length, 1)
   page.socket = { close: async () => { closes++ } }; page.ready = true
   const automatic = page.refresh(false)
   fail(new Error('timeout')); await automatic
-  assert.equal(connects, 1); assert.equal(closes, 1, 'background polling must not trigger a reconnect loop')
+  assert.equal(connects, 0); assert.equal(closes, 1, 'background polling must not trigger a reconnect loop')
 })
 
 test('PC detail and directory browsing require a current Account Kit authorization', async () => {
@@ -720,7 +729,7 @@ test('PC title request rejects at five seconds', async t => {
 })
 
 for (const browsing of [false, true]) {
-  test(`resuming the ${browsing ? 'directory browser' : 'recent picker'} only authenticates and validates on create`, async t => {
+  test(`resuming the ${browsing ? 'directory browser' : 'recent picker'} preserves view while probing and validates on create`, async t => {
     t.mock.timers.enable({ apis: ['setInterval'] })
     const page = pcPageForTest()
     const lifecycle = page.testLifecycle
@@ -745,11 +754,11 @@ for (const browsing of [false, true]) {
     page.pathInput = '/draft'; page.hiddenDirectories = true
     requests.length = 0
     lifecycle.active(false); lifecycle.active(true)
-    assert.equal(page.ready, false)
+    assert.equal(page.ready, true, 'background suspend keeps confirmed state until foreground probe settles')
     assert.deepEqual(requests, [])
     lifecycle.setAccountAuthorized(true); await connected
     t.mock.timers.tick(10000)
-    assert.deepEqual(requests, ['auth'])
+    assert.deepEqual(requests, ['auth', 'catalog'])
     assert.equal(page.ready, true)
     assert.deepEqual(page.onlinePaths, ['/work'])
     assert.equal(page.listing, before)
@@ -757,7 +766,7 @@ for (const browsing of [false, true]) {
     assert.equal(page.browsing, browsing); assert.equal(page.choosingDirectory, true)
     page.open = (_path, id) => { page.opened = id }
     await page.create(browsing ? '/other' : '/work')
-    assert.deepEqual(requests.slice(1, 3), [browsing ? 'browse_directory' : 'catalog', 'create'])
+    assert.deepEqual(requests.slice(2, browsing ? 4 : 3), browsing ? ['browse_directory', 'create'] : ['create'])
     assert.equal(page.opened, 'new')
   })
 }
@@ -899,7 +908,7 @@ test('PC reconnect shares two seconds across authentication, catalog and detail'
   }
 })
 
-test('home probes start together and ignore results from a superseded refresh', async t => {
+test('home probes start together, stay silent on success, and report failure on both manual and silent refresh', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const source = fs.readFileSync(path.join(root, 'pages/QuickPairForm.ets'), 'utf8')
   const methods = ['refreshComputers', 'finishPCRefresh', 'testComputer'].map(name => {
@@ -907,61 +916,80 @@ test('home probes start together and ignore results from a superseded refresh', 
     return source.slice(start, source.indexOf('\n  }', start) + 4)
   })
   const js = ts.transpile('class Home { ' + methods.join('\n') + ' }', { target: ts.ScriptTarget.ES2022 })
+  const { TIMEOUT_MESSAGE, OFFLINE_MESSAGE, networkToast } = loader()('protocol/networkTimeout')
   const calls = []
   const messages = []
   const home = vm.runInNewContext(js + '\nnew Home()', {
     promptAction: { showToast: ({ message }) => messages.push(message) },
-    setTimeout, clearTimeout, LIST_REFRESH_MS: 2000,
+    setTimeout, clearTimeout, LIST_REFRESH_MS: 1500, NETWORK_TIMEOUT_MS: 1500, TIMEOUT_MESSAGE, OFFLINE_MESSAGE,
+    isNetworkOffline: () => false, networkToast,
     http: { createHttp: () => ({ destroy() {} }) },
-    lookupPC: host => new Promise(resolve => calls.push(() => resolve({ pcId: host })))
+    lookupPC: host => new Promise((resolve, reject) => calls.push({ resolve: () => resolve({ pcId: host }), reject }))
   })
   home.computerHost = pc => pc.key
   home.refreshGeneration = 0
+  home.probePending = []
+  home.pendingPCs = []
   home.computers = ['a', 'b'].map(key => ({ key, address: key }))
   home.pcProbes = []
   home.refreshComputers()
   assert.equal(calls.length, 2)
   home.refreshComputers()
-  calls[0](); calls[1](); await Promise.resolve()
+  calls[0].resolve(); calls[1].resolve(); await Promise.resolve()
   assert.equal(home.pcProbes.length, 0)
-  calls[3](); await Promise.resolve()
+  calls[3].resolve(); await Promise.resolve()
   assert.equal(home.refreshing, true)
-  calls[2](); await Promise.resolve()
+  calls[2].resolve(); await Promise.resolve()
   assert.equal(home.refreshing, false)
   assert.equal(home.pcProbes.length, 2)
+  assert.equal(messages.length, 0, 'successful refresh must be silent')
   home.refreshComputers()
-  calls[4](); await Promise.resolve()
-  t.mock.timers.tick(1999)
+  calls[4].resolve(); await Promise.resolve()
+  t.mock.timers.tick(1499)
   assert.equal(home.refreshing, true)
   t.mock.timers.tick(1)
   assert.equal(home.refreshing, false)
   assert.equal(home.pendingPCs.length, 0)
-  calls[5](); await Promise.resolve()
+  calls[5].resolve(); await Promise.resolve()
   assert.equal(home.pcProbes.length, 1)
   assert.equal(home.pcProbes[0].key, 'a')
-  assert.equal(messages.length, 2)
-  assert.match(messages[0], /成功.*2 台/)
-  assert.match(messages[1], /在线 1.*失败 1.*超时/)
+  // Partial success (1 succeeded, 1 timed out): stay silent so status icons communicate per-PC state.
+  assert.equal(messages.length, 0)
+  // Manual refresh where ALL PCs fail shows 1 Toast.
+  home.refreshComputers()
+  t.mock.timers.tick(1500)
+  assert.equal(messages.length, 1)
+  assert.equal(messages[0], TIMEOUT_MESSAGE)
+  // Silent foreground refresh keeps refreshing=false and pendingPCs=[] (no yellow flash),
+  // stays silent on success, and STILL shows 1 Toast when ALL probes fail.
   home.refreshComputers(false)
-  calls[6](); calls[7](); await Promise.resolve()
+  assert.equal(home.refreshing, false)
+  assert.equal(home.pendingPCs.length, 0)
+  calls[8].resolve(); calls[9].resolve(); await Promise.resolve()
+  assert.equal(messages.length, 1)
+  home.refreshComputers(false)
+  assert.equal(home.refreshing, false)
+  assert.equal(home.pendingPCs.length, 0)
+  t.mock.timers.tick(1500)
   assert.equal(messages.length, 2)
-
+  assert.equal(messages[1], TIMEOUT_MESSAGE)
 })
 
-test('offline catalog pull stops at two seconds even when a connection is already pending', t => {
+test('offline catalog pull stops at 1.5 seconds even when a connection is already pending', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const page = pcPageForTest()
   page.testLifecycle.active(true); page.testLifecycle.setAccountAuthorized(true)
   page.mounted = true
-  page.socket = {}
+  page.socket = { close: async () => {} }
+  page.connect = () => {}
   page.refreshing = true
   page.pullCatalog()
-  t.mock.timers.tick(1999)
+  t.mock.timers.tick(1499)
   assert.equal(page.refreshing, true)
   t.mock.timers.tick(1)
   assert.equal(page.refreshing, false)
   assert.equal(page.toasts.length, 1)
-  assert.match(page.toasts[0], /刷新.*超时/)
+  assert.equal(page.toasts[0], '连接超时，请检查网络、VPN 或电脑服务')
   assert.equal(page.manualRefreshPending, false)
 })
 
@@ -971,14 +999,14 @@ test('HTTP timeout covers the whole request even if the native client never reso
   let completed = false
   const result = withinNetworkTimeout(new Promise(() => {})).finally(() => { completed = true })
   const rejected = assert.rejects(result, /超时/)
-  t.mock.timers.tick(1999)
+  t.mock.timers.tick(1499)
   await Promise.resolve()
   assert.equal(completed, false)
   t.mock.timers.tick(1)
   await rejected
 })
 
-test('a stalled online catalog pull ends without waiting for background reconnection', async t => {
+test('a stalled online catalog pull ends at 1.5s without waiting for background reconnection', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const page = pcPageForTest()
   page.testLifecycle.active(true); page.testLifecycle.setAccountAuthorized(true)
@@ -988,28 +1016,106 @@ test('a stalled online catalog pull ends without waiting for background reconnec
   let attempts = 0
   page.connect = () => { attempts++ }
   page.pullCatalog()
-  t.mock.timers.tick(2000)
+  t.mock.timers.tick(1500)
   assert.equal(page.refreshing, false)
   assert.equal(page.manualRefreshPending, false)
-  assert.equal(attempts, 1)
+  assert.equal(page.ready, false)
+  assert.equal(attempts, 0)
+  assert.deepEqual(page.toasts, ['连接超时，请检查网络、VPN 或电脑服务'])
 })
 
-test('catalog pull reports success once, hides unknown remote errors and suppresses retry spam', async () => {
+test('catalog pull is silent on success, hides unknown remote errors and never swallows repeated failures', async () => {
   const page = pcPageForTest()
   page.testLifecycle.active(true); page.testLifecycle.setAccountAuthorized(true)
   page.mounted = page.ready = true
+  page.socket = { close: async () => {} }
   page.invitation = { pcId: 'pc' }
   page.send = async () => JSON.stringify({ data: { directories: [] } })
   page.pullCatalog()
   await new Promise(resolve => setImmediate(resolve))
   await page.refresh(false)
-  assert.deepEqual(page.toasts, ['会话列表刷新成功'])
+  assert.deepEqual(page.toasts, [])
   page.connect = () => {}
   page.send = async () => { throw new Error('private response') }
   page.pullCatalog()
   await new Promise(resolve => setImmediate(resolve))
   page.reportConnection('连接失败')
   assert.equal(page.toasts.length, 2)
-  assert.match(page.toasts[1], /刷新失败/)
-  assert.doesNotMatch(page.toasts[1], /private/)
+  assert.match(page.toasts[0], /刷新失败/)
+  assert.doesNotMatch(page.toasts[0], /private/)
+  assert.match(page.toasts[1], /连接电脑失败/)
+})
+
+test('repeated offline foreground wake-ups each show one timeout toast within 1.5s', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 10000 })
+  const page = pcPageForTest()
+  const lifecycle = page.testLifecycle
+  lifecycle.active(true); lifecycle.setAccountAuthorized(true)
+  page.invitation = { pcId: 'pc', wsUrl: 'ws://pc.test:8766/pc' }
+  let initialDone = false
+  page.connect = (deadline, silent) => {
+    page.silentAttempt = silent
+    page.socket = { close: async () => {} }
+    if (!initialDone) { initialDone = true; page.ready = true; return }
+    page.retry = setTimeout(() => {
+      page.reportConnection('连接超时，请检查网络、VPN 或电脑服务')
+      page.stop()
+    }, Math.max(0, deadline - Date.now()))
+  }
+  page.aboutToAppear()
+  await Promise.resolve()
+  assert.equal(page.ready, true)
+  lifecycle.active(false); lifecycle.active(true); lifecycle.setAccountAuthorized(true)
+  assert.equal(page.ready, true)
+  t.mock.timers.tick(1500)
+  assert.equal(page.ready, false)
+  assert.equal(page.toasts.length, 1)
+  assert.equal(page.toasts[0], '连接超时，请检查网络、VPN 或电脑服务')
+  // Second offline wake-up must ALSO show a Toast (never suppressed by previous failure).
+  lifecycle.active(false); lifecycle.active(true); lifecycle.setAccountAuthorized(true)
+  t.mock.timers.tick(1500)
+  assert.equal(page.toasts.length, 2)
+  assert.equal(page.toasts[1], '连接超时，请检查网络、VPN 或电脑服务')
+  clearInterval(page.catalogTimer)
+})
+
+test('structured debugLog records diagnostics without leaking secrets and SessionStatusIcon animates both busy states', () => {
+  const { debugLog } = loader()('debug/log')
+  debugLog.clear()
+  debugLog.connection(1, 'ws://pc.test:8766/pc?token=secret-token', 'catalog', 1502, 'connect_timeout', 1500, '', 's1', {
+    timeoutMs: 1500, online: true, closeCode: 1006, reason: '等待电脑响应超时'
+  })
+  const output = debugLog.text()
+  assert.match(output, /阶段=catalog/)
+  assert.match(output, /耗时=1502ms/)
+  assert.match(output, /等待上限=1500ms/)
+  assert.match(output, /\[网络\]: 在线/)
+  assert.match(output, /\[关闭码\]: 1006/)
+  assert.match(output, /\[原因\]: 等待电脑响应超时/)
+  assert.doesNotMatch(output, /secret-token/)
+  const pageSource = fs.readFileSync(path.join(root, 'pages/PCCatalogPage.ets'), 'utf8')
+  assert.match(pageSource, /this\.status !== 'processing' && this\.status !== 'needCheck'/)
+})
+
+test('buildPCWsUrl formats edited PC addresses offline without probing and storage overwrites pcId in place', () => {
+  const { buildPCWsUrl } = loader()('native/pcLookup')
+  assert.equal(buildPCWsUrl('ws://192.0.2.10:8766/pc', '192.0.2.20'), 'ws://192.0.2.20:8766/pc')
+  assert.equal(buildPCWsUrl('ws://192.0.2.10:8766/pc', '192.0.2.20:9999'), 'ws://192.0.2.20:9999/pc')
+  assert.equal(buildPCWsUrl('wss://192.0.2.10:8766/pc', '192.0.2.20'), 'wss://192.0.2.20:8766/pc')
+  assert.equal(buildPCWsUrl('ws://192.0.2.10:8766/pc', '[::1]'), 'ws://[::1]:8766/pc')
+  assert.throws(() => buildPCWsUrl('ws://192.0.2.10:8766/pc', 'bad host'), /有效/)
+  const shellSource = fs.readFileSync(path.join(root, 'pages/AppShell.ets'), 'utf8')
+  assert.doesNotMatch(shellSource, /verifyPCAddress\(/)
+  assert.match(shellSource, /buildPCWsUrl\(pc\.wsUrl, profile\.ip\)/)
+  assert.match(shellSource, /item\.key === result\.grant\.pcId \? \{ key: item\.key, name: item\.name, ip: authority \}/)
+})
+
+test('DebugPanel back and right-swipe closes only the panel without navigating underlying pages', () => {
+  const shellSource = fs.readFileSync(path.join(root, 'pages/AppShell.ets'), 'utf8')
+  const pcSource = fs.readFileSync(path.join(root, 'pages/PCCatalogPage.ets'), 'utf8')
+  const debugBackIndex = shellSource.indexOf('if (this.debugOpen) { this.debugOpen = false; return true }')
+  const pcBackIndex = shellSource.indexOf('if (this.pcPair !== null)')
+  assert.ok(debugBackIndex > 0 && pcBackIndex > 0 && debugBackIndex < pcBackIndex, 'debugOpen must take priority over pcPair in onBack')
+  assert.match(shellSource, /\.enabled\(!this\.debugOpen\)\s*\n\s*\.hitTestBehavior\(this\.debugOpen \? HitTestMode\.None : HitTestMode\.Default\)/)
+  assert.match(pcSource, /\.onBackPressed\(\(\) => \{\s*\n\s*if \(nativeLifecycle\.debugBack\?\.\(\)\) return true/)
 })

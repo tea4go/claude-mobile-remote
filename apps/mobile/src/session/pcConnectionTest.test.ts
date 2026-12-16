@@ -46,5 +46,5 @@ test.each(['ios', 'android'])('%s 原生 HTTP 卡住时 1.5 秒结束探测', as
   vi.mocked(CapacitorHttp.get).mockImplementation(() => new Promise(() => {}))
   const task = testPCConnection('192.0.2.1', new AbortController().signal)
   await vi.advanceTimersByTimeAsync(1500)
-  expect(await task).toMatchObject({ reason: 'timeout', message: '请求超时' })
+  expect(await task).toMatchObject({ reason: 'timeout', message: '连接超时，请检查网络、VPN 或电脑服务' })
 })

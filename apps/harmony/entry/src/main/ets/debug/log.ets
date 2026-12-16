@@ -1,6 +1,35 @@
 import type { SessionDiagnostic } from '../protocol/types'
-export type LogCode = 'network_lost' | 'network_monitor_failed' | 'target' | 'connect' | 'socket_open' | 'socket_connect_result' | 'socket_open_error' | 'socket_event_error' | 'hello_send_result' | 'hello_send_error' | 'hello_response' | 'hello_response_error' | 'authenticated' | 'subscribed' | 'ready' | 'closed' | 'socket_error' | 'protocol_error' | 'pairing_invalid' | 'connect_timeout' | 'auth_timeout' | 'subscribe_timeout' | 'snapshot_timeout' | 'ping' | 'ping_send_result' | 'ping_send_error' | 'pong' | 'heartbeat_timeout' | 'legacy' | 'command' | 'command_accepted' | 'command_rejected' | 'command_unknown' | 'reconnect' | 'background' | 'host' | 'pc_probe_ok' | 'pc_probe_failed'
-export interface LogEntry { time: number; code: LogCode; detail: string; target?: string; sessionId?: string; pcName?: string }
+export type LogCode = 'network_lost' | 'network_monitor_failed' | 'target' | 'connect' | 'socket_open' | 'socket_connect_result' | 'socket_open_error' | 'socket_event_error' | 'hello_send_result' | 'hello_send_error' | 'hello_response' | 'hello_response_error' | 'authenticated' | 'subscribed' | 'ready' | 'closed' | 'socket_error' | 'protocol_error' | 'pairing_invalid' | 'connect_timeout' | 'connect_failed' | 'auth_timeout' | 'subscribe_timeout' | 'snapshot_timeout' | 'ping' | 'ping_send_result' | 'ping_send_error' | 'pong' | 'heartbeat_timeout' | 'legacy' | 'command' | 'command_accepted' | 'command_rejected' | 'command_unknown' | 'reconnect' | 'background' | 'host' | 'pc_probe_ok' | 'pc_probe_failed' | 'pc_probe_timeout' | 'wake_check_failed' | 'load_error' | 'pair_error' | 'pc_lookup_timeout' | 'pc_lookup_error'
+export interface LogEntry {
+  time: number
+  code: LogCode
+  detail: string
+  target?: string
+  sessionId?: string
+  pcName?: string
+  stage?: string
+  elapsedMs?: number
+  timeoutMs?: number
+  online?: boolean
+  httpStatus?: number
+  closeCode?: number
+  reason?: string
+}
+export interface ProbeLogMeta {
+  elapsedMs?: number
+  timeoutMs?: number
+  stage?: string
+  online?: boolean
+  httpStatus?: number
+  reason?: string
+  timedOut?: boolean
+}
+export interface ConnectionLogMeta {
+  timeoutMs?: number
+  online?: boolean
+  closeCode?: number
+  reason?: string
+}
 export class DebugLog {
   private nextConnectionId: number = 0
   enabled: boolean = false
@@ -11,23 +40,55 @@ export class DebugLog {
   setEnabled(value: boolean): void { this.enabled = value; this.emit() }
   clear(): void { this.entries = []; this.emit() }
   list(): Array<LogEntry> { return this.entries.slice().reverse() }
-  text(): string { return this.list().map((item: LogEntry) => `${new Date(item.time).toISOString()} ${item.code} ${item.detail}${item.target ? ' [' + (item.code.startsWith('pc_probe') ? 'HTTP' : 'WS') + ']: ' + item.target : ''}${item.sessionId ? ' [session]: ' + item.sessionId : ''}`).join('\n') }
+  text(): string {
+    return this.list().map((item: LogEntry) => {
+      const parts: string[] = [new Date(item.time).toISOString(), item.code, item.detail]
+      if (item.target) parts.push(`[${item.code.startsWith('pc_probe') || item.code.startsWith('pc_lookup') ? 'HTTP' : 'WS'}]: ${item.target}`)
+      if (item.sessionId) parts.push(`[session]: ${item.sessionId}`)
+      if (item.stage) parts.push(`[阶段]: ${item.stage}`)
+      if (item.elapsedMs !== undefined) parts.push(`[耗时]: ${item.elapsedMs}ms`)
+      if (item.timeoutMs !== undefined) parts.push(`[上限]: ${item.timeoutMs}ms`)
+      if (item.httpStatus !== undefined) parts.push(`[HTTP状态]: ${item.httpStatus}`)
+      if (item.closeCode !== undefined) parts.push(`[关闭码]: ${item.closeCode}`)
+      if (item.online !== undefined) parts.push(`[网络]: ${item.online ? '在线' : '离线'}`)
+      if (item.reason) parts.push(`[原因]: ${item.reason}`)
+      return parts.join(' ')
+    }).join('\n')
+  }
   record(code: LogCode, value: number = 0, sessionId: string = ''): void {
     const detail = connectionMetric(code, value)
     this.entries.push({ time: Date.now(), code, detail, sessionId }); if (this.entries.length > 200) this.entries.shift(); this.emit()
   }
   beginConnection(): number { return ++this.nextConnectionId }
-  connection(id: number, raw: string, stage: string, elapsedMs: number, code: LogCode, value: number, detail: string, sessionId: string = ''): void {
-    const path = /^(?:wss?):\/\/[^/?#]+(\/ws|\/session\/v1)(?:[?#]|$)/.exec(raw)?.[1] ?? ''
-    const route = path === '/session/v1' ? '7330 会话入口' : '会话直连'
+  connection(id: number, raw: string, stage: string, elapsedMs: number, code: LogCode, value: number, detail: string, sessionId: string = '', meta?: ConnectionLogMeta): void {
+    const path = /^(?:wss?):\/\/[^/?#]+(\/ws|\/session\/v1|\/pc)(?:[?#]|$)/.exec(raw)?.[1] ?? ''
+    const route = path === '/session/v1' ? '7330 会话入口' : path === '/pc' ? 'PC 级入口' : '会话直连'
     const metric = connectionMetric(code, value)
-    this.entries.push({ time: Date.now(), code, target: this.safeLogTarget(raw), sessionId,
-      detail: `连接 #${id} ${this.target(raw)}${path} | ${route} | 阶段=${stage} | 耗时=${elapsedMs}ms${metric.length > 0 ? ' | ' + metric : ''}${detail.length > 0 ? ' | ' + detail : ''}` })
+    const entry: LogEntry = {
+      time: Date.now(), code, target: this.safeLogTarget(raw), sessionId, stage, elapsedMs,
+      detail: `连接 #${id} ${this.target(raw)}${path} | ${route} | 阶段=${stage} | 耗时=${elapsedMs}ms${metric.length > 0 ? ' | ' + metric : ''}${detail.length > 0 ? ' | ' + detail : ''}`
+    }
+    if (meta?.timeoutMs !== undefined) entry.timeoutMs = meta.timeoutMs
+    if (meta?.online !== undefined) entry.online = meta.online
+    if (meta?.closeCode !== undefined) entry.closeCode = meta.closeCode
+    if (meta?.reason) entry.reason = meta.reason
+    this.entries.push(entry)
     if (this.entries.length > 200) this.entries.shift()
     this.emit()
   }
-  pcProbe(url: string, pcName: string, detail: string, ok: boolean): void {
-    this.entries.push({ time: Date.now(), code: ok ? 'pc_probe_ok' : 'pc_probe_failed', target: this.safeLogTarget(url), pcName, detail })
+  pcProbe(url: string, pcName: string, detail: string, ok: boolean, meta?: ProbeLogMeta): void {
+    const entry: LogEntry = {
+      time: Date.now(),
+      code: ok ? 'pc_probe_ok' : meta?.timedOut ? 'pc_probe_timeout' : 'pc_probe_failed',
+      target: this.safeLogTarget(url), pcName, detail
+    }
+    if (meta?.stage) entry.stage = meta.stage
+    if (meta?.elapsedMs !== undefined) entry.elapsedMs = meta.elapsedMs
+    if (meta?.timeoutMs !== undefined) entry.timeoutMs = meta.timeoutMs
+    if (meta?.online !== undefined) entry.online = meta.online
+    if (meta?.httpStatus !== undefined) entry.httpStatus = meta.httpStatus
+    if (meta?.reason) entry.reason = meta.reason
+    this.entries.push(entry)
     if (this.entries.length > 200) this.entries.shift()
     this.emit()
   }
@@ -74,6 +135,7 @@ export function logDescription(code: LogCode): string {
   switch (code) {
     case 'pc_probe_ok': return 'PC 探测连接成功'
     case 'pc_probe_failed': return 'PC 探测连接失败'
+    case 'pc_probe_timeout': return 'PC 探测连接超时'
     case 'connect': return '开始连接 WebSocket'
     case 'socket_open': return '传输已建立，开始配对认证'
     case 'socket_connect_result': return '建连请求结果'
@@ -86,10 +148,16 @@ export function logDescription(code: LogCode): string {
     case 'authenticated': return '认证成功，等待订阅'
     case 'subscribed': return '订阅成功，等待状态快照'
     case 'ready': return '快照校验通过，连接就绪'
-    case 'connect_timeout': return '连接超时（2秒），检查网络/VPN与目标地址'
-    case 'auth_timeout': return '认证超时（2秒）'
-    case 'subscribe_timeout': return '订阅超时（2秒）'
-    case 'snapshot_timeout': return '快照同步超时（2秒）'
+    case 'connect_timeout': return '连接电脑超时，请检查网络、VPN 或电脑服务'
+    case 'connect_failed': return '连接电脑失败'
+    case 'auth_timeout': return '认证超时'
+    case 'subscribe_timeout': return '订阅超时'
+    case 'snapshot_timeout': return '快照同步超时'
+    case 'wake_check_failed': return '前台连接检查失败'
+    case 'load_error': return '同步电脑状态失败'
+    case 'pair_error': return '电脑配对失败'
+    case 'pc_lookup_timeout': return '查询电脑服务超时'
+    case 'pc_lookup_error': return '查询电脑服务失败'
     case 'ping': return '发起应用层心跳'
     case 'ping_send_result': return '心跳发送结果'
     case 'ping_send_error': return '心跳发送异常'

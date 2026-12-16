@@ -125,6 +125,14 @@ it.each(['ios', 'android'])('%s shares a 1.5-second deadline across connect, aut
     const long = expect(connection.request({ type: 'catalog' }, undefined, 15000)).rejects.toThrow('电脑请求结果未知')
     await vi.advanceTimersByTimeAsync(1500)
     await long
+    const timeoutEntry = debugLog.getSnapshot().entries.findLast(entry => entry.code === 'pc_request_timeout')
+    expect(timeoutEntry).toMatchObject({
+      stage: 'catalog',
+      timeoutMs: 1500,
+      readyState: 1,
+      online: true,
+      reason: expect.stringContaining('同步目录等待响应超时'),
+    })
   } finally {
     socket.close()
     platform.mockRestore()

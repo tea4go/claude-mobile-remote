@@ -1,4 +1,4 @@
-import { bounded, networkDeadline, networkLimit, remaining } from '../protocol/networkBudget'
+import { bounded, describeNetworkError, isNetworkOffline, networkDeadline, networkLimit, remaining } from '../protocol/networkBudget'
 import { CapacitorHttp } from '@capacitor/core'
 import { recordConnection } from '../debug/log'
 import { validPairingAddress } from './recentPairingAddresses'
@@ -12,19 +12,31 @@ function lookupURL(address: string, protocol: string) {
   return url
 }
 
+export function buildPCGrantURL(currentWsUrl: string, address: string): string {
+  const current = new URL(currentWsUrl)
+  const url = lookupURL(address, current.protocol)
+  url.protocol = current.protocol
+  url.pathname = current.pathname || '/pc'
+  return url.href
+}
+
 export async function findPCAddress(address: string, protocol: string, deadline = networkDeadline()): Promise<PCAddress> {
   const url = lookupURL(address, protocol)
   const started = Date.now()
-  const log = (code: string, message: string) => recordConnection(message, url.href, Date.now() - started, { code, stage: 'http' })
+  let limit = networkLimit(3000)
+  const log = (code: string, message: string, extra?: { reason?: string; httpStatus?: number }) => recordConnection(message, url.href, Date.now() - started, {
+    code, stage: 'http', timeoutMs: limit, online: !isNetworkOffline(), ...extra,
+  })
   log('pc_lookup_started', '正在查询电脑服务')
   let response
   try {
-    const limit = remaining(deadline, networkLimit(3000))
+    limit = remaining(deadline, networkLimit(3000))
     const task = CapacitorHttp.get({ url: url.href, connectTimeout: limit, readTimeout: limit, disableRedirects: true })
     response = await (deadline === undefined ? task : bounded(task, limit))
-  } catch {
-    log('pc_lookup_error', '电脑服务查询失败')
-    throw new Error('无法连接电脑，请检查网络和 PC 级远程服务')
+  } catch (cause) {
+    const timedOut = cause instanceof Error && cause.message.includes('超时')
+    log(timedOut ? 'pc_lookup_timeout' : 'pc_lookup_error', timedOut ? '查询电脑服务超时' : '电脑服务查询失败', { reason: describeNetworkError(cause) })
+    throw new Error(timedOut ? '电脑连接超时' : '无法连接电脑，请检查网络和 PC 级远程服务')
   }
   let data: unknown = response.data
   if (typeof data === 'string') {
@@ -49,8 +61,11 @@ async function probePairing(address: string, requestId: 'request_pair_code' | 'i
     const socket = new WebSocket(url.href)
     function finish(pcId?: string, timedOut = false) {
       const code = pcId ? 'pc_lookup_ok' : timedOut ? 'pc_lookup_timeout' : 'pc_lookup_error'
-      recordConnection(pcId ? '已找到电脑服务' : timedOut ? '连接超时' : '电脑服务查询失败',
-        url.href, Date.now() - started, { code, stage: requestId })
+      recordConnection(pcId ? '已找到电脑服务' : timedOut ? '查询电脑服务超时' : '电脑服务查询失败',
+        url.href, Date.now() - started, {
+          code, stage: requestId, timeoutMs: limit, online: !isNetworkOffline(),
+          ...(!pcId ? { reason: timedOut ? 'WebSocket 查询电脑服务超时（目标不可达、未连 VPN 或电脑未开启）' : 'WebSocket 查询电脑服务失败或连接被关闭' } : {}),
+        })
       clearTimeout(timer)
       socket.onopen = socket.onmessage = socket.onerror = socket.onclose = null
       socket.close()

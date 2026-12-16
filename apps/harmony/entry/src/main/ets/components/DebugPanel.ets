@@ -15,7 +15,8 @@ export struct DebugPanel {
   private startScale: number = 1
   private readonly levels: string[] = ['DEBUG', 'INFO', 'NOTICE', 'WARN', 'ERROR']
   private rank(item: LogEntry): number {
-    if (this.isError(item) || item.code === 'pc_probe_failed') return 4
+    if (this.isError(item) || item.code === 'pc_probe_failed' || item.code === 'pc_probe_timeout' ||
+      item.code === 'connect_failed' || item.code === 'wake_check_failed') return 4
     if (item.code === 'closed' || item.code === 'network_lost') return 3
     if (item.code === 'ready' || item.code === 'pc_probe_ok' || item.code === 'pairing_invalid') return 2
     if (item.code === 'command' || item.code === 'ping_send_result') return 0
@@ -24,12 +25,26 @@ export struct DebugPanel {
   private fields(item: LogEntry): string {
     const session = this.sessions.find((value: SessionRecord) => value.sessionId === item.sessionId)
     const profile = session === undefined ? undefined : this.profiles.find((value: PCProfile) => value.key === sessionPCKey(session))
-    let result = item.target ? ` [${item.code.startsWith('pc_probe') ? 'HTTP' : 'WS'}]: ${item.target}` : ''
+    let result = item.target ? ` [${item.code.startsWith('pc_probe') || item.code.startsWith('pc_lookup') ? 'HTTP' : 'WS'}]: ${item.target}` : ''
     const name = item.pcName ?? profile?.name ?? session?.pcName
     if (name) result += ` [PC]: ${name}`
     if (item.target) { const match = /^(?:https?|wss?):\/\/([^/]+)/.exec(item.target); if (match) result += ` [IP]: ${match[1]}` }
     if (session?.projectCwd) result += ` [目录]: ${session.projectCwd}`
     if (item.sessionId) result += ` [session]: ${item.sessionId}`
+    if (item.stage) result += ` [阶段]: ${item.stage}`
+    if (item.elapsedMs !== undefined || item.timeoutMs !== undefined) {
+      const timing: string[] = []
+      if (item.elapsedMs !== undefined) timing.push(`耗时 ${item.elapsedMs}ms`)
+      if (item.timeoutMs !== undefined) timing.push(`上限 ${item.timeoutMs}ms`)
+      result += ` [计时]: ${timing.join(' / ')}`
+    }
+    const statusParts: string[] = []
+    if (item.httpStatus !== undefined) statusParts.push(`HTTP ${item.httpStatus}`)
+    if (item.closeCode !== undefined) statusParts.push(`closeCode=${item.closeCode}`)
+    if (item.online === false) statusParts.push('系统离线')
+    else if (item.online === true) statusParts.push('系统在线')
+    if (statusParts.length > 0) result += ` [状态]: ${statusParts.join(' · ')}`
+    if (item.reason) result += ` [原因]: ${item.reason}`
     return result
   }
   @State private entries: Array<LogEntry> = []

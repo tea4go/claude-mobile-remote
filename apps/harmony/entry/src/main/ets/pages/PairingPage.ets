@@ -91,17 +91,16 @@ export struct PairingPage {
       if (!this.editOpen) { BuildFooter() }
     }.width('100%').height('100%').backgroundColor(PAGE_BACKGROUND)
     if (this.editingTest) {
-      Stack() {
+      Stack({ alignContent: Alignment.Center }) {
         LoadingProgress().width(36).height(36).color(PRIMARY).accessibilityText('正在测试连接')
       }.width('100%').height('100%').backgroundColor('#40000000').hitTestBehavior(HitTestMode.Block)
     }
     if (this.connecting() || this.saving) {
-      Stack() {
+      Stack({ alignContent: Alignment.Center }) {
       Column({ space: 14 }) {
         LoadingProgress().width(36).height(36).color(Color.White)
-        Text(this.scanning ? '正在扫码…' : this.saving ? '正在保存…' : '正在连接…').fontColor(Color.White)
-        Button('取消').enabled(!this.saving).onClick(() => this.onCancel())
-      }.padding(24).backgroundColor('#cc202020').borderRadius(12)
+        Text(this.scanning ? '正在扫码…' : this.saving ? '正在连接电脑…' : '正在连接…').fontColor(Color.White).fontSize(14)
+      }.constraintSize({ minWidth: 200 }).padding({ left: 28, right: 28, top: 24, bottom: 24 }).backgroundColor('#cc202020').borderRadius(12).alignItems(HorizontalAlign.Center)
       }.width('100%').height('100%').backgroundColor('#01000000').hitTestBehavior(HitTestMode.Block)
     }
     }.width('100%').height('100%').hitTestBehavior(HitTestMode.Default)

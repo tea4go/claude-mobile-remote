@@ -333,7 +333,7 @@ test.each(['ios', 'android'])('%s 手动刷新失败只提示一次，重试成�
     expect(button).toBeDisabled()
     await act(() => vi.advanceTimersByTimeAsync(1))
     expect(button).toBeEnabled()
-    expect(toast).toHaveBeenCalledExactlyOnceWith('请求超时')
+    expect(toast).toHaveBeenCalledExactlyOnceWith('连接超时，请检查网络、VPN 或电脑服务')
     fireEvent.click(button)
     await act(() => vi.advanceTimersByTimeAsync(0))
     expect(probe).toHaveBeenCalledTimes(2)
@@ -360,18 +360,45 @@ test('iOS 首页多台电脑同时探测，1.5 秒内每次进入与回前台失
     expect(screen.getByRole('button', { name: '刷新电脑状态' })).toBeEnabled()
     await act(() => vi.advanceTimersByTimeAsync(1500))
     expect(toast).toHaveBeenCalledTimes(1)
-    expect(toast).toHaveBeenLastCalledWith('请求超时')
+    expect(toast).toHaveBeenLastCalledWith('连接超时，请检查网络、VPN 或电脑服务')
     act(() => { foregroundEvents.dispatchEvent(new Event('resume')) })
     expect(probe).toHaveBeenCalledTimes(6)
     expect(screen.getByRole('button', { name: '刷新电脑状态' })).toBeEnabled()
     await act(() => vi.advanceTimersByTimeAsync(1500))
     expect(toast).toHaveBeenCalledTimes(2)
-    expect(toast).toHaveBeenLastCalledWith('请求超时')
+    expect(toast).toHaveBeenLastCalledWith('连接超时，请检查网络、VPN 或电脑服务')
     fireEvent.click(screen.getByRole('button', { name: '刷新电脑状态' }))
     await act(() => vi.advanceTimersByTimeAsync(1500))
     expect(toast).toHaveBeenCalledTimes(3)
-    expect(toast).toHaveBeenLastCalledWith('请求超时')
+    expect(toast).toHaveBeenLastCalledWith('连接超时，请检查网络、VPN 或电脑服务')
     expect(screen.getByRole('button', { name: '刷新电脑状态' })).toBeEnabled()
+  } finally {
+    Toast.clear()
+    toast.mockRestore()
+    os.mockRestore()
+    vi.useRealTimers()
+  }
+})
+
+test('iOS 首页批量探测只要有任意一台成功就不弹错误 Toast，全部失败才弹一次', async () => {
+  vi.useFakeTimers()
+  const os = vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('ios')
+  const toast = vi.spyOn(Toast, 'show')
+  const okProbe = vi.fn(async () => [{ sessionId: '', ok: true, port: '8766', token: '', message: '电脑连接成功' }])
+  const failProbe = vi.fn(() => new Promise<never>(() => {}))
+  try {
+    render(<PCList revisedHome pairingHome refreshOnEntry sessions={[]}
+      catalogComputers={[
+        { id: 'ok-pc', name: 'PC OK', address: '192.0.2.1', directories: [], open: vi.fn(), test: okProbe },
+        { id: 'bad-pc', name: 'PC Bad', address: '192.0.2.2', directories: [], open: vi.fn(), test: failProbe },
+      ]}
+      onSelect={vi.fn()} onEdit={vi.fn()} onRemove={vi.fn()} onTest={vi.fn()} />)
+    await act(() => vi.advanceTimersByTimeAsync(1500))
+    expect(toast).not.toHaveBeenCalled()
+    // 手动点刷新，仍然一台成功一台失败 -> 依旧不弹 Toast
+    fireEvent.click(screen.getByRole('button', { name: '刷新电脑状态' }))
+    await act(() => vi.advanceTimersByTimeAsync(1500))
+    expect(toast).not.toHaveBeenCalled()
   } finally {
     Toast.clear()
     toast.mockRestore()

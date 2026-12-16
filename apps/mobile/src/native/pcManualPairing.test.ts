@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { CapacitorHttp } from '@capacitor/core'
 import { PCRemoteConnection } from '../protocol/pcRemote'
-import { findPairingPC, findPCAddress, verifyPCGrantAddress } from './pcManualPairing'
+import { buildPCGrantURL, findPairingPC, findPCAddress, verifyPCGrantAddress } from './pcManualPairing'
 
 vi.mock('@capacitor/core', async original => ({
   ...await original<typeof import('@capacitor/core')>(), CapacitorHttp: { get: vi.fn() },
@@ -79,4 +79,12 @@ it('uses the QR websocket endpoint when HTTP lookup fails', async () => {
     await expect(findPairingPC('192.0.2.10')).resolves.toEqual({ pcId: 'pc', digits: 6, wsUrl: 'ws://192.0.2.10:8766/pc' })
     expect(close).toHaveBeenCalledOnce()
   } finally { vi.unstubAllGlobals() }
+})
+
+it('builds updated PC WebSocket URLs locally while preserving protocol and path', () => {
+  expect(buildPCGrantURL('ws://192.0.2.10:8766/pc', '192.0.2.20')).toBe('ws://192.0.2.20:8766/pc')
+  expect(buildPCGrantURL('ws://192.0.2.10:8766/pc', '192.0.2.20:9999')).toBe('ws://192.0.2.20:9999/pc')
+  expect(buildPCGrantURL('wss://192.0.2.10:8766/pc', '192.0.2.20')).toBe('wss://192.0.2.20:8766/pc')
+  expect(buildPCGrantURL('ws://192.0.2.10:8766/pc', '[::1]:9000')).toBe('ws://[::1]:9000/pc')
+  expect(() => buildPCGrantURL('ws://192.0.2.10:8766/pc', 'bad host')).toThrow('请输入有效的电脑 IP')
 })

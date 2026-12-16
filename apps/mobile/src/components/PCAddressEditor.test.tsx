@@ -1,14 +1,19 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { expect, it, vi } from 'vitest'
+import { beforeEach, expect, it, vi } from 'vitest'
 import { verifyPCGrantAddress } from '../native/pcManualPairing'
 import { PCAddressEditor } from './PCAddressEditor'
 
-vi.mock('../native/pcManualPairing', () => ({ verifyPCGrantAddress: vi.fn() }))
+vi.mock('../native/pcManualPairing', async original => ({
+  ...await original<typeof import('../native/pcManualPairing')>(),
+  verifyPCGrantAddress: vi.fn(),
+}))
 
-it('only saves a verified address and leaves the editor open on failure', async () => {
-  const grant = { pcId: 'pc', wsUrl: 'ws://192.0.2.10:8766/pc', deviceId: 'device', token: 'fixture' }
-  const updated = { ...grant, wsUrl: 'ws://192.0.2.11:8766/pc' }
-  vi.mocked(verifyPCGrantAddress).mockRejectedValueOnce(new Error('无法连接电脑')).mockResolvedValueOnce(updated)
+beforeEach(() => {
+  vi.mocked(verifyPCGrantAddress).mockReset()
+})
+
+it('saves a valid edited IP immediately without requiring live connection verification', async () => {
+  const grant = { pcId: 'pc', displayName: '客厅', wsUrl: 'ws://192.0.2.10:8766/pc', deviceId: 'device', token: 'fixture' }
   const onSave = vi.fn().mockResolvedValue(undefined)
   render(<PCAddressEditor grant={grant} onSave={onSave} onClose={vi.fn()} />)
 
@@ -16,15 +21,25 @@ it('only saves a verified address and leaves the editor open on failure', async 
   expect(input).toHaveValue('192.0.2.10:8766')
   fireEvent.change(input, { target: { value: '192.0.2.11' } })
   fireEvent.click(screen.getByRole('button', { name: '确认' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('无法连接电脑')
-  expect(onSave).not.toHaveBeenCalled()
-  expect(input).toHaveValue('192.0.2.11')
 
-  fireEvent.click(screen.getByRole('button', { name: '确认' }))
-  await waitFor(() => expect(onSave).toHaveBeenCalledWith(updated))
+  await waitFor(() => expect(onSave).toHaveBeenCalledWith({ ...grant, wsUrl: 'ws://192.0.2.11:8766/pc' }))
+  expect(verifyPCGrantAddress).not.toHaveBeenCalled()
 })
 
-it('probes without saving and keeps the local display name when the port changes', async () => {
+it('rejects invalid IP format locally and leaves the editor open', async () => {
+  const grant = { pcId: 'pc', wsUrl: 'ws://192.0.2.10:8766/pc', deviceId: 'device', token: 'fixture' }
+  const onSave = vi.fn().mockResolvedValue(undefined)
+  render(<PCAddressEditor grant={grant} onSave={onSave} onClose={vi.fn()} />)
+
+  const input = screen.getByRole('textbox', { name: 'PC IP地址' })
+  fireEvent.change(input, { target: { value: 'not-an-ip' } })
+  fireEvent.click(screen.getByRole('button', { name: '确认' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('请输入有效 IP，可附带端口')
+  expect(onSave).not.toHaveBeenCalled()
+  expect(verifyPCGrantAddress).not.toHaveBeenCalled()
+})
+
+it('probes via verifyPCGrantAddress without saving and saves edited name and port directly', async () => {
   const grant = { pcId: 'pc', pcName: 'Mac', wsUrl: 'ws://192.0.2.10:8766/pc', deviceId: 'device', token: 'fixture' }
   const updated = { ...grant, wsUrl: 'ws://192.0.2.10:9999/pc' }
   vi.mocked(verifyPCGrantAddress).mockResolvedValue(updated)
@@ -34,7 +49,9 @@ it('probes without saving and keeps the local display name when the port changes
   fireEvent.change(screen.getByRole('textbox', { name: 'PC IP地址' }), { target: { value: '192.0.2.10:9999' } })
   fireEvent.click(screen.getByRole('button', { name: /测试连接/ }))
   await screen.findByText('电脑连接成功')
+  expect(verifyPCGrantAddress).toHaveBeenCalledTimes(1)
   expect(save).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: '确认' }))
   await waitFor(() => expect(save).toHaveBeenCalledWith({ ...updated, displayName: '书房' }))
+  expect(verifyPCGrantAddress).toHaveBeenCalledTimes(1)
 })

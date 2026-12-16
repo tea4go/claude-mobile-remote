@@ -1,4 +1,4 @@
-import { networkToast, networkTimeoutMs, isMobilePlatform, networkDeadline } from '../protocol/networkBudget'
+import { networkToast, networkTimeoutMs, isMobilePlatform, networkDeadline, timeoutMessage } from '../protocol/networkBudget'
 import { PairingRefresh } from './pairingRefresh'
 import { useMemo, useEffect, useRef, useState, isValidElement, type ReactNode } from 'react'
 import { Button, Input, PullToRefresh, SpinLoading, Toast } from 'antd-mobile'
@@ -110,7 +110,7 @@ export default function QuickPairForm({ heading, onPCPair, onPair, disabled = fa
     const interrupted = () => request.current
       ? '验证码配对连接已断开，请重新获取验证码'
       : opened ? '已连接电脑，但未能获取验证码。请检查电脑端配对窗口后重试' : unavailable
-    timer.current = setTimeout(() => fail(isMobilePlatform() ? '请求超时' : opened ? '电脑未及时返回验证码，请检查电脑端配对窗口后重试' : `连接电脑超时（${url.host}）。请核对 IP、远程服务和手机网络`), deadline === undefined ? 8000 : Math.max(0, deadline - Date.now()))
+    timer.current = setTimeout(() => fail(isMobilePlatform() ? timeoutMessage : opened ? '电脑未及时返回验证码，请检查电脑端配对窗口后重试' : `连接电脑超时（${url.host}）。请核对 IP、远程服务和手机网络`), deadline === undefined ? 8000 : Math.max(0, deadline - Date.now()))
     s.onopen = () => {
       if (socket.current !== s) return
       opened = true

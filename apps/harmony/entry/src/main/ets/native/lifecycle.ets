@@ -2,6 +2,7 @@ import type { common, Want } from '@kit.AbilityKit'
 
 class NativeLifecycle {
   context: common.UIAbilityContext | null = null
+  debugBack: (() => boolean) | null = null
   onBack: (() => boolean) | null = null
   pcBack: (() => boolean) | null = null
   detailBack: (() => boolean) | null = null

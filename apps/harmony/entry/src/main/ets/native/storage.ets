@@ -149,9 +149,19 @@ export class NativeStorage implements PairingRecordStorage {
   }
   private updateComputer(id: string, grant?: PCInvitation): Promise<PCInvitation[]> {
     return this.serial(async () => {
-      const computers = (await this.readComputers()).filter((item: PCInvitation) => item.pcId !== id)
-      if (grant) computers.push(grant)
-      else await this.remove(this.root + '/catalog-' + await this.key(id))
+      const existing = await this.readComputers()
+      let computers: PCInvitation[]
+      if (grant) {
+        let replaced = false
+        computers = existing.map((item: PCInvitation) => {
+          if (item.pcId === id) { replaced = true; return grant }
+          return item
+        })
+        if (!replaced) computers.push(grant)
+      } else {
+        computers = existing.filter((item: PCInvitation) => item.pcId !== id)
+        await this.remove(this.root + '/catalog-' + await this.key(id))
+      }
       await this.ensureKey()
       const nonce = cryptoFramework.createRandom().generateRandomSync(12).data
       const cipher = await this.crypt('pc-grants', encoder.encodeInto(JSON.stringify(computers)), nonce, true)

@@ -1,4 +1,4 @@
-import { LIST_REFRESH_MS, NETWORK_TIMEOUT_MS, remainingTimeout, withinNetworkTimeout } from '../protocol/networkTimeout'
+import { describeNetworkError, isNetworkOffline, LIST_REFRESH_MS, NETWORK_TIMEOUT_MS, networkToast, OFFLINE_MESSAGE, remainingTimeout, TIMEOUT_MESSAGE, withinNetworkTimeout } from '../protocol/networkTimeout'
 import { findPairingPC, lookupPC, PCAddress } from '../native/pcLookup'
 import { pcInvitation, PCInvitation } from '../protocol/pcInvitation'
 import { HomeButton } from '../components/HomeButton'
@@ -45,9 +45,8 @@ struct LoadingDialog {
   build() {
     Column({ space: 14 }) {
       LoadingProgress().width(36).height(36).color(Color.White)
-      Text('正在连接…').fontColor(Color.White)
-      Button('取消').onClick(() => this.onCancel())
-    }.padding(24).backgroundColor('#cc202020').borderRadius(12)
+      Text('正在连接…').fontColor(Color.White).fontSize(14)
+    }.constraintSize({ minWidth: 200 }).padding({ left: 28, right: 28, top: 24, bottom: 24 }).backgroundColor('#cc202020').borderRadius(12).alignItems(HorizontalAlign.Center)
   }
 }
 
@@ -149,23 +148,28 @@ export struct QuickPairForm {
   }
 
   private manualProbe: boolean = false
+  private probePending: string[] = []
   private probeFailures: string[] = []
+  private probeTotal: number = 0
   private refreshComputers(manual: boolean = true): void {
     this.manualProbe = manual
     this.probeFailures = []
     clearTimeout(this.refreshTimer)
     const generation = ++this.refreshGeneration
-    this.pendingPCs = this.computers.map((computer: PCGroup) => computer.key)
-    this.refreshing = this.pendingPCs.length > 0
-    if (!this.refreshing) {
+    const keys = this.computers.map((computer: PCGroup) => computer.key)
+    this.probeTotal = keys.length
+    this.probePending = keys
+    this.pendingPCs = manual ? keys.slice() : []
+    this.refreshing = manual && keys.length > 0
+    if (keys.length === 0) {
       if (manual) promptAction.showToast({ message: '暂无已配对电脑' })
       return
     }
     this.refreshTimer = setTimeout(() => {
       if (generation !== this.refreshGeneration) return
-      this.pcProbes = this.pcProbes.filter((probe: PCProbeResult) => !this.pendingPCs.includes(probe.key))
+      this.pcProbes = this.pcProbes.filter((probe: PCProbeResult) => !this.probePending.includes(probe.key))
       this.refreshGeneration++
-      for (const key of this.pendingPCs.slice()) this.finishPCRefresh(key, '连接超时（2 秒）')
+      for (const key of this.probePending.slice()) this.finishPCRefresh(key, TIMEOUT_MESSAGE)
     }, LIST_REFRESH_MS)
     this.computers.forEach((computer: PCGroup) => this.testComputer(computer, generation))
   }
@@ -177,16 +181,20 @@ export struct QuickPairForm {
 
   private finishPCRefresh(key: string, reason: string = ''): void {
     if (reason) this.probeFailures.push(reason)
+    this.probePending = this.probePending.filter((pending: string) => pending !== key)
     this.pendingPCs = this.pendingPCs.filter((pending: string) => pending !== key)
-    this.refreshing = this.pendingPCs.length > 0
-    if (this.refreshing) return
+    if (this.probePending.length > 0) return
+    this.refreshing = false
     clearTimeout(this.refreshTimer)
     const failed = this.probeFailures.length
-    const online = this.pcProbes.filter((item: PCProbeResult) => item.reachable && this.computers.some((pc: PCGroup) => pc.key === item.key)).length
-    if (failed > 0) {
-      const reasons = Array.from(new Set<string>(this.probeFailures)).join('、')
-      promptAction.showToast({ message: '电脑列表刷新完成，在线 ' + online + '，失败 ' + failed + '：' + reasons })
-    } else if (this.manualProbe) promptAction.showToast({ message: '电脑列表刷新成功，在线 ' + online + ' 台' })
+    if (this.probeTotal > 0 && failed === this.probeTotal && !this.disabled) {
+      const message = isNetworkOffline() ? OFFLINE_MESSAGE
+        : this.probeFailures.some((item: string) => item.includes('超时')) ? TIMEOUT_MESSAGE
+        : failed === 1 && this.probeFailures[0].includes('授权') ? '电脑授权失效，请重新配对'
+        : failed === 1 ? '无法连接电脑，请检查 VPN 或电脑服务'
+        : `${failed} 台电脑连接失败，请检查网络或电脑服务`
+      promptAction.showToast({ message })
+    }
   }
 
   @State private testingPC: string = ''
@@ -246,26 +254,38 @@ export struct QuickPairForm {
       const probe: PCProbeResult = { key: computer.key, host, reachable }
       this.pcProbes = this.pcProbes.filter((item: PCProbeResult) => item.key !== computer.key).concat([probe])
       if (silent) { this.finishPCRefresh(computer.key, reachable ? '' : result); return }
-      if (!reachable) promptAction.showToast({ message: result })
+      if (!reachable) promptAction.showToast({ message: networkToast(result) })
       this.testedHost = host
       this.testedName = this.computerName(computer)
       this.testResult = result
       this.testResultOK = reachable
     }
     if (computer.address) {
-      void lookupPC(host, computer.secure).then((pc: PCAddress) => finish(pc.pcId === computer.key ? 'PC 探测连接成功' : '该地址属于另一台电脑', pc.pcId === computer.key))
+      void lookupPC(host, computer.secure, Date.now() + NETWORK_TIMEOUT_MS).then((pc: PCAddress) => finish(pc.pcId === computer.key ? 'PC 探测连接成功' : '该地址属于另一台电脑', pc.pcId === computer.key))
         .catch((cause: Error) => finish(cause.message))
       return
     }
     const url = 'http://' + (/^\[.*\]:\d+$|^[^:]+:\d+$/.test(host) ? host : host + ':7330') + '/healthz'
+    const started = Date.now()
     withinNetworkTimeout(socket.request(url, { method: http.RequestMethod.GET, connectTimeout: NETWORK_TIMEOUT_MS, readTimeout: NETWORK_TIMEOUT_MS, maxRedirects: 0 }))
       .then((response: http.HttpResponse) => {
         if (!silent && this.probe !== socket) return
         const message = pcHealthMessage(response.responseCode, typeof response.result === 'string' ? response.result : JSON.stringify(response.result))
         const valid = message === 'PC 探测连接成功'
-        debugLog.pcProbe(url, this.computerName(computer), message, valid)
+        debugLog.pcProbe(url, this.computerName(computer), message, valid, {
+          stage: 'http', elapsedMs: Date.now() - started, timeoutMs: NETWORK_TIMEOUT_MS, online: !isNetworkOffline(), httpStatus: response.responseCode
+        })
         finish(message, valid)
-      }).catch(() => { if (silent || this.probe === socket) { debugLog.pcProbe(url, this.computerName(computer), 'PC 探测连接失败：网络请求失败或超时', false); finish('PC 探测连接失败：网络请求失败或超时') } })
+      }).catch((cause: Error) => {
+        if (silent || this.probe === socket) {
+          const timedOut = cause?.message?.includes('超时') === true
+          const toast = isNetworkOffline() ? OFFLINE_MESSAGE : timedOut ? TIMEOUT_MESSAGE : '无法连接电脑，请检查 VPN 或电脑服务'
+          debugLog.pcProbe(url, this.computerName(computer), toast, false, {
+            stage: 'http', elapsedMs: Date.now() - started, timeoutMs: NETWORK_TIMEOUT_MS, online: !isNetworkOffline(), timedOut, reason: describeNetworkError(cause?.message || '')
+          })
+          finish(toast)
+        }
+      })
   }
 
   private discovery: number = 0
@@ -317,6 +337,7 @@ export struct QuickPairForm {
     this.cancelProbe()
     clearTimeout(this.refreshTimer)
     this.refreshGeneration++
+    this.probePending = []
     this.pendingPCs = []
     this.refreshing = false
   }
@@ -338,14 +359,15 @@ export struct QuickPairForm {
   private fail(message: string): void {
     this.stop()
     this.clearTestResult()
-    this.error = message
-    promptAction.showToast({ message })
+    const formatted = networkToast(message)
+    this.error = formatted
+    promptAction.showToast({ message: formatted })
   }
   private send(kind: string): void {
     if (!nativeLifecycle.foreground) return
     if (kind === 'verify') {
       clearTimeout(this.verifyTimer)
-      this.verifyTimer = setTimeout(() => this.fail('验证码校验超时，请重新连接'), NETWORK_TIMEOUT_MS)
+      this.verifyTimer = setTimeout(() => this.fail(TIMEOUT_MESSAGE), NETWORK_TIMEOUT_MS)
     }
     const frame = new QuickFrame()
     frame.type = kind
@@ -370,7 +392,7 @@ export struct QuickPairForm {
     this.phase = 'connecting'
     this.loadingDialog.open()
     try {
-      const pc = await findPairingPC(this.ip.trim())
+      const pc = await findPairingPC(this.ip.trim(), deadline)
       if (attempt !== this.discovery) return
       this.pcDigits = 6
       this.pcAddress = pc
@@ -378,7 +400,14 @@ export struct QuickPairForm {
       this.loadingDialog.close()
       this.pcCodeDialog.open()
       return
-    } catch (_) { if (attempt !== this.discovery) return }
+    } catch (cause) {
+      if (attempt !== this.discovery) return
+      const msg = (cause as Error).message
+      if (msg === OFFLINE_MESSAGE || msg === TIMEOUT_MESSAGE || remainingTimeout(deadline) <= 0) {
+        this.fail(msg === OFFLINE_MESSAGE ? OFFLINE_MESSAGE : TIMEOUT_MESSAGE)
+        return
+      }
+    }
     this.loadingDialog.close()
     this.host = match[1]
     const socket = webSocket.createWebSocket()
@@ -393,7 +422,7 @@ export struct QuickPairForm {
     }
     this.timer = setTimeout(() => {
       if (this.socket !== socket) return
-      this.fail(opened ? '电脑未及时返回验证码，请检查电脑端配对窗口后重试' : `连接电脑超时（${address}）。请核对 IP、远程服务和手机网络`)
+      this.fail(TIMEOUT_MESSAGE)
     }, remainingTimeout(deadline))
     socket.on('open', (err: BusinessError) => {
       if (this.socket !== socket) return
@@ -473,7 +502,7 @@ export struct QuickPairForm {
         this.editResult = ok ? 'PC 探测连接成功' : reason
         if (!ok) promptAction.showToast({ message: reason })
       }
-      void lookupPC(host, computer.secure).then((pc: PCAddress) => done(pc.pcId === computer.key)).catch((cause: Error) => done(false, cause.message))
+      void lookupPC(host, computer.secure, Date.now() + NETWORK_TIMEOUT_MS).then((pc: PCAddress) => done(pc.pcId === computer.key)).catch((cause: Error) => done(false, networkToast(cause.message)))
       return
     }
     const url = 'http://' + (/^\[.*\]:\d+$|^[^:]+:\d+$/.test(host) ? host : host + ':7330') + '/healthz'
@@ -488,7 +517,7 @@ export struct QuickPairForm {
       .then((response: http.HttpResponse) => {
         const message = pcHealthMessage(response.responseCode, typeof response.result === 'string' ? response.result : JSON.stringify(response.result))
         finish(message, message === 'PC 探测连接成功')
-      }).catch(() => finish('PC 探测连接失败：网络请求失败或超时', false))
+      }).catch((cause: Error) => finish(cause?.message?.includes('超时') ? TIMEOUT_MESSAGE : '无法连接电脑，请检查 VPN 或电脑服务', false))
   }
 
   private closeEditor(): void {
@@ -553,7 +582,7 @@ export struct QuickPairForm {
             this.editTesting = true
             void this.onSaveComputer({ key: this.editKey, name: this.editName.trim(),
               ip: validComputerIP(ip) && ip.includes(':') && !ip.startsWith('[') ? '[' + ip + ']' : ip }).then(() => this.closeEditor()).catch(() => {
-              this.editedHost = ip; this.editResultOK = false; this.editResult = '保存失败，请检查电脑地址和设备授权'
+              this.editedHost = ip; this.editResultOK = false; this.editResult = '保存失败，请检查电脑地址格式后重试'
             }).finally(() => { this.editTesting = false })
           })
       }.width('100%').layoutWeight(1).padding({ left: 20, right: 20, bottom: 16 })

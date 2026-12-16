@@ -1,4 +1,4 @@
-import { networkToast, timeoutMessage, networkTimeoutMs, bounded, isMobilePlatform, networkReason } from '../protocol/networkBudget'
+import { isNetworkOffline, offlineMessage, networkToast, timeoutMessage, networkTimeoutMs, bounded, isMobilePlatform, networkReason } from '../protocol/networkBudget'
 import type { ReactNode } from 'react'
 import { PairingRefresh } from './pairingRefresh'
 import { useContext, useImperativeHandle, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -144,9 +144,12 @@ export function PCList({ foregroundEvents, catalogComputers = [], claimInitialRe
       }))
       if (isMobilePlatform() && !current.signal.aborted && !list.current?.closest('[inert]')) {
         const errors = failures.filter(Boolean)
-        if (errors.length) {
-          Toast.show(errors.some(error => error?.includes('超时')) ? timeoutMessage
-            : errors.length === 1 ? '电脑连接失败，请检查网络' : errors.length + ' 台电脑连接失败')
+        if (targets.length > 0 && errors.length === targets.length) {
+          Toast.show(isNetworkOffline() ? offlineMessage
+            : errors.some(error => error?.includes('超时')) ? timeoutMessage
+            : errors.length === 1 && errors[0]?.includes('授权失效') ? '电脑授权失效，请重新配对'
+            : errors.length === 1 ? '无法连接电脑，请检查 VPN 或电脑服务'
+            : errors.length + ' 台电脑连接失败，请检查网络或电脑服务')
         }
       }
     } finally {
@@ -172,7 +175,12 @@ export function PCList({ foregroundEvents, catalogComputers = [], claimInitialRe
       const final = results.length ? results : fallback
       recordProbe(target, final)
       const failure = final.find(item => !item.ok)
-      if (failure && isMobilePlatform()) Toast.show(failure.message.includes('超时') ? timeoutMessage : '电脑连接失败，请检查网络')
+      if (failure && isMobilePlatform()) {
+        Toast.show(isNetworkOffline() ? offlineMessage
+          : failure.message.includes('超时') ? timeoutMessage
+          : failure.message.includes('授权失效') ? '电脑授权失效，请重新配对'
+          : '无法连接电脑，请检查 VPN 或电脑服务')
+      }
       publishFeedback({ pcName: target.label, ip: target.ip, testing: false, results: final })
     } finally {
       if (!current.signal.aborted) setTesting(null)

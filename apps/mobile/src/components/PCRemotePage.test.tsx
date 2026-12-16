@@ -719,14 +719,14 @@ it.each(['ios', 'android'])('%s 断线后反复回前台失败，每次 1.5 秒�
     render(<PCRemotePage invitation={grant} foregroundEvents={events} native={false} onGrant={vi.fn()} onBack={vi.fn()} />)
     await act(() => vi.advanceTimersByTimeAsync(1500))
     expect(toast).toHaveBeenCalledTimes(1)
-    expect(toast).toHaveBeenLastCalledWith('请求超时')
+    expect(toast).toHaveBeenLastCalledWith('连接超时，请检查网络、VPN 或电脑服务')
     for (const expectedCount of [2, 3]) {
       act(() => { events.dispatchEvent(new Event('resume')) })
       await act(() => vi.advanceTimersByTimeAsync(1499))
       expect(toast).toHaveBeenCalledTimes(expectedCount - 1)
       await act(() => vi.advanceTimersByTimeAsync(1))
       expect(toast).toHaveBeenCalledTimes(expectedCount)
-      expect(toast).toHaveBeenLastCalledWith('请求超时')
+      expect(toast).toHaveBeenLastCalledWith('连接超时，请检查网络、VPN 或电脑服务')
     }
   } finally {
     Toast.clear()
@@ -787,7 +787,7 @@ it.each(['online', 'offline'])('唤醒探活中旧连接断开立即在同一 1.
       expect(toast).not.toHaveBeenCalled()
       await act(() => vi.advanceTimersByTimeAsync(1))
       expect(create).toBeDisabled()
-      expect(toast).toHaveBeenCalledExactlyOnceWith('请求超时')
+      expect(toast).toHaveBeenCalledExactlyOnceWith('连接超时，请检查网络、VPN 或电脑服务')
     }
   } finally {
     Toast.clear()
@@ -829,7 +829,7 @@ it('后台断线不弹 Toast 且不挂 1 秒重试，回前台立即在 1.5 秒�
     await act(async () => { events.dispatchEvent(new Event('resume')) })
     expect(connect).toHaveBeenCalledTimes(2)
     await act(() => vi.advanceTimersByTimeAsync(1500))
-    expect(toast).toHaveBeenCalledExactlyOnceWith('请求超时')
+    expect(toast).toHaveBeenCalledExactlyOnceWith('连接超时，请检查网络、VPN 或电脑服务')
   } finally {
     Toast.clear()
     vi.restoreAllMocks()
@@ -857,5 +857,47 @@ it('挂起残留的重连不会阻塞回前台重新探测', async () => {
     Toast.clear()
     vi.restoreAllMocks()
     vi.useRealTimers()
+  }
+})
+
+it('重新扫码 IP 变化并回退重新配对时保留自定义名称并仅在首轮目录成功后覆盖本地配置', async () => {
+  const saved = { pcId: 'same-pc', displayName: '书房电脑', pcName: 'Mac', wsUrl: 'ws://192.0.2.10:8766/pc', deviceId: 'old-device', token: 'old-token' }
+  const invitation = { pcId: 'same-pc', wsUrl: 'ws://192.0.2.20:8766/pc', code: '654321' }
+  const repaired = { pcId: 'same-pc', pcName: 'Mac', pcOS: 'darwin', wsUrl: invitation.wsUrl, deviceId: 'new-device', token: 'new-token' }
+  const save = vi.spyOn(pcGrants, 'save').mockResolvedValue(undefined)
+  const connect = vi.spyOn(PCRemoteConnection, 'connect')
+    .mockRejectedValueOnce(new PCRemoteRequestError('authorization_failed'))
+    .mockResolvedValueOnce({
+      grant: repaired,
+      connection: { request: vi.fn().mockResolvedValue({ directories: [] }), close: vi.fn(), onDisconnect: vi.fn() } as unknown as PCRemoteConnection,
+    })
+  const onGrant = vi.fn()
+  try {
+    render(<PCRemotePage invitation={invitation} savedGrant={saved} native onGrant={onGrant} onBack={vi.fn()} />)
+    await waitFor(() => expect(onGrant).toHaveBeenCalledWith({ ...repaired, displayName: '书房电脑' }))
+    expect(save).toHaveBeenCalledExactlyOnceWith({ ...repaired, displayName: '书房电脑' })
+  } finally {
+    save.mockRestore()
+    connect.mockRestore()
+  }
+})
+
+it('重新扫码首轮目录失败时不覆盖本地已保存配置', async () => {
+  const saved = { pcId: 'keep-pc', wsUrl: 'ws://192.0.2.10:8766/pc', deviceId: 'old-device', token: 'old-token' }
+  const invitation = { pcId: 'keep-pc', wsUrl: 'ws://192.0.2.20:8766/pc', code: '654321' }
+  const save = vi.spyOn(pcGrants, 'save').mockResolvedValue(undefined)
+  const connect = vi.spyOn(PCRemoteConnection, 'connect').mockResolvedValue({
+    grant: { ...saved, wsUrl: invitation.wsUrl },
+    connection: { request: vi.fn().mockRejectedValue(new Error('catalog failed')), close: vi.fn(), onDisconnect: vi.fn() } as unknown as PCRemoteConnection,
+  })
+  const onGrant = vi.fn(), onBack = vi.fn()
+  try {
+    render(<PCRemotePage invitation={invitation} savedGrant={saved} native onGrant={onGrant} onBack={onBack} />)
+    await waitFor(() => expect(onBack).toHaveBeenCalledOnce())
+    expect(save).not.toHaveBeenCalled()
+    expect(onGrant).not.toHaveBeenCalled()
+  } finally {
+    save.mockRestore()
+    connect.mockRestore()
   }
 })

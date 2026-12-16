@@ -15,14 +15,17 @@ const isNativeMobile = () => ['ios', 'android'].includes(Capacitor.getPlatform()
 
 const networkSummary: Record<string, string> = {
   heartbeat_sent: '会话心跳：正在检查', heartbeat_received: '会话心跳：连接正常', heartbeat_timeout: '会话心跳：检查超时',
-  pc_probe_ok: 'PC 探测连接成功', pc_probe_failed: 'PC 探测连接失败',
+  pc_probe_ok: 'PC 探测连接成功', pc_probe_failed: 'PC 探测连接失败', pc_probe_timeout: 'PC 探测连接超时',
   heartbeat_unavailable: '电脑版本不支持连接检查', network_offline: '手机网络已断开',
   started: '正在连接电脑', socket_open: '已连接电脑，正在验证', authenticated: '验证通过，正在同步会话',
-  ready: '会话连接成功', connect_timeout: '连接电脑超时', auth_timeout: '配对验证超时',
+  ready: '会话连接成功', connect_timeout: '连接电脑超时', connect_failed: '连接电脑失败', auth_timeout: '配对验证超时',
   snapshot_timeout: '会话同步超时', attempt_timeout: '连接超时', command_timeout: '操作响应超时，结果未知',
   socket_error: '连接失败，原因未知', constructor_error: '无法创建连接', socket_closed: '连接已断开',
   pairing_invalid: '配对验证被拒绝', protocol_error: '连接数据或协议异常', cancelled: '已关闭连接',
   manual_retry: '正在重新连接', protocol_retry: '正在使用兼容版本重新连接',
+  wake_check_failed: '前台连接检查失败', load_error: '同步电脑状态失败', pair_error: '电脑配对失败',
+  pc_lookup_timeout: '查询电脑服务超时', pc_lookup_error: '查询电脑服务失败',
+  pc_request_timeout: '电脑请求响应超时', pc_request_error: '电脑拒绝请求', pc_request_closed: '请求因连接断开中止',
 }
 
 function displayMessage(entry: DebugEntry): string {
@@ -55,6 +58,22 @@ function EnabledDebugPanel({ pageKey, sessions }: { pageKey?: string; sessions: 
     if (entry.target) {
       try { fields.push(`[IP]: ${new URL(entry.target).host}`) } catch { /* target is already sanitized */ }
     }
+    if (entry.stage) fields.push(`[阶段]: ${entry.stage}`)
+    if (entry.elapsedMs !== undefined || entry.timeoutMs !== undefined) {
+      const timing = [
+        entry.elapsedMs !== undefined ? `耗时 ${entry.elapsedMs}ms` : '',
+        entry.timeoutMs !== undefined ? `上限 ${entry.timeoutMs}ms` : '',
+      ].filter(Boolean).join(' / ')
+      if (timing) fields.push(`[计时]: ${timing}`)
+    }
+    const statusParts = [
+      entry.httpStatus !== undefined ? `HTTP ${entry.httpStatus}` : '',
+      entry.readyState !== undefined ? `readyState=${entry.readyState}` : '',
+      entry.closeCode !== undefined ? `closeCode=${entry.closeCode}` : '',
+      entry.online === false ? '系统离线' : entry.online === true ? '系统在线' : '',
+    ].filter(Boolean)
+    if (statusParts.length) fields.push(`[状态]: ${statusParts.join(' · ')}`)
+    if (entry.reason) fields.push(`[原因]: ${entry.reason}`)
     return fields
   }
   const { entries } = useSyncExternalStore(debugLog.subscribe, debugLog.getSnapshot)

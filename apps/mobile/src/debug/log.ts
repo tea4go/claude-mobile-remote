@@ -19,6 +19,7 @@ export const actionText = {
 export interface ConnectionDetails {
   code: string; stage: string; connectionId?: number; attempt?: number; protocolVersion?: number
   phaseElapsedMs?: number; timeoutMs?: number; readyState?: number; closeCode?: number; wasClean?: boolean; sessionId?: string
+  reason?: string; online?: boolean; httpStatus?: number
 }
 export interface DebugEntry extends Partial<ConnectionDetails> { id: number; time: number; category: 'action' | 'network' | 'error' | 'host'; level?: 'debug' | 'info' | 'notice' | 'warn' | 'error'; text: string; target?: string; elapsedMs?: number }
 let snapshot: { enabled: boolean; entries: DebugEntry[] } = { enabled: false, entries: [] }
@@ -36,10 +37,26 @@ export function registerPCConnection(key: string) {
   registerDebugObject(id, 'pc', key)
   return id
 }
-export function recordPCProbe(key: string, target: string, result: PCConnectionResult) {
+export function recordPCProbe(key: string, target: string, result: PCConnectionResult, details?: {
+  elapsedMs?: number; timeoutMs?: number; reason?: string; online?: boolean; stage?: string
+}) {
   const ok = result.ok
   const connectionId = registerPCConnection(key)
-  append({ category: 'network', level: ok ? 'info' : 'warn', code: ok ? 'pc_probe_ok' : 'pc_probe_failed', stage: 'http', text: result.message, target, connectionId })
+  const level = ok ? 'info' : result.reason === 'timeout' || result.reason === 'network_error' ? 'error' : 'warn'
+  append({
+    category: 'network',
+    level,
+    code: ok ? 'pc_probe_ok' : result.reason === 'timeout' ? 'pc_probe_timeout' : 'pc_probe_failed',
+    stage: details?.stage ?? 'http',
+    text: result.message,
+    target,
+    connectionId,
+    ...(details?.elapsedMs !== undefined ? { elapsedMs: details.elapsedMs } : {}),
+    ...(details?.timeoutMs !== undefined ? { timeoutMs: details.timeoutMs } : {}),
+    ...(details?.reason ? { reason: details.reason } : {}),
+    ...(details?.online !== undefined ? { online: details.online } : {}),
+    ...(result.httpStatus !== undefined ? { httpStatus: result.httpStatus } : {}),
+  })
 }
 const listeners = new Set<() => void>()
 function publish() { listeners.forEach((listener) => listener()) }
@@ -70,7 +87,7 @@ export function recordAction(code: keyof typeof actionText, context?: { target: 
 }
 export function recordConnection(text: string, target: string, elapsedMs: number, details?: ConnectionDetails) {
   const code = details?.code ?? ''
-  const level = /timeout|error|invalid/.test(code) ? 'error' : /closed|retry|cancelled|offline|unavailable/.test(code) ? 'warn' : 'info'
+  const level = /timeout|error|invalid|failed/.test(code) ? 'error' : /closed|retry|cancelled|offline|unavailable/.test(code) ? 'warn' : 'info'
   append({ category: 'network', level, text, target, elapsedMs, ...details })
 }
 export function observeDebugErrors(): () => void {
