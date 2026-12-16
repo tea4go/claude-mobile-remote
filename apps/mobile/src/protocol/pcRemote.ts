@@ -1,9 +1,11 @@
+import { networkLimit, remaining } from './networkBudget'
 import { nativeExperience } from '../native/experience'
 import { recordConnection, registerPCConnection } from '../debug/log'
 import type { Attachment, PermissionMode } from './types'
 import type { ActionResolution } from './client'
 const version = 1
-export const pcProbeTimeoutMs = 3000
+export const pcProbeTimeoutMs = networkLimit(3000)
+const pcProbeLimit = () => networkLimit(3000)
 
 export interface PCAddress {
   pcId: string
@@ -150,7 +152,9 @@ export class PCRemoteConnection {
     connectSocket = (url: string) => new WebSocket(url),
     onCatalogChanged?: () => void,
     onAuthenticating?: () => void,
+    deadline?: number,
   ): Promise<{ connection: PCRemoteConnection; grant: PCGrant }> {
+    const wait = remaining(deadline, pcProbeLimit())
     const { pcId, wsUrl } = credential
     const connectionId = registerPCConnection(`pc:${pcId}`)
     recordConnection('正在连接电脑', wsUrl, 0, { code: 'started', stage: 'socket', connectionId })
@@ -163,7 +167,7 @@ export class PCRemoteConnection {
     connection.onCatalogChanged = onCatalogChanged
     try {
       const grant = await new Promise<PCGrant>((resolve, reject) => {
-        const timer = setTimeout(() => { connection.log('connect_timeout', 'connect', '电脑连接超时'); reject(new Error('电脑连接超时')) }, pcProbeTimeoutMs)
+        const timer = setTimeout(() => { connection.log('connect_timeout', 'connect', '电脑连接超时'); reject(new Error('电脑连接超时')) }, wait)
         const fail = () => { clearTimeout(timer); reject(new Error('电脑连接失败')) }
         socket.addEventListener('close', fail, { once: true })
         socket.addEventListener('open', () => {
@@ -171,14 +175,14 @@ export class PCRemoteConnection {
           connection.log('socket_open', 'socket', '已连接电脑，正在验证')
           const auth = async () => {
             if ('token' in credential) {
-              const reply = object(await connection.send({ type: 'auth', pcId, watchCatalog: onCatalogChanged ? true : undefined, deviceId: credential.deviceId, token: credential.token }, 'auth'))
+              const reply = object(await connection.send({ type: 'auth', pcId, watchCatalog: onCatalogChanged ? true : undefined, deviceId: credential.deviceId, token: credential.token }, 'auth', remaining(deadline, pcProbeLimit())))
               connection.modelServices = reply?.modelServices === true
               connection.directoryBrowsing = reply?.directoryBrowsing === true
               const pcName = readPCName(reply?.pcName)
               return { ...credential, ...(pcName ? { pcName } : {}), ...(typeof reply?.pcOS === "string" ? { pcOS: reply.pcOS } : {}) }
             }
             const deviceName = nativeExperience ? (await nativeExperience.deviceName?.().then(value => value.name).catch(() => '') || '移动设备') : '浏览器'
-            const reply = object(await connection.send({ type: 'pair', pcId, watchCatalog: onCatalogChanged ? true : undefined, code: credential.code, deviceName }, 'pair'))
+            const reply = object(await connection.send({ type: 'pair', pcId, watchCatalog: onCatalogChanged ? true : undefined, code: credential.code, deviceName }, 'pair', remaining(deadline, pcProbeLimit())))
             if (typeof reply?.deviceId !== 'string' || !reply.deviceId ||
                 typeof reply.token !== 'string' || !reply.token) throw new Error('电脑授权响应无效')
             connection.modelServices = reply.modelServices === true
@@ -199,8 +203,8 @@ export class PCRemoteConnection {
     }
   }
 
-  request(request: PCRequest, requestId = String(++this.nextRequest), timeoutMs = request.type === 'catalog' ? pcProbeTimeoutMs : request.type === 'suggest_title' ? 50000 : 15000): Promise<unknown> {
-    return this.send(request, requestId, timeoutMs)
+  request(request: PCRequest, requestId = String(++this.nextRequest), timeoutMs = request.type === 'catalog' ? pcProbeLimit() : request.type === 'suggest_title' ? 50000 : 15000): Promise<unknown> {
+    return this.send(request, requestId, networkLimit(timeoutMs))
   }
 
   onDisconnect(callback: () => void): void {
@@ -217,7 +221,7 @@ export class PCRemoteConnection {
     if (this.socket.readyState < 2) this.socket.close()
   }
 
-  private send<T extends { type: keyof typeof operationNames }>(request: T, requestId: string, timeoutMs = pcProbeTimeoutMs): Promise<unknown> {
+  private send<T extends { type: keyof typeof operationNames }>(request: T, requestId: string, timeoutMs = pcProbeLimit()): Promise<unknown> {
     const stage = request.type
     const label = operationNames[stage]
     if (!requestId || this.socket.readyState !== 1 || this.pending.has(requestId)) {

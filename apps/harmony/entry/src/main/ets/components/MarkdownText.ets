@@ -180,7 +180,7 @@ export struct MarkdownText {
     return value === 'center' ? TextAlign.Center : value === 'right' ? TextAlign.End : TextAlign.Start
   }
   @Builder
-  private inline(text: string, block: number, size: number = 16, strong: boolean = false, alignment: string = 'left', row: number = -1, column: number = -1) {
+  private inline(text: string, block: number, size: number = 15, strong: boolean = false, alignment: string = 'left', row: number = -1, column: number = -1) {
     Text(undefined, { controller: this.selection.controller(block, row, column, row >= 0) }) {
       ForEach(inlineMarkdown(text), (part: InlineText) => {
         if (part.url.length > 0) {
@@ -233,7 +233,7 @@ export struct MarkdownText {
     } else if (block.kind === 'rule') {
       Divider().color($r('app.color.border')).margin({ top: 8, bottom: 8 })
     } else if (block.kind === 'heading') {
-      this.inline(block.text, index, Math.max(16, 28 - block.level * 2), true)
+      this.inline(block.text, index, Math.max(16, 24 - block.level * 2), true)
     } else {
       this.inline(block.text, index)
     }

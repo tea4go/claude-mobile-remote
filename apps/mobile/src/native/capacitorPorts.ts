@@ -111,12 +111,24 @@ export function createCapacitorPairingPorts(): NativePairingBindings {
   const appState: NativeAppStatePort = {
     onForeground: (listener) => {
       let closed = false
-      const handle = App.addListener('appStateChange', ({ isActive }) => {
-        if (!closed && isActive) listener()
+      let delivered = false
+      const notify = () => {
+        if (closed || delivered) return
+        delivered = true
+        listener()
+      }
+      const reset = () => { delivered = false }
+      const pauseHandle = App.addListener('pause', reset).catch(() => null)
+      const resumeHandle = App.addListener('resume', notify).catch(() => null)
+      const stateHandle = App.addListener('appStateChange', ({ isActive }) => {
+        if (isActive) notify()
+        else reset()
       }).catch(() => null)
       return () => {
         closed = true
-        void handle.then((registered) => registered?.remove()).catch(() => undefined)
+        void pauseHandle.then((registered) => registered?.remove()).catch(() => undefined)
+        void resumeHandle.then((registered) => registered?.remove()).catch(() => undefined)
+        void stateHandle.then((registered) => registered?.remove()).catch(() => undefined)
       }
     },
   }

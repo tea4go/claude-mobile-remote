@@ -36,3 +36,8 @@ export function withCreatedSession(projects: PCProject[], path: string, sessionI
   const project: PCProject = { path, sessions: [row].concat((current?.sessions ?? []).filter(item => item.sessionId !== sessionId)) }
   return [project].concat(projects.filter(other => other.path !== path))
 }
+
+export function visibleSessionStatus(status: string, synchronized: boolean): string {
+  if (!synchronized && (status === 'processing' || status === 'needCheck' || status === 'need_check')) return 'interrupted'
+  return status === 'need_check' ? 'needCheck' : status
+}

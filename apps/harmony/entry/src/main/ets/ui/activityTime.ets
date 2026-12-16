@@ -15,13 +15,15 @@ export function formatActivityTime(value: string, now: Date = new Date()): strin
   return monthDay
 }
 
-// 会话消息时间统一使用本地时间 yyyy-MM-dd HH:mm:ss。
-export function formatMessageTime(value: string): string {
-  if (!value) return ''
+export function formatMessageTime(value: string, now: Date = new Date()): string {
   const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return ''
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+  if (!value || Number.isNaN(date.getTime())) return ''
+  const day = (d: Date): number => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000
+  const age = day(now) - day(date)
+  const time = String(date.getHours()).padStart(2, '0') + ':' + String(date.getMinutes()).padStart(2, '0')
+  if (age === 0) return time
+  if (age === 1) return '昨天 ' + time
+  return String(date.getMonth() + 1).padStart(2, '0') + '月' + String(date.getDate()).padStart(2, '0') + '日 ' + time
 }
 
 export function formatTurnElapsed(now: number, startedAt: number): string {  const total = Math.max(0, Math.floor((now - startedAt) / 1000))

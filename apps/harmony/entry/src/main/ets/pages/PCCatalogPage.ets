@@ -1,3 +1,4 @@
+import { networkReason, LIST_REFRESH_MS, NETWORK_TIMEOUT_MS, remainingTimeout } from '../protocol/networkTimeout'
 import { PCRenameDialog } from '../components/PCRenameDialog'
 import { FittedPath } from '../components/FittedPath'
 import { maskPairToken } from '../session/projectGroups'
@@ -9,10 +10,10 @@ import { NativeStorage } from '../native/storage'
 import { formatPCActivityTime } from '../ui/activityTime'
 import { encodeCache, CacheWriteGate } from '../session/cache'
 import { mergeHistory, PCHistoryMessage } from '../session/pcHistory'
-import { orderPCProjects, withCreatedSession, newlyRevealedProjects, PCProject, PCSessionSummary } from '../session/pcCatalog'
+import { visibleSessionStatus, orderPCProjects, withCreatedSession, newlyRevealedProjects, PCProject, PCSessionSummary } from '../session/pcCatalog'
 import { reduceHarmonySessionState, eventReceived, snapshotReceived } from '../session/reducer'
 import { SessionSnapshot, DomainEvent } from '../protocol/types'
-import { createInitialHarmonySessionState, HarmonySessionState, FeedMessage } from '../session/model'
+import { ConnectionStage, createInitialHarmonySessionState, HarmonySessionState, FeedMessage } from '../session/model'
 import { SessionPage } from './SessionPage'
 import { nativeLifecycle } from '../native/lifecycle'
 import { SpeechDraft } from '../native/speech'
@@ -99,7 +100,8 @@ export function restorePCSummary(id: string, raw: string): void {
   createdSessions.set(id, saved.created)
 }
 export function cachedDirectories(id: string): string[] {
-  return (catalogCache.get(id) ?? []).map(project => project.path)
+  return (catalogCache.get(id) ?? []).slice().sort((a: Project, b: Project) =>
+    (b.sessions?.[0]?.lastModified ?? 0) - (a.sessions?.[0]?.lastModified ?? 0)).map(project => project.path)
 }
 export function forgetPC(id: string, deviceId?: string, storage?: NativeStorage | null): void {
   for (const project of catalogCache.get(id) ?? []) {
@@ -194,6 +196,8 @@ export struct PCCatalogPage {
     autoCancel: false, customStyle: true
   })
   @State private detailNotice: string = ''
+  @State private readOnlyDetail: boolean = false
+  @State private historyNotice: string = ''
   @State private earlierAvailable: boolean = false
   @State private display: HarmonySessionState = createInitialHarmonySessionState()
   @State private draft: ComposerDraft = emptyDraft()
@@ -211,6 +215,7 @@ export struct PCCatalogPage {
   private sequence: number = 0
   private generation: number = 0
   private catalogTimer: number = -1
+  private connectionDeadline: number = 0
   private retry: number = -1
   private historyJob: Promise<void> | null = null
   private mounted: boolean = false
@@ -224,6 +229,17 @@ export struct PCCatalogPage {
   private cacheGate = new CacheWriteGate()
   private cacheTimer: number = -1
 
+  private rememberDetail(): void {
+    const key = this.sessionCacheKey()
+    liveCache.delete(key)
+    liveCache.set(key, this.live)
+    // Keep recent previews in memory. Unsent drafts have an independent lifetime.
+    if (liveCache.size > 10) {
+      const oldest = Array.from(liveCache.keys())[0]
+      liveCache.delete(oldest)
+      transcripts.delete(oldest)
+    }
+  }
   private saveDetail(): void {
     clearTimeout(this.cacheTimer)
     this.cacheTimer = -1
@@ -252,11 +268,13 @@ export struct PCCatalogPage {
     }
   }
   private stop(): void {
+    clearTimeout(this.pullTimer)
     this.refreshPending = false
     this.loadingEarlier = false
     clearTimeout(this.retry)
     const socket = this.socket
     this.socket = null
+    this.connectionDeadline = 0
     this.ready = false
     if (this.choosingDirectory) {
       this.pickerNeedsValidation = true
@@ -278,7 +296,10 @@ export struct PCCatalogPage {
     this.replies.disconnect()
     if (socket) socket.close().catch(() => {})
     if (this.selected) {
-      this.live.connection = createInitialHarmonySessionState().connection
+      if (this.speechActive) void this.speech.cancel()
+      this.readOnlyDetail = false
+      this.detailNotice = ''
+      this.live.connection = ConnectionStage.DISCONNECTED
       this.live.canSend = false
       this.live.canResolveAction = false
       this.redraw()
@@ -286,7 +307,7 @@ export struct PCCatalogPage {
   }
   aboutToDisappear(): void {
     if (this.selected) {
-      liveCache.set(this.sessionCacheKey(), this.live)
+      this.rememberDetail()
       draftCache.set(this.sessionCacheKey(), { text: this.draft.text, attachments: this.draft.attachments, sending: false, error: this.draft.error })
     }
     this.saveDetail()
@@ -333,36 +354,47 @@ export struct PCCatalogPage {
     const cache: SavedCatalog = { projects: this.projects, created: createdSessions.get(this.invitation.pcId) ?? [] }
     void this.storage?.writeCatalog(this.invitation.pcId, JSON.stringify(cache)).catch(() => this.toast('保存离线目录失败'))
   }
-  private connect(): void {
+  private connectionReported: boolean = false
+  private reportConnection(reason: string): void {
+    if (!this.mounted || !nativeLifecycle.foreground) return
+    if (this.manualRefreshPending) this.toast('会话列表刷新失败：' + reason)
+    else if (!this.connectionReported) this.toast('连接电脑失败：' + reason)
+    this.connectionReported = true
+  }
+  private connect(deadline: number = Date.now() + NETWORK_TIMEOUT_MS): void {
     if (this.socket || !this.mounted) return
     clearTimeout(this.retry)
     const socket = webSocket.createWebSocket()
     this.socket = socket
+    this.connectionDeadline = deadline
+    if (this.selected) { this.live.connection = ConnectionStage.CONNECTING; this.redraw() }
     this.connectionId = debugLog.beginConnection()
     const started = Date.now()
     debugLog.connection(this.connectionId, this.invitation.wsUrl, '开始连接', 0, 'connect', 0, '')
-    const failed = (): void => {
+    const failed = (reason: string = '连接中断，请检查网络、VPN 或电脑服务'): void => {
       if (socket !== this.socket) return
+      this.reportConnection(reason)
       debugLog.connection(this.connectionId, this.invitation.wsUrl, '连接中断', Date.now() - started, 'socket_error', 0, '')
       this.stop()
       if (this.mounted && nativeLifecycle.foreground) this.retry = setTimeout(() => this.connect(), 2500)
     }
-    this.retry = setTimeout(failed, 5000)
-    socket.on('error', failed)
-    socket.on('close', failed)
+    this.retry = setTimeout(() => failed('连接超时（2 秒）'), remainingTimeout(deadline))
+    socket.on('error', () => failed())
+    socket.on('close', () => failed())
     socket.on('open', () => {
       if (this.socket !== socket) return
       debugLog.connection(this.connectionId, this.invitation.wsUrl, '传输建立', Date.now() - started, 'socket_open', 0, '')
       clearTimeout(this.retry)
+      if (this.selected) { this.live.connection = ConnectionStage.AUTHENTICATING; this.redraw() }
       void this.authenticate(socket).catch((cause: Error) => {
         if (this.socket !== socket) return
         if (cause.message === 'authorization_failed') {
           debugLog.connection(this.connectionId, this.invitation.wsUrl, '设备认证', Date.now() - started, 'pairing_invalid', 0, '')
+          this.reportConnection(networkReason(cause.message))
           this.stop()
-          this.toast('设备授权无效，请返回首页重新配对')
+          if (this.selected) { this.live.connection = ConnectionStage.PAIRING_INVALID; this.redraw() }
         } else {
-          this.toast('电脑连接失败，正在重试')
-          failed()
+          failed(networkReason(cause.message))
         }
       })
     })
@@ -381,9 +413,9 @@ export struct PCCatalogPage {
           return
         }
         this.replies.finish(reply.requestId, raw, reply.error)
-      } catch (_) { failed() }
+      } catch (_) { failed('电脑响应格式无效') }
     })
-    socket.connect(this.invitation.wsUrl).then((started: boolean) => { if (!started) failed() }).catch(failed)
+    socket.connect(this.invitation.wsUrl).then((started: boolean) => { if (!started) failed() }).catch(() => failed())
   }
   private async authenticate(socket: webSocket.WebSocket): Promise<void> {
     let pc = this.grant ?? this.invitation
@@ -400,8 +432,9 @@ export struct PCCatalogPage {
     } catch (cause) {
       if (reuse && (cause as Error).message === 'authorization_failed' && socket === this.socket) {
         this.useInvitationCode = true
+        const deadline = this.connectionDeadline
         this.stop()
-        this.connect()
+        this.connect(deadline)
         return
       }
       throw new Error((cause as Error).message)
@@ -422,10 +455,16 @@ export struct PCCatalogPage {
     this.browseEnabled = data?.directoryBrowsing === true
     this.modelServicesAvailable = data?.modelServices === true
     this.pcOS = pcOS
+    if (!this.choosingDirectory) {
+      // The PC resolves history and subscriptions against this socket's catalog.
+      // Keep cached rows offline until the new connection has populated it.
+      await this.refresh(false, true)
+      if (socket !== this.socket) return
+    }
     this.ready = true
-    if (this.choosingDirectory) return
-    if (this.selected) this.loadDetail()
-    await this.refresh(!this.selected)
+    this.connectionReported = false
+    if (this.selected && !this.choosingDirectory) this.loadDetail()
+    this.connectionDeadline = 0
   }
   private request(type: string): Request { return { type, version: 1, requestId: '' } }
   private target(type: string): Request {
@@ -434,14 +473,14 @@ export struct PCCatalogPage {
     req.directory = this.directory
     return req
   }
-  private send(req: Request): Promise<string> {
+  private send(req: Request, deadline: number = this.connectionDeadline): Promise<string> {
     const socket = this.socket
     if (!socket) return Promise.reject(new Error('电脑未连接'))
     req.requestId = req.type + '-' + Date.now() + '-' + (++this.sequence)
     debugLog.connection(this.connectionId, this.invitation.wsUrl, req.type, 0, 'command', 0, '', req.sessionId ?? '')
     const start = Date.now()
     const connection = this.connectionId
-    const pending = this.replies.wait(req.requestId, 5000)
+    const pending = this.replies.wait(req.requestId, remainingTimeout(deadline))
     const failed = (): void => this.replies.finish(req.requestId, '', '电脑请求失败')
     try { socket.send(JSON.stringify(req)).then((sent: boolean) => { if (!sent) failed() }).catch(failed) }
     catch (_) { failed() }
@@ -455,24 +494,36 @@ export struct PCCatalogPage {
   }
   private refreshAgain: boolean = false
   private manualRefreshPending: boolean = false
+  private pullTimer: number = -1
   private pullCatalog(): void {
-    if (!nativeLifecycle.foreground || !this.mounted) return
-    if (!this.ready) { this.connect(); return }
+    if (!nativeLifecycle.foreground || !this.mounted) { this.refreshing = false; return }
+    if (this.manualRefreshPending) return
     this.manualRefreshPending = true
     this.refreshing = true
+    this.pullTimer = setTimeout(() => {
+      this.reportConnection('请求超时（2 秒），请检查网络或 VPN')
+      this.refreshing = false
+      this.manualRefreshPending = false
+      if (this.ready && this.refreshPending && !this.selected && !this.choosingDirectory) {
+        this.stop()
+        this.connect()
+      }
+    }, LIST_REFRESH_MS)
+    if (!this.ready) { this.connect(); return }
     if (!this.refreshPending) void this.refresh()
   }
-  private async refresh(visible: boolean = true): Promise<void> {
-    if (!this.ready) return
+  private async refresh(visible: boolean = true, initial: boolean = false): Promise<void> {
+    if (!initial && !this.ready) return
     if (this.refreshPending) { this.refreshAgain = true; return }
     this.refreshPending = true
-    this.refreshing = visible
+    this.refreshing = visible || this.manualRefreshPending
     const socket = this.socket
     try {
       const req = this.request('catalog')
       req.created = (createdSessions.get(this.invitation.pcId) ?? []).slice()
       const data = (JSON.parse(await this.send(req)) as Reply).data
-      if (!data || socket !== this.socket) return
+      if (socket !== this.socket) return
+      if (!data) throw new Error('catalog_unavailable')
       const ids = new Set<string>()
       for (const project of data.directories ?? []) {
         for (const session of project.sessions ?? []) ids.add(session.sessionId)
@@ -516,13 +567,25 @@ export struct PCCatalogPage {
       }
       catalogCache.set(this.invitation.pcId, this.projects)
       if (changed) this.persist()
-    } catch (_) {
+      this.connectionReported = false
+      if (this.manualRefreshPending) this.toast('会话列表刷新成功')
+    } catch (cause) {
+      if (socket === this.socket && this.mounted && nativeLifecycle.foreground) {
+        const reason = networkReason((cause as Error).message)
+        if (this.manualRefreshPending) this.reportConnection(reason)
+        else if (!initial && !this.connectionReported) {
+          this.connectionReported = true
+          this.toast('会话列表同步失败：' + reason)
+        }
+      }
+      if (initial && socket === this.socket) throw new Error((cause as Error).message)
       if (socket === this.socket && this.manualRefreshPending && this.mounted && nativeLifecycle.foreground && !this.selected && !this.choosingDirectory) {
         this.stop()
         this.connect()
-      } else if (visible && socket === this.socket) this.toast('刷新会话列表失败')
+      }
     } finally {
       if (socket === this.socket) {
+        clearTimeout(this.pullTimer)
         this.manualRefreshPending = false
         this.refreshPending = false
         this.refreshing = false
@@ -544,6 +607,11 @@ export struct PCCatalogPage {
     const gen = ++this.generation
     this.historyJob = null
     this.buffered = []
+    this.readOnlyDetail = false
+    this.detailNotice = ''
+    this.historyNotice = this.display.messages.length ? '' : '正在加载会话历史…'
+    this.live.connection = ConnectionStage.SUBSCRIBING
+    this.redraw()
     void this.openDetail(gen)
   }
   private async openDetail(gen: number): Promise<void> {
@@ -559,7 +627,15 @@ export struct PCCatalogPage {
       this.buffered = null
       this.redraw()
       for (const event of events) { if (gen === this.generation) this.applyEvent(event) }
-    } catch (_) { if (gen === this.generation) { this.buffered = null; this.detailNotice = '无法订阅此会话，可查看已有历史。' } }
+    } catch (cause) {
+      if (gen !== this.generation) return
+      this.buffered = null
+      this.readOnlyDetail = (cause as Error).message === 'session_read_only'
+      this.live.connection = ConnectionStage.DISCONNECTED
+      this.toast('会话同步失败：' + networkReason((cause as Error).message))
+      this.detailNotice = this.readOnlyDetail ? '当前会话为只读，仅可查看历史消息' : '无法同步会话状态，请重新连接'
+      this.redraw()
+    }
   }
   private history(earlier: boolean, all: boolean = false): Promise<void> {
     const running = this.historyJob
@@ -580,6 +656,7 @@ export struct PCCatalogPage {
     const saved = transcripts.get(key)
     if (!this.ready || (earlier && !saved?.before)) return
     try {
+      const deadline = this.connectionDeadline || Date.now() + NETWORK_TIMEOUT_MS
       const req = this.target('history')
       req.before = earlier ? saved?.before : undefined
       let pages = 0
@@ -591,7 +668,7 @@ export struct PCCatalogPage {
         if (req.before) visited.add(req.before)
         req.limit = all || req.before ? 100 : 8
         pages++
-        const data = (JSON.parse(await this.send(req)) as Reply).data
+        const data = (JSON.parse(await this.send(req, all ? 0 : deadline)) as Reply).data
         if (gen !== this.generation || !data) return
         rows = (data.messages ?? []).concat(rows)
         next = data.before ?? ''
@@ -609,7 +686,13 @@ export struct PCCatalogPage {
       transcripts.set(key, { rows: Array.from(unique.values()), baseline: saved?.baseline ?? new Set(rows.map(row => row.id)),
         before: join >= 0 && saved ? saved.before : next })
       this.redraw()
-    } catch (_) { if (gen === this.generation) this.toast('读取会话历史失败') }
+      this.historyNotice = ''
+    } catch (cause) {
+      if (gen === this.generation) {
+        this.historyNotice = '无法加载会话历史，请重试'
+        this.toast(this.historyNotice + '：' + networkReason((cause as Error).message))
+      }
+    }
   }
   private async loadModelServices(): Promise<ModelServiceList> {
     if (!this.ready || !this.modelServicesAvailable) throw new Error('模型服务不可用')
@@ -627,6 +710,8 @@ export struct PCCatalogPage {
     if (!nativeLifecycle.foreground) { this.onRequireAccount(() => this.open(path, id, title)); return }
     this.detailNotice = ''
     this.directory = path
+    this.readOnlyDetail = false
+    this.historyNotice = ''
     this.selected = id
     this.routes.pushPathByName('detail', null)
     this.title = title
@@ -645,13 +730,20 @@ export struct PCCatalogPage {
   private back(): void {
     this.saveDetail()
     this.preview = []
-    if (this.ready) void this.send(this.target('unsubscribe')).catch(() => {})
-    liveCache.set(this.sessionCacheKey(), this.live)
+    if (this.ready) {
+      const socket = this.socket
+      void this.send(this.target('unsubscribe')).catch((cause: Error) => {
+        if (this.mounted && socket === this.socket && nativeLifecycle.foreground) this.toast('取消会话订阅失败：' + networkReason(cause.message))
+      })
+    }
+    this.rememberDetail()
     draftCache.set(this.sessionCacheKey(), { text: this.draft.text, attachments: this.draft.attachments, sending: false, error: this.draft.error })
     this.generation++
     void this.speech.cancel()
     this.speechActive = false
     this.selected = ''
+    this.live = createInitialHarmonySessionState()
+    this.display = createInitialHarmonySessionState()
     this.routes.pop()
     this.buffered = null
     if (this.catalogDirty) { this.catalogDirty = false; void this.refresh(false) }
@@ -664,6 +756,7 @@ export struct PCCatalogPage {
       return
     }
     this.creating = true
+    const deadline = Date.now() + NETWORK_TIMEOUT_MS
     try {
       if (this.choosingDirectory && this.pickerNeedsValidation && !query) {
         // The host grants create access from the catalog or last browse on this socket.
@@ -672,10 +765,10 @@ export struct PCCatalogPage {
         let allowed = false
         if (this.browsing && this.browseEnabled) {
           check.directory = path
-          allowed = (JSON.parse(await this.send(check)) as DirectoryReply).data?.currentPath === path
+          allowed = (JSON.parse(await this.send(check, deadline)) as DirectoryReply).data?.currentPath === path
         } else if (!this.browsing) {
           check.created = (createdSessions.get(this.invitation.pcId) ?? []).slice()
-          allowed = (JSON.parse(await this.send(check)) as Reply).data?.directories?.some(project => project.path === path) === true
+          allowed = (JSON.parse(await this.send(check, deadline)) as Reply).data?.directories?.some(project => project.path === path) === true
         }
         if (this.navigation !== navigation) return
         if (!allowed) { this.toast('所选目录不可用，请重新选择'); return }
@@ -688,7 +781,8 @@ export struct PCCatalogPage {
       const req = this.request(query ? 'create_status' : 'create')
       if (query) req.createRequestId = this.pendingCreate
       else req.directory = path
-      const operation = this.send(req)
+      if (!remainingTimeout(deadline)) throw new Error('目录验证超时')
+      const operation = this.send(req, deadline)
       if (!query) { this.pendingDirectory = path; this.pendingCreate = req.requestId }
       const data = (JSON.parse(await operation) as Reply).data
       if (!data?.sessionId || data.directory !== path) throw new Error('无效会话')
@@ -708,7 +802,7 @@ export struct PCCatalogPage {
     } catch (cause) {
       const message = (cause as Error).message
       if (['create_failed', 'create_unavailable', 'directory_unavailable', 'session_deleted'].includes(message)) this.pendingCreate = ''
-      if (this.mounted) this.toast(this.pendingCreate ? '新建结果未确认，可查询原请求' : '电脑未能新建会话')
+      if (this.mounted) this.toast((this.pendingCreate ? '新建结果未确认，可查询原请求' : '电脑未能新建会话') + '：' + networkReason(message))
     }
     finally { this.creating = false }
   }
@@ -728,8 +822,8 @@ export struct PCCatalogPage {
         draftCache.delete(key)
         createdSessions.set(this.invitation.pcId, (createdSessions.get(this.invitation.pcId) ?? []).filter(value => value !== id))
       }
-      await this.refresh()
-    } catch (_) { this.toast('电脑未确认操作，请刷新核对') }
+      void this.refresh(false)
+    } catch (cause) { this.toast('电脑未确认操作，请刷新核对：' + networkReason((cause as Error).message)) }
   }
   private async command(req: Request): Promise<void> {
     if (!this.ready || this.live.pendingCommand) return
@@ -740,9 +834,9 @@ export struct PCCatalogPage {
     try {
       await operation
       if (gen === this.generation) this.live = reduceHarmonySessionState(this.live, commandAccepted(req.requestId, req.turnRequestId ?? ''))
-    } catch (_) {
+    } catch (cause) {
       if (gen === this.generation) this.live = reduceHarmonySessionState(this.live, commandUnknown(req.requestId))
-      this.toast('电脑未确认操作，请核对会话状态')
+      if (gen === this.generation) this.toast('电脑未确认操作，请核对会话状态：' + networkReason((cause as Error).message))
     } finally { if (gen === this.generation) this.redraw() }
   }
   private turn(type: string, id: string): boolean {
@@ -786,7 +880,8 @@ export struct PCCatalogPage {
     void this.speech.start(context, (text: string, active: boolean, error: string) => {
       if (this.mounted && key === this.sessionCacheKey()) {
         this.speechActive = active
-        this.changeDraft(base + (base && text ? ' ' : '') + text, this.draft.attachments, error)
+        if (error) this.toast(error)
+        this.changeDraft(base + (base && text ? ' ' : '') + text, this.draft.attachments, '')
       }
     })
   }
@@ -808,8 +903,9 @@ export struct PCCatalogPage {
       if (!result?.turnRequestId) throw new Error('无效输入回执')
       if (gen === this.generation) this.live = reduceHarmonySessionState(this.live, commandAccepted(req.requestId, result.turnRequestId, draft.attachments))
       if (key === this.sessionCacheKey()) this.draft = emptyDraft()
-    } catch (_) {
+    } catch (cause) {
       if (gen === this.generation) this.live = reduceHarmonySessionState(this.live, commandUnknown(req.requestId))
+      if (gen === this.generation) this.toast('发送未确认：' + networkReason((cause as Error).message))
       if (key === this.sessionCacheKey()) this.draft = { text: draft.text, attachments: draft.attachments, sending: false, error: '发送未确认，请核对后重试' }
     } finally {
       if (gen === this.generation) {
@@ -851,8 +947,11 @@ export struct PCCatalogPage {
       if (!data?.currentPath || !Array.isArray(data.entries)) throw new Error('目录响应无效')
       this.listing = data
       this.pathInput = ''
-    } catch (_) {
-      if (navigation === this.navigation) this.browseFailed = true
+    } catch (cause) {
+      if (navigation === this.navigation) {
+        this.browseFailed = true
+        this.toast('读取目录失败：' + networkReason((cause as Error).message))
+      }
     } finally {
       if (navigation === this.navigation) this.reading = false
     }
@@ -871,14 +970,14 @@ export struct PCCatalogPage {
       if (reply.type !== 'title_suggested' || reply.sessionId !== id || typeof reply.data !== 'string') throw new Error('电脑返回的标题无效')
       if (this.editedTitle === original) this.editedTitle = reply.data
     } catch (cause) {
-      if (this.editGeneration === generation && this.editing === id) this.toast((cause as Error).message)
+      if (this.editGeneration === generation && this.editing === id) this.toast('生成标题失败：' + networkReason((cause as Error).message))
     } finally { if (this.editGeneration === generation) this.suggesting = false }
   }
   @Builder directoryRow(name: string, path: string, action: () => void, radius: number = 12) {
     Row({ space: 8 }) {
       Column({ space: 3 }) {
-        Text(name).fontSize(16).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        if (path) { Text(path).fontSize(12).fontColor($r('app.color.text_secondary')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }) }
+        Text(name).fontSize(16).maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis })
+        if (path) { Text(path).fontSize(12).fontColor($r('app.color.text_secondary')).maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis }) }
       }.layoutWeight(1).alignItems(HorizontalAlign.Start)
       Text('›').fontSize(20).fontColor($r('app.color.text_secondary'))
     }.width('100%').padding(12).borderRadius(radius).backgroundColor($r('app.color.surface')).onClick(action)
@@ -886,8 +985,8 @@ export struct PCCatalogPage {
   @Builder directoryPage(browsePage: boolean) {
     Column({ space: 12 }) {
       Row() {
-        Button({ type: ButtonType.Normal }) { Image($r('app.media.nav_back')).width(24).height(24) }.width(44).height(44).backgroundColor(Color.Transparent).onClick(() => this.leavePicker())
-        Text(browsePage ? '选择目录' : '选择工作目录').layoutWeight(1).textAlign(TextAlign.Center).fontSize(20)
+        Button({ type: ButtonType.Normal }) { Image($r('app.media.nav_back')).width(20).height(20) }.width(36).height(36).padding(0).backgroundColor($r('app.color.surface')).borderRadius(18).onClick(() => this.leavePicker())
+        Text(browsePage ? '选择目录' : '选择工作目录').layoutWeight(1).textAlign(TextAlign.Center).fontSize(17).fontWeight(FontWeight.Bold)
         if (browsePage) { Blank().width(44) } else { HomeButton({ onOpen: this.onExit }) }
       }.width('100%')
       if (!browsePage) {
@@ -949,12 +1048,18 @@ export struct PCCatalogPage {
         secondaryButton: { value: '删除', action: () => { void this.manage('delete_session', path, item.sessionId) } } }))
     }
   }
+  @Builder sessionIcon(item: SessionSummary, synchronized: boolean) {
+    SessionStatusIcon({ status: visibleSessionStatus(item.status ?? '', synchronized), animated: synchronized,
+      label: !synchronized && visibleSessionStatus(item.status ?? '', false) === 'interrupted' ? '已中断' :
+        item.status === 'processing' ? '进行中' : visibleSessionStatus(item.status ?? '', true) === 'needCheck' ? '待处理' :
+        item.status === 'interrupted' ? '已中断' : !item.status && !synchronized ? '状态待同步' : '已完成' })
+  }
   @Builder header(path: string) {
     Row() {
       Column({ space: 2 }) {
         Row({ space: 6 }) {
           Image(this.expanded.includes(path) ? $r('app.media.folder_open') : $r('app.media.folder_closed')).width(16).height(16)
-        Text(path.split(/[\\/]/).filter(part => !!part).pop() || path).fontSize(17).fontWeight(FontWeight.Bold).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(path.split(/[\\/]/).filter(part => !!part).pop() || path).fontSize(17).fontWeight(FontWeight.Bold).maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis })
         }
         FittedPath({ path: path })
       }.alignItems(HorizontalAlign.Start).layoutWeight(1).onClick(() => {
@@ -966,14 +1071,15 @@ export struct PCCatalogPage {
   @Builder destination(name: string) {
     NavDestination() {
     if (name === 'detail') {
-      SessionPage({ loadingEarlier: this.loadingEarlier, managementFeedback: this.detailNotice, earlierAvailable: this.ready && this.earlierAvailable,
+      SessionPage({ loadingEarlier: this.loadingEarlier, readOnlyDetail: this.readOnlyDetail, syncFailed: !this.readOnlyDetail && !!this.detailNotice, managementFeedback: this.detailNotice || this.historyNotice, earlierAvailable: this.ready && this.earlierAvailable,
         modelServicesAvailable: this.ready && this.modelServicesAvailable, modelRevision: this.modelRevision,
         onLoadModelServices: () => this.loadModelServices(), onSelectModelService: (id: string) => this.selectModelService(id),
-        debugEnabled: this.debugEnabled, onDebugOpen: this.onDebugOpen, pcTurns: true, title: this.title, state: this.display, draft: this.draft, questionAnswers: this.answers,
+        debugEnabled: this.debugEnabled, onDebugOpen: this.onDebugOpen, pcTurns: true, pcName: this.grant?.pcName || this.invitation.pcName || this.invitation.wsUrl.split('/')[2],
+        pcAddress: this.invitation.wsUrl.split('/')[2], workingDirectory: this.directory, title: this.title, state: this.display, draft: this.draft, questionAnswers: this.answers,
         selecting: this.selecting, speechActive: this.speechActive,
         onEarlier: () => { void this.history(true) }, onFirst: () => this.history(true, true), onRefreshHistory: () => { void this.history(false) },
         onBack: () => this.back(), onHome: this.onExit,
-        onReconnect: () => { this.stop(); this.connect() }, onDisconnect: () => this.stop(),
+        onReconnect: () => { this.connectionReported = false; this.stop(); this.connect() }, onDisconnect: () => this.stop(),
         onDraft: (text: string) => this.changeDraft(text, this.draft.attachments),
         onSelect: (kind: string) => { void this.select(kind) },
         onRemoveAttachment: (i: number) => this.changeDraft(this.draft.text, this.draft.attachments.filter((_item: Attachment, index: number) => index !== i)),
@@ -1002,7 +1108,9 @@ export struct PCCatalogPage {
       this.directoryPage(false)
     }
     }.hideTitleBar(true).onBackPressed(() => {
-      if (name === 'detail') this.back()
+      if (name === 'detail') {
+        if (!nativeLifecycle.detailBack?.()) this.back()
+      }
       else this.leavePicker()
       return true
     })
@@ -1011,34 +1119,35 @@ export struct PCCatalogPage {
     Navigation(this.routes) {
       Column({ space: 8 }) {
         Row() {
-          Button({ type: ButtonType.Normal }) { Image($r('app.media.nav_back')).width(24).height(24) }.width(44).height(44).backgroundColor(Color.Transparent).onClick(this.onExit)
-          Text('会话列表').fontSize(18).fontWeight(FontWeight.Bold).layoutWeight(1).textAlign(TextAlign.Center)
+          Button({ type: ButtonType.Normal }) { Image($r('app.media.nav_back')).width(20).height(20) }.width(36).height(36).padding(0).backgroundColor($r('app.color.surface')).borderRadius(18).onClick(this.onExit)
+          Text('会话列表').fontSize(17).fontWeight(FontWeight.Bold).layoutWeight(1).textAlign(TextAlign.Center)
           HomeButton({ onOpen: this.onExit })
         }
-        Row({ space: 8 }) {
-          Text('当前主机').fontSize(18).fontWeight(FontWeight.Bold)
-          Text(this.projects.reduce((total: number, project: Project) => total + (project.sessions?.length ?? 0), 0) + ' 个会话')
-            .fontSize(12).padding({ left: 10, right: 10, top: 4, bottom: 4 }).borderRadius(12).backgroundColor($r('app.color.surface_blue'))
-        }.width('100%').onClick(() => {
-          this.expanded = this.expanded.length ? [] : this.projects.map(project => project.path)
-        })
-        List() {
-          ListItem() {
-            Row({ space: 10 }) {
-              Image(this.pcOS === 'darwin' ? $r('app.media.host_mac') : this.pcOS === 'windows' ? $r('app.media.host_windows') : $r('app.media.pc_host_tight')).width(44).height(44)
-              Column({ space: 4 }) {
-                Text(this.grant?.pcName || this.invitation.pcName || this.invitation.wsUrl.split('/')[2]).fontWeight(FontWeight.Bold).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-                Text('Token：' + maskPairToken(this.grant?.token || this.invitation.token || '')).fontSize(12).fontColor($r('app.color.text_secondary'))
-              }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-              Column({ space: 5 }) {
-                Text(this.invitation.wsUrl.split('/')[2].replace(/:[0-9]+$/, '')).fontSize(12).fontColor($r('app.color.text_secondary'))
-                Text(this.ready ? '● 已连接' : '暂未连接').fontSize(11).fontColor(this.ready ? $r('app.color.success') : $r('app.color.text_secondary'))
-              }.alignItems(HorizontalAlign.End)
-            }.width('100%').height(64).padding(10).backgroundColor($r('app.color.surface'))
-          }.swipeAction({ end: this.editComputerButton() }).borderRadius(18).clip(true)
-        }.height(64)
-        Refresh({ refreshing: this.refreshing }) {
+        Refresh({ refreshing: $$this.refreshing }) {
           List({ scroller: this.catalogScroller }) {
+            ListItem() {
+              Row({ space: 8 }) {
+                Text('当前主机').fontSize(16).fontWeight(FontWeight.Bold)
+                Text(this.projects.reduce((total: number, project: Project) => total + (project.sessions?.length ?? 0), 0) + ' 个会话')
+                  .fontSize(12).padding({ left: 10, right: 10, top: 4, bottom: 4 }).borderRadius(12).backgroundColor($r('app.color.surface_blue'))
+              }.width('100%').onClick(() => {
+                this.expanded = this.expanded.length ? [] : this.projects.map(project => project.path)
+              })
+            }.margin({ left: 12, right: 12, top: 12, bottom: 8 })
+            ListItem() {
+              Row({ space: 10 }) {
+                Image(this.pcOS === 'darwin' ? $r('app.media.host_mac') : this.pcOS === 'windows' ? $r('app.media.host_windows') : $r('app.media.pc_host_tight')).width(44).height(44)
+                Column({ space: 4 }) {
+                  Text(this.grant?.pcName || this.invitation.pcName || this.invitation.wsUrl.split('/')[2]).fontSize(14).fontWeight(FontWeight.Bold).maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis })
+                  Text('Token：' + maskPairToken(this.grant?.token || this.invitation.token || '')).fontSize(12).fontColor($r('app.color.text_secondary'))
+                }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+                Column({ space: 5 }) {
+                  Text(this.invitation.wsUrl.split('/')[2].replace(/:[0-9]+$/, '')).fontSize(12).fontColor($r('app.color.text_secondary'))
+                  Text(this.ready ? '● 已连接' : '暂未连接').fontSize(11).padding({ left: 8, right: 8, top: 2, bottom: 2 }).borderRadius(12).backgroundColor(this.ready ? $r('app.color.badge_success_surface') : $r('app.color.surface_subtle')).fontColor(this.ready ? $r('app.color.success') : $r('app.color.text_secondary'))
+                }.alignItems(HorizontalAlign.End)
+              }.width('100%').height(64).padding(10).backgroundColor($r('app.color.surface'))
+            }.swipeAction({ end: this.editComputerButton() }).borderRadius(18).clip(true)
+            .margin({ left: 12, right: 12, bottom: 10 })
             if (!this.refreshing && this.ready && !this.projects.length) {
               ListItem() { Text('电脑上没有可同步的目录').padding(16) }
             }
@@ -1048,10 +1157,8 @@ export struct PCCatalogPage {
                   ForEach(project.sessions ?? [], (item: SessionSummary) => {
                     ListItem() {
                       Row({ space: 8 }) {
-                        SessionStatusIcon({ status: item.status ?? '', animated: this.ready && this.onlinePaths.includes(project.path),
-                          label: item.status === 'processing' ? '进行中' : item.status === 'needCheck' ? '待处理' : item.status === 'interrupted' ? '已中断' :
-                            !item.status && !this.onlinePaths.includes(project.path) ? '状态待同步' : '已完成' })
-                        Text(item.title || item.sessionId).layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                        this.sessionIcon(item, this.ready && this.onlinePaths.includes(project.path))
+                        Text(item.title || item.sessionId).fontSize(14).layoutWeight(1).maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis })
                         if (item.lastModified > 0 && item.lastModified <= 8.64e15) {
                           Text(formatPCActivityTime(new Date(item.lastModified).toISOString())).fontSize(12)
                         }

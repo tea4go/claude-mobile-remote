@@ -3,31 +3,41 @@
 .pending-collapsed > span:last-child { margin-left: auto; font-size: 20px; }
 .pending-header::before { content: ''; position: absolute; top: 10px; left: calc(50% - 18px); width: 36px; height: 5px; border-radius: 4px; background: #d5deeb; }
 .pending-question { padding: 8px 0 14px; }
-.pending-question .pending-option strong { font-size: 15px; font-weight: 500; color: #1e293b; }
+.pending-question .pending-option strong { display: block; line-height: 26px; font-size: 15px; font-weight: 500; color: var(--detail-text); }
 .pending-question .adm-space { display: flex; width: 100%; gap: 6px !important; }
-.pending-question .adm-space-item { width: 100%; }
-.pending-option { display: flex; width: 100%; box-sizing: border-box; padding: 10px 8px; border: 1px solid transparent; border-bottom-color: #e8edf4; border-radius: 10px; }
-.pending-option--selected { background: #f1f6ff; border-color: #cfdeff; }
-.pending-footer { flex: 0 0 auto; padding: 12px 24px; background: #fff; }
+.pending-question .adm-space-item { width: 100%; margin: 0 !important; }
+.pending-question .pending-option { display: flex; width: 100%; box-sizing: border-box; padding: 6px; align-items: flex-start; --icon-size: 24px; border: 1px solid transparent; border-bottom-color: var(--page-border); border-radius: 0; }
+.pending-question .pending-option--selected { background: var(--page-highlight); border-color: #cfdeff; border-radius: 10px; }
+.pending-footer { flex: 0 0 auto; padding: 12px 24px; background: var(--detail-bg); }
 .pending-footer .adm-button { border-radius: 16px; min-height: 52px; font-weight: 600; }
 .approval-actions { display: grid; gap: 8px; }
 .approval-actions .adm-button { min-height: 46px; font-size: 16px; font-weight: 500; border-radius: 12px; }
 .pending-footer-actions { display: flex; gap: 10px; }
 .pending-footer-actions > * { flex: 1; min-width: 0; }
-.answer-echo { align-self: stretch; padding: 16px; background: white; border: 1px solid #e0e7f1; border-radius: 20px; color: #253148; }
+.answer-echo { align-self: stretch; padding: 16px; background: var(--detail-control); border-radius: 20px; color: var(--detail-text); }
 .answer-echo-title { display: flex; justify-content: space-between; align-items: center; padding-bottom: 12px; }
 .answer-echo-title span, .answer-echo-header { color: #96a5ba; font-size: 12px; }
 .answer-echo-question { padding: 8px 0; border-top: 1px solid #e8edf4; overflow-wrap: anywhere; }
 .answer-echo-text { font-weight: 600; }
-.answer-echo-values { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.answer-echo-values { margin-top: 4px; font-size: 15px; line-height: 1.6; text-align: left; white-space: pre-wrap; }
 .pending-question .adm-checkbox-icon { border-radius: 4px; }
-.answer-echo-values .adm-tag { border-radius: 8px; padding: 3px 8px; }
 .claude-avatar { display: inline-grid; place-items: center; width: 28px; height: 28px; margin-right: 6px; border-radius: 9px; background: #e7efff; color: #3478f6; vertical-align: middle; }
 .question-tabs { display: flex; flex: none; overflow-x: auto; gap: 12px; border-bottom: 1px solid #eee; }
 .question-tabs button { flex: none; padding: 12px 6px; background: transparent; border: none; color: #68748a; font-size: 16px; font-weight: 600; }
 .question-tabs button[aria-selected=true] { color: #2465db; border-bottom: 2px solid; }
 .pending-question { display: grid; gap: 8px; min-height: min-content; }
-.pending-question .pending-option { padding: 6px; }
-.pending-question .adm-space-item { margin: 0 !important; }
+.pending-option .adm-radio-custom-icon, .pending-option .adm-checkbox-icon { flex: none; margin-top: 7px; }
+.pending-option .option-number {
+  display: grid;
+  place-items: center;
+  min-width: var(--icon-size);
+  height: var(--icon-size);
+  border-radius: 5px;
+  background: var(--detail-bubble);
+  color: var(--detail-text);
+  font-size: 16px;
+  font-weight: 600;
+}
+.pending-option .option-number.is-selected { background: var(--adm-color-primary); color: white; }
 
 .pending-collapsed .composer-running { color: inherit; padding: 0; text-align: left; }

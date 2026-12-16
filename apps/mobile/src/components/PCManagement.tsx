@@ -1,6 +1,8 @@
+import { networkToast, timeoutMessage, networkTimeoutMs, bounded, isMobilePlatform, networkReason } from '../protocol/networkBudget'
 import type { ReactNode } from 'react'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Button, Dialog, Input, NavBar, Popup, PullToRefresh, SwipeAction } from 'antd-mobile'
+import { PairingRefresh } from './pairingRefresh'
+import { useContext, useImperativeHandle, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Button, Dialog, Input, NavBar, Popup, SwipeAction, Toast } from 'antd-mobile'
 import SessionIcon from './SessionIcon'
 import { DeleteOutline, MoreOutline, RedoOutline } from 'antd-mobile-icons'
 import { copyText } from '../native/clipboard'
@@ -39,32 +41,21 @@ export function PCConnectionFeedback({ feedback, autoOpen = true }: { feedback: 
 function DirectoryTags({ paths }: { paths: string[] }) {
   const row = useRef<HTMLSpanElement>(null)
   const measureTags = useRef<HTMLSpanElement>(null)
-  const measureEllipsis = useRef<HTMLSpanElement>(null)
-  const [visibleCount, setVisibleCount] = useState<number | null>(null)
+  const recent = paths.slice(0, 2)
+  const [visibleCount, setVisibleCount] = useState(recent.length)
 
   useLayoutEffect(() => {
     const outer = row.current
     const tags = measureTags.current
-    const ellipsis = measureEllipsis.current
-    if (!outer || !tags || !ellipsis) return
+    if (!outer || !tags) return
     const measure = () => {
-      const width = outer.clientWidth
-      if (tags.offsetWidth <= width) {
-        setVisibleCount(null)
-        return
-      }
       const gap = Number.parseFloat(getComputedStyle(tags).columnGap) || 0
-      const tagWidth = width - ellipsis.offsetWidth - gap
       let used = 0
       let count = 0
       for (const tag of Array.from(tags.children) as HTMLElement[]) {
-        const text = tag.firstElementChild as HTMLElement
-        const minWidth = tag.offsetWidth - text.offsetWidth + 8
-        const remaining = tagWidth - used
-        if (remaining < minWidth) break
+        used += tag.offsetWidth + (count ? gap : 0)
+        if (used > outer.clientWidth) break
         count++
-        if (tag.offsetWidth > remaining) break
-        used += tag.offsetWidth + gap
       }
       setVisibleCount(count)
     }
@@ -73,17 +64,14 @@ function DirectoryTags({ paths }: { paths: string[] }) {
     const observer = new ResizeObserver(measure)
     observer.observe(outer)
     observer.observe(tags)
-    observer.observe(ellipsis)
     return () => observer.disconnect()
   }, [paths])
 
   const tags = (items: string[]) => items.map(path => <em key={path}><span>{projectDirectoryName(path)}</span></em>)
   return <span ref={row} className="pc-directory-tags">
-    <span className="pc-directory-tags__clip">{tags(paths.slice(0, visibleCount ?? paths.length))}</span>
-    {visibleCount !== null && <span className="pc-directory-tags__ellipsis" aria-hidden="true">...</span>}
+    <span className="pc-directory-tags__clip">{tags(recent.slice(0, visibleCount))}</span>
     <span className="pc-directory-tags__measure" aria-hidden="true">
-      <span className="pc-directory-tags__clip" ref={measureTags}>{tags(paths)}</span>
-      <span className="pc-directory-tags__ellipsis" ref={measureEllipsis}>...</span>
+      <span className="pc-directory-tags__clip" ref={measureTags}>{tags(recent)}</span>
     </span>
   </span>
 }
@@ -137,18 +125,35 @@ export function PCList({ foregroundEvents, catalogComputers = [], claimInitialRe
     setProbeResults(previous => ({ ...previous, [target.key]: { ip: target.ip, ok: results.length > 0 && results.every(result => result.ok) } }))
   }, [setProbeResults])
 
-  const refresh = useCallback(async (targets: ProbeTarget[]) => {
+  const refresh = useCallback(async (targets: ProbeTarget[], silent = false) => {
     const current = new AbortController()
     controller.current?.abort()
     controller.current = current
-    setRefreshing(true)
+    if (!silent) setRefreshing(true)
     try {
-      await Promise.all(targets.map(async target => {
-        const results = await target.test(current.signal).catch(() => [])
-        if (!current.signal.aborted) recordProbe(target, results)
+      const failures = await Promise.all(targets.map(async target => {
+        try {
+          const task = target.test(current.signal)
+          const results = await (isMobilePlatform() ? bounded(task, networkTimeoutMs) : task)
+          if (!current.signal.aborted) recordProbe(target, results)
+          return results.length ? results.find(item => !item.ok)?.message : '电脑未响应'
+        } catch (cause) {
+          if (!current.signal.aborted) recordProbe(target, [])
+          return networkReason(cause)
+        }
       }))
+      if (isMobilePlatform() && !current.signal.aborted && !list.current?.closest('[inert]')) {
+        const errors = failures.filter(Boolean)
+        if (errors.length) {
+          Toast.show(errors.some(error => error?.includes('超时')) ? timeoutMessage
+            : errors.length === 1 ? '电脑连接失败，请检查网络' : errors.length + ' 台电脑连接失败')
+        }
+      }
     } finally {
-      if (!current.signal.aborted) setRefreshing(false)
+      if (!current.signal.aborted) {
+        setRefreshing(false)
+        current.abort()
+      }
     }
   }, [recordProbe])
 
@@ -160,10 +165,14 @@ export function PCList({ foregroundEvents, catalogComputers = [], claimInitialRe
     publishFeedback({ pcName: target.label, ip: target.ip, testing: true, results: [] })
     const fallback: PCConnectionResult[] = [{ sessionId: '', ok: false, port: '', token: '', message: '测试未完成，请重试' }]
     try {
-      const results = await target.test(current.signal).catch(() => fallback)
+      const task = target.test(current.signal)
+      const results = await (isMobilePlatform() ? bounded(task, networkTimeoutMs) : task).catch(cause =>
+        isMobilePlatform() ? [{ ...fallback[0], message: networkReason(cause) }] : fallback)
       if (current.signal.aborted) return
       const final = results.length ? results : fallback
       recordProbe(target, final)
+      const failure = final.find(item => !item.ok)
+      if (failure && isMobilePlatform()) Toast.show(failure.message.includes('超时') ? timeoutMessage : '电脑连接失败，请检查网络')
       publishFeedback({ pcName: target.label, ip: target.ip, testing: false, results: final })
     } finally {
       if (!current.signal.aborted) setTesting(null)
@@ -183,29 +192,53 @@ export function PCList({ foregroundEvents, catalogComputers = [], claimInitialRe
       if (!allowInitialRefresh) return
       let mounted = true
       queueMicrotask(() => {
-        if (mounted && claimInitialRefresh() && probes.length > 0) void refresh(probes)
+        if (mounted && claimInitialRefresh() && probes.length > 0) void refresh(probes, true)
       })
       return () => { mounted = false }
     }
     if (probes.length === 0) return
     refreshedOnEntry.current = true
-    void refresh(probes)
+    void refresh(probes, true)
   }, [refreshOnEntry, disabled, probes, refresh, claimInitialRefresh, allowInitialRefresh])
   useEffect(() => {
     const resume = () => {
-      if (refreshOnEntry && !disabled && !testing && probes.length && !list.current?.closest('[inert]')) void refresh(probes)
+      if (refreshOnEntry && !disabled && !testing && !refreshing && probes.length && !list.current?.closest('[inert]')) void refresh(probes, true)
+    }
+    const offline = () => {
+      if (!refreshOnEntry || !probes.length || list.current?.closest('[inert]')) return
+      controller.current?.abort()
+      setTesting(null)
+      setRefreshing(false)
+      for (const probe of probes) recordProbe(probe, [])
+      Toast.show('网络已断开')
+    }
+    window.addEventListener('offline', offline)
+    window.addEventListener('online', resume)
+    const cleanup = () => {
+      window.removeEventListener('offline', offline)
+      window.removeEventListener('online', resume)
     }
     if (foregroundEvents) {
       foregroundEvents.addEventListener('resume', resume)
-      return () => foregroundEvents.removeEventListener('resume', resume)
+      return () => { cleanup(); foregroundEvents.removeEventListener('resume', resume) }
     }
     const visibility = () => { if (document.visibilityState === 'visible') resume() }
     document.addEventListener('visibilitychange', visibility)
-    return () => document.removeEventListener('visibilitychange', visibility)
-  }, [foregroundEvents, refreshOnEntry, disabled, testing, probes, refresh])
+    return () => { cleanup(); document.removeEventListener('visibilitychange', visibility) }
+  }, [foregroundEvents, refreshOnEntry, disabled, testing, refreshing, probes, refresh, recordProbe])
+  const pairingRefresh = useContext(PairingRefresh)
+  const canRefresh = !!revisedHome && probes.length > 0 && !disabled && !refreshing && testing === null
+  useImperativeHandle(pairingRefresh?.action, () => async () => {
+    if (canRefresh) await refresh(probes)
+  })
+  useLayoutEffect(() => {
+    pairingRefresh?.setEnabled(canRefresh)
+    return () => pairingRefresh?.setEnabled(false)
+  }, [pairingRefresh, canRefresh])
+
   if (revisedHome && pcs.length === 0 && catalogComputers.length === 0) return null
 
-  const content = <div ref={list} className={`pairing-pc-list${refreshOnEntry ? ' pairing-pc-list--compact' : ''}${pairingHome ? ' pairing-pc-list--home' : ''}`} aria-label="已配对电脑">
+  return <div ref={list} className={`pairing-pc-list${refreshOnEntry ? ' pairing-pc-list--compact' : ''}${pairingHome ? ' pairing-pc-list--home' : ''}`} aria-label="已配对电脑">
     {(pcs.length > 0 || catalogComputers.length > 0) && <div className="pairing-pc-list__header">
       {pairingHome ? <button type="button" className="pairing-pc-list__all" aria-expanded={!collapsed} onClick={() => setCollapsed(value => !value)}>全部电脑{!revisedHome && <span aria-hidden="true"> {collapsed ? '▸' : '▾'}</span>}</button> : <button className="pairing-pc-list__all" disabled={disabled} onClick={() => onSelect(null)}>全部电脑</button>}
       {probes.length > 0 && (!revisedHome || !collapsed) && <button className="pairing-pc-list__refresh" type="button" aria-label="刷新电脑状态" disabled={disabled || testing !== null || refreshing} onClick={() => void refresh(probes)}>
@@ -257,7 +290,6 @@ export function PCList({ foregroundEvents, catalogComputers = [], claimInitialRe
     })}
     {!onFeedback && <PCConnectionFeedback feedback={feedback}/>}
   </div>
-  return revisedHome ? <PullToRefresh disabled={disabled || refreshing || testing !== null} onRefresh={() => refresh(probes)}>{content}</PullToRefresh> : content
 }
 export function PCEditor({ pc, onBack, onSave, onTest, compactFeedback, homeButton, address }: { address?: { initial: string; validate: (value: string) => boolean }; homeButton?: ReactNode; compactFeedback?: boolean; pc: PCGroup<SessionListItem>; onBack: () => void; onSave: (profile: PCProfile) => Promise<void>; onTest: TestPC }) {
   const [name, setName] = useState(pc.label)
@@ -266,6 +298,10 @@ export function PCEditor({ pc, onBack, onSave, onTest, compactFeedback, homeButt
   const [testing, setTesting] = useState(false)
   const [error, setError] = useState('')
   const [results, setResults] = useState<PCConnectionResult[]>([])
+  useEffect(() => {
+    const message = error || results.find(result => !result.ok)?.message
+    if (isMobilePlatform() && message) Toast.show(networkToast(message))
+  }, [error, results])
   const controller = useRef<AbortController | null>(null)
   useEffect(() => () => controller.current?.abort(), [])
   const edit = (setter: (value: string) => void) => (value: string) => { controller.current?.abort(); setter(value); setError(''); setResults([]); setBusy(false) }

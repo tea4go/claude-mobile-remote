@@ -2,7 +2,8 @@ import { PCAddressEditor } from './components/PCAddressEditor'
 import { PCRemotePage } from './components/PCRemotePage'
 import { pcGrants } from './native/pcGrants'
 import { decodePCCatalog, directoriesByActivity, refreshedPCCache, readPCCatalogCache, removePCCatalogCache, writePCCatalogCache } from './native/pcCatalogCache'
-import { pcProbeTimeoutMs, parsePCInvitation, PCRemoteConnection, type PCGrant, type PCInvitation } from './protocol/pcRemote'
+import { networkLimit, networkToast } from './protocol/networkBudget'
+import { parsePCInvitation, PCRemoteConnection, type PCGrant, type PCInvitation } from './protocol/pcRemote'
 import { appDisplayName } from './appDisplayName'
 import HomeButton from './components/HomeButton'
 import appLogo from './assets/icons/app-logo.png'
@@ -96,6 +97,8 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
   const isNativeMobile = ['ios', 'android'].includes(platform)
   const [foregroundEvents] = useState(() => new EventTarget())
   const pcRemoteEnabled = true
+  const remoteBack = useRef<(() => void) | null>(null)
+  const [pairingComplete, setPairingComplete] = useState(false)
   const [pcRemote, setPCRemote] = useState<PCInvitation | PCGrant>()
   const [editingPCGrant, setEditingPCGrant] = useState<PCGrant>()
   const [pairedComputers, setPairedComputers] = useState<PCGrant[]>([])
@@ -124,8 +127,8 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
   async function probeComputer(grant: PCGrant, signal: AbortSignal) {
     const port = new URL(grant.wsUrl).port
     const result = { sessionId: '', port, token: '' }
-    const deadline = Date.now() + pcProbeTimeoutMs
-    const socket = await PCRemoteConnection.connect(grant)
+    const deadline = Date.now() + networkLimit(3000)
+    const socket = await PCRemoteConnection.connect(grant, undefined, undefined, undefined, undefined, deadline)
     const close = () => socket.connection.close()
     signal.addEventListener('abort', close, { once: true })
     try {
@@ -136,7 +139,7 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
       if (!fresh) throw new Error('目录响应无效')
       if (signal.aborted) return []
       const refreshed = refreshedPCCache(cache, fresh)
-      if (isNativeMobile) await writePCCatalogCache(grant.pcId, refreshed)
+      if (isNativeMobile) void writePCCatalogCache(grant.pcId, refreshed).catch(() => showToast('目录缓存保存失败'))
       if (!signal.aborted) setPCDirectories(previous => ({
         ...previous, [grant.pcId]: directoriesByActivity(fresh).map(directory => directory.path),
       }))
@@ -172,7 +175,7 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
   useEffect(() => { let active = true; void readPCProfiles().then(value => { if (active) { setPCProfiles(value); setProfilesReady(true) } }).catch(() => showToast('电脑配置读取失败')); return () => { active = false } }, [])
   const [demoOpen, setDemoOpen] = useState(false)
   const [toast, setToast] = useState<{ message: string; id: number } | null>(null)
-  const showToast = useCallback((message: string) => setToast({ message, id: Date.now() }), [])
+  const showToast = useCallback((message: string) => setToast({ message: message.includes('核对') ? message : networkToast(message), id: Date.now() }), [])
   useEffect(() => {
     if (!toast) return
     const timer = window.setTimeout(() => setToast(null), 3000)
@@ -267,6 +270,9 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
   const currentSessionId = useStore(appStore, (state) => state.currentSessionId)
   const adding = useStore(appStore, (state) => state.adding)
   const pairingError = useStore(appStore, (state) => state.pairingError)
+  useEffect(() => {
+    if (pairingError && isNativeMobile) showToast(pairingError)
+  }, [pairingError, isNativeMobile, showToast])
 
   useEffect(() => {
     if (native === null) return
@@ -681,7 +687,6 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
     : editingPC ? 'pc-edit' : restoring ? 'restoring' : settingsPage ?? (adding || sessions.length === 0 ? 'pairing' : 'list')
 
   const previousPage = useRef(pageKey)
-  const [listRefreshing, setListRefreshing] = useState(false)
   const listRefreshController = useRef<AbortController | null>(null)
   useEffect(() => () => { listRefreshController.current?.abort(); listRefreshController.current = null }, [pageKey])
   const listTargets = useRef({ sessions, selectedPC })
@@ -698,7 +703,8 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
       for (const { pc, result } of results) next[pc.key] = { ip: pcIP(pc), ok: result?.ok === true }
       return next
     })
-    showToast(sessionIds.length ? listRefreshMessage(listRefreshSummary(appStore, sessionIds)) : '没有可刷新的会话')
+    const summary = listRefreshSummary(appStore, sessionIds)
+    if (summary.pending || summary.disconnected) showToast(listRefreshMessage(summary))
   }, [appStore, runtime, showToast])
   useEffect(() => {
     const previous = previousPage.current
@@ -707,12 +713,11 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
     listScrollY.current = 0
     const page = document.querySelector<HTMLElement>('[data-mobile-page-active="true"][data-mobile-page="list"] .session-list-scroll')
     if (page) page.scrollTop = 0
-    setListRefreshing(true)
     const controller = new AbortController()
     listRefreshController.current?.abort()
     listRefreshController.current = controller
-    void refreshList(controller.signal).finally(() => { if (!controller.signal.aborted) setListRefreshing(false) })
-    return () => { controller.abort(); setListRefreshing(false) }
+    void refreshList(controller.signal)
+    return () => { controller.abort() }
   }, [pageKey, refreshList, isNativeMobile])
 
   useLayoutEffect(() => {
@@ -770,7 +775,7 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
       if (activityBack) { activityBack.click(); return }
       // Do not navigate behind a modal or treat an approval dismissal as cancellation.
       if (document.querySelector('.mobile-drawer--entered, .debug-overlay, .adm-popup, [role="dialog"]')) return
-      if (pcRemote) { setPCRemote(undefined); return }
+      if (pcRemote) { remoteBack.current?.(); return }
       if (editingPC) { closePCEditor(); return }
       if (demoOpen) { setDemoOpen(false); return }
       if (pageKey.startsWith('detail:')) { backToList(); return }
@@ -912,8 +917,7 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
         <NavBar className={pairingHome ? "mobile-home-nav" : undefined} back={pairingHome ? "" : null} backIcon={pairingHome ? <LeftOutline aria-label="返回" fontSize={24} /> : undefined} onBack={pairingHome ? goHome : undefined} right={homeButton ?? <button className="mobile-settings-button" onClick={() => { setSettingsDirection('forward'); setSettingsPage('settings') }}><SessionIcon name="settings" size={16} style={{ marginRight: 5 }} />设置</button>}>{appDisplayName}</NavBar>
       </div>
       <div className="session-list-scroll" onScroll={(event) => { listScrollY.current = event.currentTarget.scrollTop }}>
-      {listRefreshing && <div className="session-list-auto-refresh" role="status" aria-label="刷新连接状态"><SpinLoading color="primary" /></div>}
-      <PullToRefresh renderText={() => <span role="status" aria-label="刷新连接状态"><SpinLoading color="primary" /></span>} onRefresh={() => { listRefreshController.current?.abort(); setListRefreshing(false); const controller = new AbortController(); listRefreshController.current = controller; return refreshList(controller.signal) }}>
+      <PullToRefresh completeDelay={0} renderText={() => <span role="status" aria-label="刷新连接状态"><SpinLoading color="primary" /></span>} onRefresh={() => { listRefreshController.current?.abort(); const controller = new AbortController(); listRefreshController.current = controller; return refreshList(controller.signal) }}>
       {pairingError !== null && <div role="alert" style={{ padding: 12, color: '#b00' }}>{pairingError}</div>}
       <ProjectSessionList
         sessions={sessions}
@@ -968,7 +972,7 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
   }
 
   const closeEditor = () => { setPairingDirection('back'); setEditingPCGrant(undefined) }
-  const closeRemote = () => { closeEditor(); setPCRemote(undefined) }
+  const closeRemote = () => { closeEditor(); setPairingComplete(false); setPCRemote(undefined) }
   const addressEditor = editingPCGrant && <PCAddressEditor grant={editingPCGrant}
     onClose={closeEditor} onHome={closeRemote}
     onSave={async grant => {
@@ -980,12 +984,18 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
 
   let route = pageKey
   let direction: 'forward' | 'back' = pageKey === 'list' ? listDirection : pageKey === 'pairing' ? pairingDirection : pageKey === 'settings' ? settingsDirection : 'forward'
+  const pairing = pcRemote && 'code' in pcRemote
+  const onRemoteGrant = useCallback((grant: PCGrant) => {
+    rememberComputer(grant)
+    if (pcRemote && 'code' in pcRemote) setPairingComplete(true)
+  }, [rememberComputer, pcRemote])
+  let remotePage
   if (pcRemote) {
-    route = 'pc-remote'
+    if (!pairing) route = 'pc-remote'
     direction = 'forward'
     const currentGrant = pairedComputers.find(grant => grant.pcId === pcRemote.pcId)
-    pageContent = <PCRemotePage key={pcRemote.pcId} addressEditor={addressEditor} onCloseEditor={closeEditor} invitation={pcRemote} savedGrant={currentGrant} native={isNativeMobile} experience={experience}
-      onGrant={rememberComputer} onBack={closeRemote}
+    remotePage = <PCRemotePage foregroundEvents={native ? foregroundEvents : undefined} androidBack={remoteBack} key={pcRemote.pcId} addressEditor={addressEditor} onCloseEditor={closeEditor} invitation={pcRemote} savedGrant={currentGrant} native={isNativeMobile} experience={experience}
+      onGrant={onRemoteGrant} onBack={closeRemote}
       onEditAddress={isNativeMobile && currentGrant ? () => setEditingPCGrant(currentGrant) : undefined} />
   } else if (addressEditor) {
     route = 'pc-address'
@@ -995,12 +1005,13 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
 
   if (demoOpen) return <DemoPage onHome={pairingHome ? goHome : undefined} onExit={() => setDemoOpen(false)} />
 
-  return <>{toast && <div role="alert" style={{ position: 'fixed', zIndex: 3000, left: '50%', top: '45%', transform: 'translate(-50%, -50%)', maxWidth: '85%', padding: '10px 16px', borderRadius: 8, background: 'rgba(0,0,0,.8)', color: '#fff', textAlign: 'center', pointerEvents: 'none' }}>{toast.message}</div>}<DebugPanel pageKey={pageKey} sessions={sessions} /><PageTransition
+  return <>{toast && <div role="alert" style={{ position: 'fixed', zIndex: 3000, left: '50%', top: '45%', transform: 'translate(-50%, -50%)', width: 'max-content', maxWidth: '85%', padding: '10px 16px', borderRadius: 8, background: 'rgba(0,0,0,.8)', color: '#fff', textAlign: 'center', pointerEvents: 'none' }}>{toast.message}</div>}<DebugPanel pageKey={pageKey} sessions={sessions} /><PageTransition
     pageKey={route}
     direction={direction}
     onEdgeBack={pcRemote ? undefined : addressEditor ? closeEditor : editingPC ? closePCEditor : pageKey.startsWith('detail:') ? backToList : pageKey === 'list' && pairingHome ? goHome : pageKey === 'pairing' && canReturnFromPairing ? returnFromPairing : pageKey === 'settings' ? () => { setPairingDirection('back'); setSettingsPage(null) } : undefined}
   >
-    {pageContent}
+    {(!pcRemote || (pairing && !pairingComplete)) && <div style={{ height: '100%' }} inert={!!pcRemote}>{pageContent}</div>}
+    {remotePage}
   </PageTransition></>
 }
 

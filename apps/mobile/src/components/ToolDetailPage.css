@@ -15,7 +15,7 @@
   gap: 8px;
   min-height: 52px;
   padding: env(safe-area-inset-top, 0px) 14px 0 6px;
-  background: white;
+  background: var(--detail-control);
   border-bottom: 1px solid #e1e8f2;
 }
 
@@ -67,7 +67,7 @@
   overflow-wrap: anywhere;
   border: 1px solid #dce5f2;
   border-radius: 10px;
-  background: #fff;
+  background: var(--detail-control);
   line-height: 1.55;
   user-select: text;
   -webkit-user-select: text;
@@ -92,7 +92,7 @@
 
 .subtool-list { margin-bottom: 18px; }
 .subtool-list > h2 { margin-bottom: 8px; }
-.subtool-detail { margin-top: 6px; background: white; border: 1px solid #dce5f2; border-radius: 10px; }
+.subtool-detail { margin-top: 6px; background: var(--detail-control); border: 1px solid #dce5f2; border-radius: 10px; }
 .subtool-detail__toggle { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 8px 10px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; }
 .subtool-detail__toggle > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .subtool-detail__body { padding: 0 10px 10px; }

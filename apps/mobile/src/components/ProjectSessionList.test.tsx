@@ -137,8 +137,12 @@ describe('项目分组', () => {
     expect(toggle()).toHaveAttribute('aria-expanded', 'true')
     fireEvent.click(toggle())
     expect(toggle()).toHaveAttribute('aria-expanded', 'false')
-    view.rerender(<ProjectSessionList catalogPC={catalogPC} sessions={[alpha, beta, { ...tagged('c', '/work/beta', '2026-09-23T03:00:00Z'),
-      runtimeState: { ...tagged('c', '/work/beta', null).runtimeState!, turnStatus: 'running' as const, messages: [] } }]} {...props} />)
+    const cached = tagged('c', '/work/beta', '2026-09-23T03:00:00Z')
+    const running = { ...cached.runtimeState!, turnStatus: 'running' as const, messages: [] }
+    view.rerender(<ProjectSessionList catalogPC={catalogPC} sessions={[alpha, beta, { ...cached, runtimeState: running }]} {...props} />)
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false')
+    view.rerender(<ProjectSessionList catalogPC={catalogPC} sessions={[alpha, beta, { ...cached,
+      runtimeState: { ...running, connection: 'connected' } }]} {...props} />)
     expect(toggle()).toHaveAttribute('aria-expanded', 'true')
   })
 
@@ -235,13 +239,13 @@ test('新版会话卡片区分连接与轮次状态，目录仍可创建和折�
   view.rerender(<ProjectSessionList sessions={[{ ...record, runtimeState: {
     ...connected, turnStatus: null, connection: 'disconnected', cachedListStatus: 'processing', cachedAt: Date.now(),
   } }]} {...props} />)
-  expect(screen.getByRole('img', { name: '上次同步：进行中' })).not.toHaveClass('project-session-list__processing')
+  expect(screen.getByRole('img', { name: '已中断' })).not.toHaveClass('project-session-list__processing')
   const pendingAction = { kind: 'tool_approval' as const, actionId: 'approval', requestId: reply.requestId, toolName: 'Read', preview: '', allowSessionAvailable: false }
   const waiting = { ...connected, pendingAction, turnStatus: 'running' as const }
   view.rerender(<ProjectSessionList sessions={[{ ...record, runtimeState: waiting }]} {...props} />)
-  expect(screen.getByRole('img', { name: '等待处理' })).toBeInTheDocument()
+  expect(screen.getByRole('img', { name: '等待处理' })).toHaveClass('project-session-list__processing')
   view.rerender(<ProjectSessionList sessions={[{ ...record, runtimeState: { ...waiting, connection: 'disconnected' } }]} {...props} />)
-  expect(screen.getByRole('img', { name: '上次同步：等待处理' })).toBeInTheDocument()
+  expect(screen.getByRole('img', { name: '已中断' })).toBeInTheDocument()
   view.rerender(<ProjectSessionList sessions={[{ ...record, pairToken: 'tiny', runtimeState: { ...connected, turnStatus: null, connection: 'disconnected' } }]} {...props} />)
   expect(screen.getByText('Token：***')).toBeInTheDocument()
   expect(screen.getByRole('img', { name: '已断开' })).toBeInTheDocument()

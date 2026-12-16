@@ -45,11 +45,9 @@ const SHELL_STYLE: CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
   gap: 4,
-  background: 'rgba(255, 255, 255, 0.94)',
-  border: '1px solid rgba(15, 23, 42, 0.12)',
+  border: 0,
   borderRadius: 26,
   padding: '10px 12px 8px',
-  boxShadow: '0 4px 18px rgba(15, 23, 42, 0.08)',
 }
 
 const INPUT_STYLE = {
@@ -317,7 +315,7 @@ export default function MessageComposer({
           <span>已选 {selectedFiles.length} 个附件（每个最多 4 MiB，合计 8 MiB）</span>
           <div className="composer-attachment-grid">{selectedFiles.map((file, index) => <div key={`${index}-${file.name}`} className="composer-attachment-item">
             <AttachmentPreview file={file} />
-            <button type="button" className="composer-attachment-remove" disabled={sendingAttachments || preparingAttachments} aria-label={`移除 ${file.name}`} onClick={() => setSelectedFiles((items) => items.filter((_, i) => i !== index))}><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2L2 10" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg></button>
+            <button type="button" className="composer-attachment-remove" disabled={!enabled || sendingAttachments || preparingAttachments} aria-label={`移除 ${file.name}`} onClick={() => setSelectedFiles((items) => items.filter((_, i) => i !== index))}><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2L2 10" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg></button>
             <span className="composer-attachment-name" title={file.name}>{file.name}</span>
           </div>)}</div>
         </div>
@@ -330,7 +328,7 @@ export default function MessageComposer({
       {(!pcDetail || !turnWaiting) && (turnRunning || backgroundRunning) && <TurnLoading progress={progress} waiting={turnWaiting} backgroundOnly={!turnRunning} />}
       <div style={{ position: 'relative' }}>
         {blockedFeedback && !enabled && <div className="composer-disabled-feedback" role="status">{disabledReason}</div>}
-        <div className={compact ? 'composer-compact' : undefined} style={{ ...SHELL_STYLE, ...(compact ? { padding: '1px 8px' } : {}), ...(!enabled ? { background: '#eceef1' } : {}), ...(blockedFeedback && !enabled ? { borderColor: '#d97706', boxShadow: '0 0 0 3px rgba(217, 119, 6, 0.18)' } : {}) }}>
+        <div data-disabled={!enabled} className={compact ? 'composer-compact composer-shell' : 'composer-shell'} style={{ ...SHELL_STYLE, ...(compact ? { padding: '3px 8px' } : {}), ...(blockedFeedback && !enabled ? { boxShadow: '0 0 0 3px rgba(217, 119, 6, 0.18)' } : {}) }}>
           <div className="composer-editor" style={{ position: 'relative',
             marginLeft: compact && queueCount ? 84 : undefined,
             marginRight: compact && turnRunning ? 84 : undefined }}>
@@ -430,7 +428,7 @@ export default function MessageComposer({
                 style={{ ...ICON_BUTTON_STYLE, width: 'auto', minWidth: 40, gap: 3, color: 'var(--adm-color-primary)' }}
                 onClick={onOpenQueue}
               ><SessionIcon name="steps" size={19} /><span style={{ fontSize: 12 }}>{queueCount}</span></Button>}
-              {selectedFiles.length > 0 && <Button aria-label="清除所有待发送的图片和附件" className="composer-icon-button" fill="none" style={ICON_BUTTON_STYLE} disabled={sendingAttachments || preparingAttachments} onClick={() => setSelectedFiles([])}><svg aria-hidden="true" width="19" height="19" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M2 4h12M5.33 4V2.67c0-.74.6-1.34 1.34-1.34h2.66c.74 0 1.34.6 1.34 1.34V4M3.33 4v9.33c0 .74.6 1.34 1.34 1.34h6.66c.74 0 1.34-.6 1.34-1.34V4M6.67 7.33v4M9.33 7.33v4" /></svg></Button>}
+              {selectedFiles.length > 0 && <Button aria-label="清除所有待发送的图片和附件" className="composer-icon-button" fill="none" style={ICON_BUTTON_STYLE} disabled={!enabled || sendingAttachments || preparingAttachments} onClick={() => setSelectedFiles([])}><svg aria-hidden="true" width="19" height="19" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M2 4h12M5.33 4V2.67c0-.74.6-1.34 1.34-1.34h2.66c.74 0 1.34.6 1.34 1.34V4M3.33 4v9.33c0 .74.6 1.34 1.34 1.34h6.66c.74 0 1.34-.6 1.34-1.34V4M6.67 7.33v4M9.33 7.33v4" /></svg></Button>}
             </Space>
             <div style={{ flex: 1 }} />
             <Space align="center" style={{ '--gap': modelServices ? '6px' : '12px' }}>

@@ -1,7 +1,8 @@
+import { bounded, networkDeadline, networkLimit, remaining } from '../protocol/networkBudget'
 import { CapacitorHttp } from '@capacitor/core'
 import { recordConnection } from '../debug/log'
 import { validPairingAddress } from './recentPairingAddresses'
-import { PCRemoteConnection, pcProbeTimeoutMs, type PCAddress, type PCGrant } from '../protocol/pcRemote'
+import { PCRemoteConnection, type PCAddress, type PCGrant } from '../protocol/pcRemote'
 
 function lookupURL(address: string, protocol: string) {
   const target = address.trim()
@@ -11,14 +12,16 @@ function lookupURL(address: string, protocol: string) {
   return url
 }
 
-export async function findPCAddress(address: string, protocol: string): Promise<PCAddress> {
+export async function findPCAddress(address: string, protocol: string, deadline = networkDeadline()): Promise<PCAddress> {
   const url = lookupURL(address, protocol)
   const started = Date.now()
   const log = (code: string, message: string) => recordConnection(message, url.href, Date.now() - started, { code, stage: 'http' })
   log('pc_lookup_started', '正在查询电脑服务')
   let response
   try {
-    response = await CapacitorHttp.get({ url: url.href, connectTimeout: pcProbeTimeoutMs, readTimeout: pcProbeTimeoutMs, disableRedirects: true })
+    const limit = remaining(deadline, networkLimit(3000))
+    const task = CapacitorHttp.get({ url: url.href, connectTimeout: limit, readTimeout: limit, disableRedirects: true })
+    response = await (deadline === undefined ? task : bounded(task, limit))
   } catch {
     log('pc_lookup_error', '电脑服务查询失败')
     throw new Error('无法连接电脑，请检查网络和 PC 级远程服务')
@@ -37,19 +40,24 @@ export async function findPCAddress(address: string, protocol: string): Promise<
   return { pcId: data.pcId, wsUrl: url.href }
 }
 
-async function probePairing(address: string, requestId: 'request_pair_code' | 'identify') {
+async function probePairing(address: string, requestId: 'request_pair_code' | 'identify', deadline?: number) {
   const url = lookupURL(address, 'ws:')
   url.protocol = 'ws:'
   return await new Promise<PCAddress & { digits: number }>((resolve, reject) => {
+    const limit = remaining(deadline, networkLimit(3000))
+    const started = Date.now()
     const socket = new WebSocket(url.href)
-    function finish(pcId?: string) {
+    function finish(pcId?: string, timedOut = false) {
+      const code = pcId ? 'pc_lookup_ok' : timedOut ? 'pc_lookup_timeout' : 'pc_lookup_error'
+      recordConnection(pcId ? '已找到电脑服务' : timedOut ? '连接超时' : '电脑服务查询失败',
+        url.href, Date.now() - started, { code, stage: requestId })
       clearTimeout(timer)
       socket.onopen = socket.onmessage = socket.onerror = socket.onclose = null
       socket.close()
       if (pcId) resolve({ pcId, wsUrl: url.href, digits: requestId === 'identify' ? 8 : 6 })
       else reject(new Error('无法查询电脑服务'))
     }
-    const timer = setTimeout(() => finish(), pcProbeTimeoutMs)
+    const timer = setTimeout(() => finish(undefined, true), limit)
     socket.onerror = socket.onclose = () => finish()
     socket.onopen = () => {
       try { socket.send(JSON.stringify({ version: 1, requestId, type: requestId })) }
@@ -65,20 +73,21 @@ async function probePairing(address: string, requestId: 'request_pair_code' | 'i
   })
 }
 
-export async function findPairingPC(address: string) {
+export async function findPairingPC(address: string, deadline = networkDeadline()) {
   try {
-    return await probePairing(address, 'request_pair_code')
+    return await probePairing(address, 'request_pair_code', deadline)
   } catch {
-    try { return { ...await findPCAddress(address, 'ws:'), digits: 8 } }
-    catch { return probePairing(address, 'identify') }
+    try { return { ...await findPCAddress(address, 'ws:', deadline), digits: 8 } }
+    catch { return probePairing(address, 'identify', deadline) }
   }
 }
 
 export async function verifyPCGrantAddress(grant: PCGrant, address: string): Promise<PCGrant> {
-  const candidate = await findPCAddress(address, new URL(grant.wsUrl).protocol)
+  const deadline = networkDeadline()
+  const candidate = await findPCAddress(address, new URL(grant.wsUrl).protocol, deadline)
   if (candidate.pcId !== grant.pcId) throw new Error('该地址属于另一台电脑，请检查 IP')
   const updated = { ...grant, wsUrl: candidate.wsUrl }
-  const { connection, grant: verified } = await PCRemoteConnection.connect(updated)
+  const { connection, grant: verified } = await (deadline === undefined ? PCRemoteConnection.connect(updated) : PCRemoteConnection.connect(updated, undefined, undefined, undefined, undefined, deadline))
   connection.close()
   return verified
 }

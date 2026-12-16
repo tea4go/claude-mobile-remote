@@ -192,6 +192,11 @@ export struct SessionListPage {
       this.settings = false
     }
   }
+  private visibleTurn(session: SessionRecord): string {
+    const status = session.runtimeStatus ?? ''
+    if (session.status !== 'connected' && (status === '等待处理' || status === '进行中')) return '已中断'
+    return status
+  }
   private turnIcon(status: string): Resource {
     if (status === '等待处理') return $r('app.media.session_need_check')
     if (status === '进行中') return $r('app.media.session_processing')
@@ -214,19 +219,19 @@ export struct SessionListPage {
           Circle().width(7).height(7).fill(session.status === 'connected' ? '#31a577' : '#d13d43')
             .accessibilityText(session.status === 'connected' ? '已连接' : statusLabel(session))
           Text(titleOf(session)).fontSize(16).fontWeight(FontWeight.Medium).maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+            .wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
           if (session.unread) { Circle().width(7).height(7).fill(PRIMARY).accessibilityText('未读') }
           Text(formatActivityTime(session.lastActivityAt ?? session.createdAt ?? '')).fontSize(12)
             .fontColor('#748198').maxLines(1).flexShrink(0)
         }.width('100%')
         Row({ space: 5 }) {
           if (session.runtimeStatus && session.runtimeStatus !== '空闲') {
-            SessionTurnIcon({ icon: this.turnIcon(session.runtimeStatus),
+            SessionTurnIcon({ icon: this.turnIcon(this.visibleTurn(session)),
               spinning: session.runtimeStatus === '进行中' && session.status === 'connected',
-              label: session.status === 'connected' ? session.runtimeStatus : `上次同步：${session.runtimeStatus}` })
+              label: this.visibleTurn(session) })
           }
           Text(session.preview ?? '暂无会话内容').fontSize(13).fontColor(SECONDARY).maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+            .wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
         }.width('100%').padding({ top: 5, left: 13 })
       }.width('100%').padding({ left: 16, right: 12, top: 12, bottom: 14 }).alignItems(HorizontalAlign.Start)
       if (this.recentlyViewedId === session.sessionId) {
@@ -252,13 +257,12 @@ export struct SessionListPage {
     Column() {
       Row() {
         if (this.settings) {
-          Button({ type: ButtonType.Normal }) { Image($r('app.media.nav_back')).width(24).height(24) }.width(44).height(44).padding(0).fontSize(30).fontColor(SECONDARY)
+          Button({ type: ButtonType.Normal }) { Image($r('app.media.nav_back')).width(20).height(20) }.width(36).height(36).padding(0).fontSize(30).fontColor(SECONDARY)
             .backgroundColor($r('app.color.surface')).borderRadius(22).accessibilityText('返回').onClick(() => { if (this.about) this.about = false; else this.changePage() })
-          Text(this.about ? '关于' : '设置').fontSize(18).fontWeight(FontWeight.Medium).layoutWeight(1).textAlign(TextAlign.Center)
+          Text(this.about ? '关于' : '设置').fontSize(17).fontWeight(FontWeight.Bold).layoutWeight(1).textAlign(TextAlign.Center)
           HomeButton({ onOpen: this.onHome })
         } else {
-          Button({ type: ButtonType.Normal }) { Image($r('app.media.nav_back')).width(24).height(24) }
-            .width(44).height(44).padding(0).backgroundColor($r('app.color.surface')).borderRadius(22)
+          Button({ type: ButtonType.Normal }) { Image($r('app.media.nav_back')).width(20).height(20) }.width(36).height(36).padding(0).backgroundColor($r('app.color.surface')).borderRadius(18)
             .accessibilityText('返回').onClick(() => this.onHome())
           Text($r('app.string.app_name')).fontSize(24).fontWeight(FontWeight.Bolder).layoutWeight(1).textAlign(TextAlign.Center)
           HomeButton({ onOpen: this.onHome })
@@ -314,11 +318,11 @@ export struct SessionListPage {
               Text('调试').fontSize(12).fontColor(SECONDARY).width('100%')
               Column({ space: 4 }) {
                 Row() {
-                  Text('调试日志').fontSize(16).layoutWeight(1)
+                  Text('调试日志').fontSize(15).layoutWeight(1)
                   Toggle({ type: ToggleType.Switch, isOn: this.debugEnabled }).onChange((value: boolean) => this.onDebug(value))
                 }.width('100%')
                 Text('开启后显示悬浮入口；日志始终在本次运行中记录，最多保留 200 条。').fontSize(12).fontColor(SECONDARY).width('100%')
-              }.padding({ left: 12, right: 12, top: 8, bottom: 8 }).width('100%').backgroundColor($r('app.color.surface')).borderRadius(16).alignItems(HorizontalAlign.Start)
+              }.padding({ left: 12, right: 12, top: 12, bottom: 12 }).width('100%').backgroundColor($r('app.color.surface')).borderRadius(16).alignItems(HorizontalAlign.Start)
             }.width('100%')
             Column({ space: 6 }) {
               Text('本地保存说明').fontSize(12).fontColor(SECONDARY).width('100%')
@@ -336,24 +340,24 @@ export struct SessionListPage {
                     AlertDialog.show({ title: '清除本机消息缓存？', message: '配对仍保留；未缓存的历史无法从电脑补回。', primaryButton: { value: '清除', action: () => this.onClearCache() }, secondaryButton: { value: '取消', action: () => {} } })
                   })
                 }.width('100%')
-              }.padding({ left: 12, right: 12, top: 8, bottom: 8 }).width('100%').backgroundColor($r('app.color.surface')).borderRadius(16).alignItems(HorizontalAlign.Start)
+              }.padding({ left: 12, right: 12, top: 12, bottom: 12 }).width('100%').backgroundColor($r('app.color.surface')).borderRadius(16).alignItems(HorizontalAlign.Start)
             }.width('100%')
             Column({ space: 4 }) {
               Row() {
-                Text('在线会话提醒').fontSize(16).layoutWeight(1)
+                Text('在线会话提醒').fontSize(15).layoutWeight(1)
                 Toggle({ type: ToggleType.Switch, isOn: this.notificationsEnabled }).selectedColor(PRIMARY).onChange((enabled: boolean) => { if (enabled !== this.notificationsEnabled) this.onNotifications() })
               }.width('100%')
               Text('接收在线会话提醒。').fontSize(12).fontColor(SECONDARY).width('100%')
               Row() {
-                Text('后台推送').fontSize(16).layoutWeight(1)
+                Text('后台推送').fontSize(15).layoutWeight(1)
                 Toggle({ type: ToggleType.Switch, isOn: this.pushConsent }).selectedColor(PRIMARY).onChange((enabled: boolean) => { if (enabled !== this.pushConsent) this.onEnablePush() })
               }.width('100%')
               Text(this.pushStatus).fontSize(12).fontColor(SECONDARY).width('100%')
-            }.padding({ left: 12, right: 12, top: 8, bottom: 8 }).width('100%').backgroundColor($r('app.color.surface')).borderRadius(16).alignItems(HorizontalAlign.Start)
+            }.padding({ left: 12, right: 12, top: 12, bottom: 12 }).width('100%').backgroundColor($r('app.color.surface')).borderRadius(16).alignItems(HorizontalAlign.Start)
 
             Button({ type: ButtonType.Normal }) {
               Row() {
-                Text('关于').fontSize(16).layoutWeight(1)
+                Text('关于').fontSize(15).layoutWeight(1)
                 Text('›').fontSize(24).fontColor(SECONDARY)
               }.width('100%')
             }.width('100%').height(52).padding({ left: 12, right: 12 })
@@ -376,13 +380,13 @@ export struct SessionListPage {
                       .linearGradient({ angle: 145, colors: [['#4854df', 0], ['#126ded', 1]] })
                     Column({ space: 4 }) {
                       Text(row.pc.label).fontSize(16).fontWeight(FontWeight.Medium).width('100%')
-                        .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis })
                       Text(row.pc.sessions[0].pairToken ? 'Token：' + maskPairToken(row.pc.sessions[0].pairToken) : '需重新配对')
                         .fontSize(12).fontColor(SECONDARY).width('100%').maxLines(1)
                     }.layoutWeight(1).alignItems(HorizontalAlign.Start)
                     Column({ space: 4 }) {
                       Text(computerAddress(row.pc, this.profiles)).fontSize(12).fontColor(SECONDARY).maxLines(1)
-                        .textOverflow({ overflow: TextOverflow.Ellipsis }).constraintSize({ maxWidth: 120 })
+                        .wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis }).constraintSize({ maxWidth: 120 })
                       Row({ space: 4 }) {
                         Circle().width(5).height(5).fill(row.pcStatus === 'connecting' ? '#c88a27' : row.pcStatus === 'connected' ? $r('app.color.badge_success_text') : SECONDARY)
                         Text(row.pcStatus === 'connecting' ? '连接中' : row.pcStatus === 'connected' ? '已连接' : '暂未连接').fontSize(11)
@@ -396,7 +400,7 @@ export struct SessionListPage {
                   Column() {
                     Row({ space: 8 }) {
                       Column({ space: 4 }) {
-                        Row({ space: 6 }) { Image(this.collapsed.indexOf((row.project as ProjectGroup).key) >= 0 ? $r('app.media.directory_collapse') : $r('app.media.directory_expand')).width(16).height(16); Text((row.project as ProjectGroup).title).fontSize(15).fontWeight(FontWeight.Medium).layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }) }.width('100%')
+                        Row({ space: 6 }) { Image(this.collapsed.indexOf((row.project as ProjectGroup).key) >= 0 ? $r('app.media.directory_collapse') : $r('app.media.directory_expand')).width(16).height(16); Text((row.project as ProjectGroup).title).fontSize(15).fontWeight(FontWeight.Medium).layoutWeight(1).maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis }) }.width('100%')
                         FittedPath({ path: row.project.cwd.length > 0 ? row.project.cwd : '工作目录未知' })
                       }.layoutWeight(1).alignItems(HorizontalAlign.Start).onClick(() => {
                         const project = row.project as ProjectGroup

@@ -1,9 +1,11 @@
+import { networkLimit } from '../protocol/networkBudget'
 import { Capacitor, CapacitorHttp } from '@capacitor/core'
 import { replacePCIP } from '../native/pcProfiles'
 
 export type PCProbeReason = 'ok' | 'cancelled' | 'timeout' | 'http_status' | 'invalid_response' | 'network_error'
 export interface PCConnectionResult { sessionId: string; ok: boolean; port: string; token: string; message: string; reason?: PCProbeReason; httpStatus?: number }
 export async function testPCConnection(ip: string, signal: AbortSignal): Promise<PCConnectionResult> {
+  const limit = networkLimit(3000)
   const url = new URL(replacePCIP('ws://127.0.0.1:7330/healthz', ip))
   url.protocol = 'http:'
   const result = (reason: PCProbeReason, message: string, httpStatus?: number): PCConnectionResult => ({ sessionId: '', ok: reason === 'ok', port: '7330', token: '', message, reason, ...(httpStatus === undefined ? {} : { httpStatus }) })
@@ -12,13 +14,13 @@ export async function testPCConnection(ip: string, signal: AbortSignal): Promise
   let timer: ReturnType<typeof setTimeout> | undefined
   let abort: (() => void) | undefined
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => { fetchController.abort(); reject(new Error('timeout')) }, 3000)
+    timer = setTimeout(() => { fetchController.abort(); reject(new Error('timeout')) }, limit)
     abort = () => { fetchController.abort(); reject(new Error('aborted')) }
     signal.addEventListener('abort', abort, { once: true })
   })
   try {
     const request = Capacitor.isNativePlatform()
-      ? CapacitorHttp.get({ url: url.href, connectTimeout: 3000, readTimeout: 3000 }).then(response => ({ status: response.status, data: response.data }))
+      ? CapacitorHttp.get({ url: url.href, connectTimeout: limit, readTimeout: limit }).then(response => ({ status: response.status, data: response.data }))
       : fetch(url.href, { signal: fetchController.signal, cache: 'no-store' }).then(async response => ({ status: response.status, data: response.status === 200 ? await response.json().catch(() => null) : null }))
     const response = await Promise.race([request, timeout])
     if (response.status !== 200) return result('http_status', `PC 探测连接失败：HTTP ${response.status}，请检查 PC 服务版本`, response.status)
@@ -29,7 +31,7 @@ export async function testPCConnection(ip: string, signal: AbortSignal): Promise
   } catch (error) {
     if (signal.aborted) return result('cancelled', '测试已取消')
     return error instanceof Error && error.message === 'timeout'
-      ? result('timeout', 'PC 探测连接超时（3 秒），请检查 PC 服务和网络')
+      ? result('timeout', '请求超时')
       : result('network_error', 'PC 探测连接失败：网络请求失败，具体原因未提供')
   } finally {
     clearTimeout(timer)

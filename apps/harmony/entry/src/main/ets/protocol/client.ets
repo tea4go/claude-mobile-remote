@@ -1,3 +1,4 @@
+import { NETWORK_TIMEOUT_MS, remainingTimeout } from '../protocol/networkTimeout'
 import { debugLog, type LogCode } from '../debug/log'
 import { BusinessError } from '@kit.BasicServicesKit'
 import { webSocket } from '@kit.NetworkKit'
@@ -290,7 +291,7 @@ export class ProtocolClient {
     return this.stage === 'READY'
   }
 
-  connect(): void {
+  connect(startedAt: number = Date.now()): void {
     if (this.socket !== null) {
       return
     }
@@ -301,9 +302,9 @@ export class ProtocolClient {
     this.socket = socket
     this.stage = 'CONNECTING'
     this.connectionId = debugLog.beginConnection()
-    this.connectionStartedAt = Date.now()
+    this.connectionStartedAt = startedAt
     this.logConnection('connect')
-    this.armDeadline('connect_timeout', 5000)
+    this.armDeadline('connect_timeout', NETWORK_TIMEOUT_MS)
     this.userClosed = false
     this.pendingCommandId = null
     this.pendingKind = null
@@ -319,7 +320,7 @@ export class ProtocolClient {
       }
       this.stage = 'AUTHENTICATING'
       this.logConnection('socket_open')
-      this.armDeadline('auth_timeout', 5000)
+      this.armDeadline('auth_timeout', NETWORK_TIMEOUT_MS)
       if (this.observer?.onSocketOpened !== undefined) {
         this.observer.onSocketOpened()
       }
@@ -411,7 +412,7 @@ export class ProtocolClient {
     this.deadline = setTimeout(() => {
       this.logConnection(code, ms)
       this.terminate('DISCONNECTED', makeError(code, '连接阶段超时，请检查网络、VPN或电脑端服务'))
-    }, ms)
+    }, remainingTimeout(this.connectionStartedAt + ms))
   }
   networkLost(): void {
     this.logConnection('network_lost')
@@ -424,15 +425,15 @@ export class ProtocolClient {
     }
     if (onPong !== undefined) this.onProbePong = onPong
     if (this.pongAt > 0) {
-      if (Date.now() - this.pongAt >= 5000) { this.logConnection('heartbeat_timeout', 5000); this.terminate('DISCONNECTED', makeError('heartbeat_timeout', '连接探活超时，操作结果未知，请核对电脑端状态')) }
+      if (Date.now() - this.pongAt >= NETWORK_TIMEOUT_MS) { this.logConnection('heartbeat_timeout', NETWORK_TIMEOUT_MS); this.terminate('DISCONNECTED', makeError('heartbeat_timeout', '连接探活超时，操作结果未知，请核对电脑端状态')) }
       return
     }
     if (this.heartbeat !== -1) clearTimeout(this.heartbeat)
     this.heartbeat = -1
-    this.pongAt = Date.now(); this.logConnection('ping', 5000)
+    this.pongAt = Date.now(); this.logConnection('ping', NETWORK_TIMEOUT_MS)
     this.sendFrame(encodeEnvelope(this.wireVersion, 'ping', this.pairing.sessionId, '', '', 0, createEmptyPayload() as Object), 'ping')
     if (this.stage !== 'READY') return
-    this.heartbeat = setTimeout(() => this.checkConnection(), 5000)
+    this.heartbeat = setTimeout(() => this.checkConnection(), NETWORK_TIMEOUT_MS)
   }
   private scheduleHeartbeat(): void {
     if (this.heartbeat !== -1) clearTimeout(this.heartbeat)
@@ -572,7 +573,7 @@ export class ProtocolClient {
       const timer = setTimeout(() => {
         this.toolDetails.delete(commandId)
         reject(new Error('读取工具详情超时，请重试'))
-      }, 5000)
+      }, NETWORK_TIMEOUT_MS)
       this.toolDetails.set(commandId, { requestId, toolUseId, timer, resolve, reject })
       const payload: ToolDetailGetPayload = { toolUseId }
       this.sendFrame(encodeEnvelope(this.wireVersion, 'tool_detail_get', this.pairing.sessionId, commandId, requestId, 0, payload as Object))
@@ -704,7 +705,7 @@ export class ProtocolClient {
         return
       case 'pong':
         if (this.stage !== 'READY' || this.pongAt === 0) { this.terminate('PROTOCOL_ERROR', makeError('protocol_error', 'unexpected pong')); return }
-        if (Date.now() - this.pongAt >= 5000) { this.logConnection('heartbeat_timeout', 5000); this.terminate('DISCONNECTED', makeError('heartbeat_timeout', '连接探活响应超过5秒，操作结果未知')); return }
+        if (Date.now() - this.pongAt >= NETWORK_TIMEOUT_MS) { this.logConnection('heartbeat_timeout', NETWORK_TIMEOUT_MS); this.terminate('DISCONNECTED', makeError('heartbeat_timeout', '连接探活响应超过2秒，操作结果未知')); return }
         this.logConnection('pong', Date.now() - this.pongAt)
         this.pongAt = 0
         this.scheduleHeartbeat()
@@ -719,7 +720,7 @@ export class ProtocolClient {
         }
         this.stage = 'SUBSCRIBING'
         this.logConnection('authenticated')
-        this.armDeadline('subscribe_timeout', 5000)
+        this.armDeadline('subscribe_timeout', NETWORK_TIMEOUT_MS)
         if (this.observer?.onHelloAck !== undefined) {
           this.observer.onHelloAck()
         }
@@ -734,7 +735,7 @@ export class ProtocolClient {
         }
         this.stage = 'SUBSCRIBED'
         this.logConnection('subscribed')
-        this.armDeadline('snapshot_timeout', 5000)
+        this.armDeadline('snapshot_timeout', NETWORK_TIMEOUT_MS)
         if (this.observer?.onSubscribed !== undefined) {
           this.observer.onSubscribed()
         }
@@ -830,7 +831,7 @@ export class ProtocolClient {
           this.logConnection('legacy', message.payload.expectedVersion ?? 2)
           this.close()
           this.wireVersion = message.payload.expectedVersion ?? PROTOCOL_VERSION
-          this.connect()
+          this.connect(this.connectionStartedAt)
           return
         }
         if (message.payload.code === 'unauthorized') {

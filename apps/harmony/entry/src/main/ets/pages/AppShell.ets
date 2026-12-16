@@ -1,3 +1,4 @@
+import { LIST_REFRESH_MS } from '../protocol/networkTimeout'
 import { lookupPC, verifyPCAddress } from '../native/pcLookup'
 import { pairPC } from '../native/pcPairing'
 import { PCInvitation, pcInvitation } from '../protocol/pcInvitation'
@@ -424,7 +425,13 @@ export struct AppShell {
         this.push = new SessionPush(context, this.storage)
         await this.push.initialize()
         this.pushConsent = await this.storage.readPushConsent()
-        this.push.onStatus = () => { this.pushStatus = this.push?.error ? '后台推送登记失败，稍后重试' : (this.push?.ready ? '后台推送已就绪' : '后台推送未就绪') }
+        this.push.onStatus = () => {
+          const status = this.push?.error ? '后台推送登记失败，稍后重试' : (this.push?.ready ? '后台推送已就绪' : '后台推送未就绪')
+          if (this.alive && nativeLifecycle.foreground && this.push?.error && status !== this.pushStatus) {
+            promptAction.showToast({ message: this.push.error === 'push_subscription_failed' ? '推送订阅同步失败：' + this.push.subscriptionReason : status })
+          }
+          this.pushStatus = status
+        }
         await this.push.syncSessions(this.sessions)
       } catch (_) { this.pushStatus = '后台推送初始化失败，稍后重试' }
       for (const record of this.sessions) {
@@ -515,17 +522,19 @@ export struct AppShell {
     const ids = this.sessions.filter((record: SessionRecord) => this.selectedPC === 'all' || sessionPCKey(record) === this.selectedPC)
       .map((record: SessionRecord) => record.sessionId)
     this.beginRefreshSessions()
-    const deadline = Date.now() + 32000
+    const deadline = Date.now() + LIST_REFRESH_MS
     while (this.alive && this.view === 'list' && generation === this.refreshGeneration) {
       const stages = ids.map((id: string) => this.stores.get(id)?.getState().connection)
       const pending = stages.filter((stage: ConnectionStage | undefined) => stage === ConnectionStage.CONNECTING || stage === ConnectionStage.AUTHENTICATING || stage === ConnectionStage.SUBSCRIBING || stage === ConnectionStage.SUBSCRIBED).length
       if (pending === 0 || Date.now() >= deadline) {
         const connected = stages.filter((stage: ConnectionStage | undefined) => stage === ConnectionStage.READY).length
         const failed = ids.length - connected - pending
-        promptAction.showToast({ message: `刷新完成：已连接 ${connected}，未连接 ${failed}${pending > 0 ? '，连接中 ' + pending : ''}` })
+        const invalid = stages.filter((stage: ConnectionStage | undefined) => stage === ConnectionStage.PAIRING_INVALID).length
+        const reason = (pending ? '，超时 ' + pending : '') + (invalid ? '，需重新配对 ' + invalid : '') + (failed > invalid ? '，请检查网络或电脑服务' : '')
+        promptAction.showToast({ message: '会话列表刷新完成，已连接 ' + connected + '，未连接 ' + failed + reason })
         return
       }
-      await new Promise<void>((resolve: () => void) => setTimeout(resolve, 250))
+      await new Promise<void>((resolve: () => void) => setTimeout(resolve, Math.min(250, Math.max(0, deadline - Date.now()))))
     }
   }
 
@@ -637,7 +646,8 @@ export struct AppShell {
       if (!this.alive || id !== this.currentSessionId || this.view !== 'detail') return
       this.speechActive = active
       if (!active) this.speechFinishing = false
-      this.updateDraft(base + (text.length > 0 ? (base.length > 0 ? ' ' : '') + text : ''), this.draft.attachments, error)
+      if (error) promptAction.showToast({ message: error })
+      this.updateDraft(base + (text.length > 0 ? (base.length > 0 ? ' ' : '') + text : ''), this.draft.attachments, '')
     })
   }
   private async scan(): Promise<void> {
@@ -674,6 +684,17 @@ export struct AppShell {
     const queueCommand = previousState.pendingCommand?.kind === 'cancel_queued' || previousState.pendingCommand?.kind === 'steer_queued' || (previousState.pendingCommand?.kind === 'resolve_action' && previousState.pendingAction?.kind === 'ask_user_question')
     if (sessionId === this.currentSessionId && this.view === 'detail' && queueCommand && nextState.pendingCommand === null && nextState.lastError !== null) {
       promptAction.showToast({ message: previousState.pendingCommand?.kind === 'resolve_action' ? '操作未成功，请在电脑端取消提问或更新电脑端' : nextState.lastError.message })
+    }
+    if (this.view === 'detail' && sessionId === this.currentSessionId && nativeLifecycle.foreground && !queueCommand) {
+      if (nextState.connection !== previousState.connection && nextState.connection === ConnectionStage.PAIRING_INVALID) {
+        promptAction.showToast({ message: '设备授权失效，请重新配对' })
+      } else if (nextState.connection !== previousState.connection && nextState.connection === ConnectionStage.PROTOCOL_ERROR) {
+        promptAction.showToast({ message: '电脑响应无效，请检查双方版本' })
+      } else if (nextState.connection === ConnectionStage.DISCONNECTED && previousState.connection !== ConnectionStage.DISCONNECTED) {
+        promptAction.showToast({ message: nextState.lastError?.code === 'timeout' ? '请求超时，请核对电脑端状态后重试' : '电脑连接中断，请检查网络或 VPN' })
+      } else if (nextState.lastError && nextState.lastError.code !== previousState.lastError?.code) {
+        promptAction.showToast({ message: '会话请求失败，请检查电脑端会话状态' })
+      }
     }
     const runtimeStatus = sessionTurnStatusLabel(nextState)
     if (runtimeStatus !== sessionTurnStatusLabel(previousState) || nextState.messages !== previousState.messages || nextState.subagentTasks !== previousState.subagentTasks ||

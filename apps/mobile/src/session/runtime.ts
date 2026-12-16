@@ -1,3 +1,4 @@
+import { networkLimit } from '../protocol/networkBudget'
 import { recordDomainDiagnostic } from '../debug/log'
 import {
   ProtocolClient,
@@ -235,7 +236,7 @@ export class SessionRuntimeManager {
     if (entry === undefined) return Promise.resolve('rejected')
     const commandId = generateCommandId()
     return new Promise((resolve) => {
-      const timer = setTimeout(() => this.finishAttachment(sessionId, 'unknown', commandId), 30000)
+      const timer = setTimeout(() => this.finishAttachment(sessionId, 'unknown', commandId), networkLimit(30000))
       this.attachmentResults.set(sessionId, { commandId, resolve, timer })
       try {
         const result = entry.client.sendAttachments(text, attachments, commandId)

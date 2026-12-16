@@ -31,7 +31,7 @@ func TestCatalogHistory(t *testing.T) {
 			reported = filepath.Join(cwd, "mobile")
 		}
 		data := fmt.Sprintf("{\"type\":\"user\",\"uuid\":\"a\",\"cwd\":%q,\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"one\"},{\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":\"image/gif\",\"data\":\"R0lGODlh\"}}]}}\n", reported) +
-			"{\"type\":\"assistant\",\"parentUuid\":\"a\",\"uuid\":\"b\",\"message\":{\"role\":\"assistant\",\"model\":\"test-model\",\"provider\":\"test-service\",\"content\":[{\"type\":\"text\",\"text\":\"two\"},{\"type\":\"tool_use\",\"name\":\"Agent\",\"id\":\"agent-1\",\"input\":{\"description\":\"Inspect\"}}]}}\n"
+			"{\"type\":\"assistant\",\"parentUuid\":\"a\",\"uuid\":\"b\",\"message\":{\"role\":\"assistant\",\"model\":\"test-model\",\"provider\":\"test-service\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"plan\"},{\"type\":\"text\",\"text\":\"two\"},{\"type\":\"tool_use\",\"name\":\"Agent\",\"id\":\"agent-1\",\"input\":{\"description\":\"Inspect\"}}]}}\n"
 		if err := os.WriteFile(file, []byte(data), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -48,7 +48,7 @@ func TestCatalogHistory(t *testing.T) {
 		t.Fatalf("%+v", c)
 	}
 	p, err := c.History(cwd, ids[6], "", 1)
-	if err != nil || len(p.Messages) != 1 || len(p.Messages[0].Blocks) != 1 || p.Messages[0].Blocks[0].TitleSummary != "Inspect" || p.Messages[0].Model != "test-model" || p.Messages[0].Provider != "test-service" || p.Messages[0].Text != "two" || p.Before != "b" {
+	if err != nil || len(p.Messages) != 1 || len(p.Messages[0].Blocks) != 2 || p.Messages[0].Blocks[0].Thinking != "plan" || len(p.Messages[0].TextBlockPositions) != 1 || p.Messages[0].TextBlockPositions[0] != [2]int{1, 3} || p.Messages[0].Blocks[1].TitleSummary != "Inspect" || p.Messages[0].Model != "test-model" || p.Messages[0].Provider != "test-service" || p.Messages[0].Text != "two" || p.Before != "b" {
 		t.Fatalf("%+v %v", p, err)
 	}
 	p, err = c.History(cwd, ids[6], p.Before, 1)

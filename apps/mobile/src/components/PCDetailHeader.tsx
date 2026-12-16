@@ -1,9 +1,12 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { MobileState } from '../session/reducer'
 import type { PermissionMode } from '../protocol/types'
 import BottomDrawer from './BottomDrawer'
 import { PERMISSION_OPTIONS } from './ui'
-import monitor from '../assets/icons/svgs/session_status.svg'
+import monitor from '../assets/icons/svgs/session_status.svg?raw'
+
+const monitorIcon = (color: string) => 'data:image/svg+xml,' + encodeURIComponent(monitor.replace('#DE0D0D', color))
+const icons = { online: monitorIcon('#34b46d'), pending: monitorIcon('#e39b21'), offline: monitorIcon('#de0d0d') }
 
 export interface PCInfo {
   name: string
@@ -14,7 +17,10 @@ export interface PCInfo {
 }
 
 function sessionLabel(pc: PCInfo, state: MobileState) {
-  if (pc.connection !== '已连接') return '待同步'
+  if (pc.connection !== '已连接' || state.phase === 'protocolError') {
+    return state.pendingAction || state.turnStatus === 'running' || state.turnStatus === 'waiting' ||
+      state.subagentTasks?.some(task => task.status === 'running') ? '已中断' : '待同步'
+  }
   if (pc.readOnly) return '只读'
   switch (state.sessionStatus) {
     case 'stopped': return '会话已停止'
@@ -32,32 +38,40 @@ function sessionLabel(pc: PCInfo, state: MobileState) {
   }
 }
 
-export default function PCDetailHeader({ pc, state, onMode }: {
+export default function PCDetailHeader({ pc, state, onMode, notice, onReconnect }: {
+  notice?: ReactNode
+  onReconnect: () => void
   pc: PCInfo
   state: MobileState
   onMode?: (mode: PermissionMode) => void
 }) {
   const [open, setOpen] = useState(false)
+  const failed = pc.connection === '已断开' || state.sessionStatus === 'failed' || state.sessionStatus === 'stopped'
   const close = () => setOpen(false)
   return <>
     <button className="pc-detail-status" aria-expanded={open} onClick={() => setOpen(true)}>
-      <img alt="" width="18" height="18" src={monitor} style={{ filter: pc.connection === '已连接' ? undefined : 'grayscale(1)' }} />
+      <img alt="" width="18" height="18" src={pc.connection === '已连接' ? icons.online : pc.connection === '已断开' ? icons.offline : icons.pending} />
       <span>{pc.name}</span>
     </button>
     <BottomDrawer visible={open} compact onMaskClick={close}>
       <section className="pc-detail-info">
         <h3>会话设置</h3>
-        <strong>{pc.name}</strong> · {pc.address}
-        <p>{pc.directory}</p>
+        <div><strong>{pc.name}</strong> · {pc.address}
+        <p>{pc.directory}</p></div>
         <dl>
-          <dt>电脑连接</dt><dd>{pc.connection}</dd>
-          <dt>会话状态</dt><dd>{sessionLabel(pc, state)}</dd>
+          <div><dt>电脑连接</dt><dd>{pc.connection}</dd></div>
+          <div><dt>会话状态</dt><dd>{sessionLabel(pc, state)}</dd></div>
         </dl>
-        <h4>权限模式</h4>
+        {notice || failed ? <div>
+          {notice || state.sessionError?.message || state.lastError?.message || '连接已断开，请重新连接电脑'}
+          {failed && <button className="settings-retry" onClick={onReconnect}>重新连接</button>}
+        </div> : null}
+        {!failed && !notice && !pc.readOnly && pc.connection === '已连接' && <div><h4>权限模式</h4>
         {PERMISSION_OPTIONS.map(({ value, label }) => <button key={value}
-          disabled={pc.readOnly || pc.connection !== '已连接' || !state.canSend || !onMode || !!state.pendingAction}
-          aria-pressed={!pc.readOnly && pc.connection === '已连接' && state.permissionMode === value}
+          disabled={!state.canSend || !onMode || !!state.pendingAction}
+          aria-pressed={state.permissionMode === value}
           onClick={() => { onMode?.(value); close() }}>{label}</button>)}
+        </div>}
       </section>
     </BottomDrawer>
   </>

@@ -28,11 +28,11 @@ test('process title matches PC tool, command, file and failure counts', () => {
     use('t4', 'Edit', { preview: '/src/a.ts\n@@' }), result('t4', false),
     use('t5', 'Edit', { titleSummary: '/src/a.ts' }), result('t5', false),
     use('t6', 'Write', { preview: '/src/b.ts' }),
-  ])), '执行过程 · 6 次工具调用 · 2 个命令 · 改动 1 个文件 · 1 个失败')
+  ])), '执行过程 · 6 工具 · 2 命令 · 1 文件 · 1 失败')
 })
 
 test('process title stays plain without tool statistics and keeps thinking out of the counts', () => {
   assert.equal(processTitle(group([thinking])), '执行过程')
-  assert.equal(processTitle(group([thinking, use('t1', 'Bash')])), '执行过程 · 1 次工具调用 · 1 个命令')
-  assert.equal(processTitle(group([use('t1', 'Edit', { preview: '/x' }), result('t1', false)])), '执行过程 · 1 次工具调用 · 改动 1 个文件')
+  assert.equal(processTitle(group([thinking, use('t1', 'Bash')])), '执行过程 · 1 工具 · 1 命令')
+  assert.equal(processTitle(group([use('t1', 'Edit', { preview: '/x' }), result('t1', false)])), '执行过程 · 1 工具 · 1 文件')
 })

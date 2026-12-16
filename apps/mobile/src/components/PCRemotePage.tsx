@@ -1,7 +1,8 @@
+import { timeoutMessage, networkToast, isMobilePlatform, networkDeadline, networkReason, remaining } from '../protocol/networkBudget'
 import { RightOutline } from 'antd-mobile-icons'
 import MiddleEllipsisPath from './MiddleEllipsisPath'
-import { recordDomainDiagnostic } from '../debug/log'
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
+import { recordConnection, recordDomainDiagnostic } from '../debug/log'
+import { useCallback, useEffect, useEffectEvent, useImperativeHandle, useReducer, useRef, useState } from 'react'
 import { Button, NavBar, PullToRefresh, SpinLoading, Toast } from 'antd-mobile'
 import { saveDetail, loadDetail, removeDetail, detailKey, decodePCCatalog, refreshedPCCache, readPCCatalogCache, writePCCatalogCache, type PCCatalogCache } from '../native/pcCatalogCache'
 import type { ExperiencePort } from '../native/experience'
@@ -41,6 +42,10 @@ function pageHasReadingContent(page: HistoryPage) {
 
 const historyPageSize = 8
 
+function requestBudget(deadline?: number): [requestId?: string, timeoutMs?: number] {
+  return deadline === undefined ? [] : [undefined, remaining(deadline, 15000)]
+}
+
 interface Target {
   directory: string
   sessionId: string
@@ -48,7 +53,9 @@ interface Target {
   draft?: boolean
 }
 
-export function PCRemotePage({ invitation, savedGrant, native, experience, onGrant, onBack, onEditAddress, addressEditor, onCloseEditor }: {
+export function PCRemotePage({ foregroundEvents, invitation, savedGrant, native, experience, onGrant, onBack, onEditAddress, addressEditor, onCloseEditor, androidBack }: {
+  foregroundEvents?: EventTarget
+  androidBack?: React.Ref<() => void>
   invitation: PCInvitation | PCGrant
   savedGrant?: PCGrant
   native: boolean
@@ -79,12 +86,22 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
   const [live, dispatch] = useReducer(reducer, undefined, createInitialState)
   const commandSequence = useRef(0)
   const watch = useRef<{ id: string; seq: number; queued?: DomainEvent[] } | null>(null)
+  const [pairing, setPairing] = useState('code' in invitation)
   const credential = useRef(invitation)
   const cache = useRef<PCCatalogCache>({ created: [] })
   const cacheLoaded = useRef(false)
   const [onlineDirectories, setOnlineDirectories] = useState<string[]>([])
   const autoRetryUsed = useRef(false)
-  const [attempt, setAttempt] = useState(0)
+  const [attempt, setAttempt] = useState<{ silent: boolean; deadline?: number }>({ silent: false })
+  const lastAttemptStarted = useRef(0)
+  const suppressedDisconnect = useRef<PCRemoteConnection | null>(null)
+  const activeCheck = useRef<{
+    task: Promise<void>
+    socket: PCRemoteConnection
+    deadline?: number
+    handedOff: boolean
+    onHandoff?: () => void
+  } | null>(null)
   const [pendingCreate, setPendingCreate] = useState<{ id: string; directory: string }>()
   const [authenticating, setAuthenticating] = useState(false)
   const [readOnly, setReadOnly] = useState(false)
@@ -94,17 +111,28 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
   const [busy, setBusy] = useState(false)
   const operationInFlight = useRef(false)
   const [error, setError] = useState('')
+  const toastSequence = useRef(0)
+  const [errorToast, setErrorToast] = useState<{ id: number; message: string } | null>(null)
+
+  const reportError = useCallback((message: string) => {
+    setError(message)
+    if (!message) return
+    if (isMobilePlatform() || !currentTarget.current) {
+      setErrorToast({ id: ++toastSequence.current, message: networkToast(message) })
+    } else if (message === '无法连接电脑或读取目录') {
+      setErrorToast({ id: ++toastSequence.current, message: '无法连接电脑，请检查网络或 VPN' })
+    }
+  }, [])
 
   useEffect(() => {
-    if (error && !target) Toast.show(error)
-    if (target && error === '无法连接电脑或读取目录') Toast.show('无法连接电脑，请检查网络或 VPN')
-  }, [error, target])
+    if (errorToast) Toast.show(errorToast.message)
+  }, [errorToast])
 
-  async function subscribe(socket: PCRemoteConnection, session: Target) {
+  async function subscribe(socket: PCRemoteConnection, session: Target, deadline?: number) {
     const stream = { id: session.sessionId, seq: -1, queued: [] as DomainEvent[] | undefined }
     watch.current = stream
     try {
-      const snapshot = await socket.request({ type: 'subscribe', directory: session.directory, sessionId: session.sessionId }) as SessionSnapshot
+      const snapshot = await socket.request({ type: 'subscribe', directory: session.directory, sessionId: session.sessionId }, ...requestBudget(deadline)) as SessionSnapshot
       if (watch.current !== stream) return
       if (snapshot.sessionId !== session.sessionId || !snapshot.turn || !Number.isSafeInteger(snapshot.seq)) {
         throw new Error('Invalid session snapshot')
@@ -124,21 +152,86 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
     }
   }
 
+  function back() {
+    setPickerDirection('back')
+    if (browsingDirectories) setBrowsingDirectories(false)
+    else setDirectoryPicker(false)
+  }
+
+  useImperativeHandle(androidBack, () => addressEditor && onCloseEditor ? onCloseEditor
+    : directoryPicker ? back : target ? closeSession : onBack)
+
+  const finishPull = useRef<(() => void) | null>(null)
+  useEffect(() => {
+    if (!refreshing) {
+      finishPull.current?.()
+      finishPull.current = null
+    }
+  }, [refreshing])
+  useEffect(() => () => { finishPull.current?.() }, [])
+
   const currentTarget = useRef<Target | undefined>(undefined)
   useEffect(() => {
     let disposed = false
     let open: PCRemoteConnection | undefined
     let retry: ReturnType<typeof setTimeout> | undefined
-    setReadOnly(false)
-    setAuthenticating(false)
-    setRefreshing(true)
-    setConnection(undefined)
-    watch.current = null
-    if (credential.current.wsUrl !== invitation.wsUrl) {
-      credential.current = invitation
+    lastAttemptStarted.current = Date.now()
+    if (!attempt.silent) {
+      setReadOnly(false)
+      setAuthenticating(false)
       setConnection(undefined)
+      watch.current = null
       setOnlineDirectories([])
     }
+    setRefreshing(true)
+    if (credential.current.wsUrl !== invitation.wsUrl) {
+      credential.current = invitation
+    }
+    const initialPair = 'code' in credential.current
+    const deadline = attempt.deadline ?? networkDeadline()
+    const budget = deadline === undefined ? undefined : Math.max(0, deadline - Date.now())
+    const started = Date.now()
+    function failAttempt(message: string) {
+      watch.current = null
+      setConnection(undefined)
+      setOnlineDirectories([])
+      setRefreshing(false)
+      dispatch(connectionFailed({ kind: 'disconnected' }))
+      reportError(message)
+    }
+    const offline = () => {
+      if (disposed) return
+      if (initialPair && 'code' in credential.current) { failPair(); return }
+      disposed = true
+      clearTimeout(timer)
+      clearTimeout(retry)
+      if (open) suppressedDisconnect.current = open
+      open?.close()
+      failAttempt('电脑连接已断开')
+      recordConnection('电脑连接已断开', invitation.wsUrl, Date.now() - started, { code: 'network_offline', stage: 'socket' })
+    }
+    function failPair(cause?: unknown) {
+      if (disposed) return
+      disposed = true
+      clearTimeout(timer)
+      clearTimeout(retry)
+      if (open) suppressedDisconnect.current = open
+      open?.close()
+      const message = networkReason(cause) === timeoutMessage ? timeoutMessage : '配对失败，请检查网络或验证码'
+      recordConnection(message, invitation.wsUrl, Date.now() - started, { code: 'pair_error', stage: 'pair' })
+      Toast.show(message)
+      onBack()
+    }
+    const timer = budget === undefined ? undefined : setTimeout(() => {
+      if (disposed) return
+      if (initialPair) { failPair(new Error(timeoutMessage)); return }
+      disposed = true
+      clearTimeout(retry)
+      if (open) suppressedDisconnect.current = open
+      open?.close()
+      failAttempt(timeoutMessage)
+      recordConnection('请求超时', invitation.wsUrl, Date.now() - started, { code: 'connect_timeout', stage: 'connect' })
+    }, budget)
     async function load() {
       try {
         if (native && !cacheLoaded.current) {
@@ -175,11 +268,12 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
         const candidate = 'code' in original && existing
           ? { ...existing, wsUrl: original.wsUrl }
           : original
-        const onAuth = () => { if (!disposed) setAuthenticating(true) }
-        const { connection, grant } = await PCRemoteConnection.connect(candidate, onEvent, undefined, onCatalogChanged, onAuth).catch(cause => {
+        const deadlineArg: [] | [number] = deadline === undefined ? [] : [deadline]
+        const onAuth = () => { if (!disposed && !attempt.silent) setAuthenticating(true) }
+        const { connection, grant } = await PCRemoteConnection.connect(candidate, onEvent, undefined, onCatalogChanged, onAuth, ...deadlineArg).catch(cause => {
           if (disposed || candidate === original ||
               !(cause instanceof PCRemoteRequestError) || cause.code !== 'authorization_failed') throw cause
-          return PCRemoteConnection.connect(original, onEvent, undefined, onCatalogChanged, onAuth)
+          return PCRemoteConnection.connect(original, onEvent, undefined, onCatalogChanged, onAuth, ...deadlineArg)
         })
         open = connection
         if (disposed) { open.close(); return }
@@ -187,76 +281,205 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
         connection.onDisconnect(() => {
           disconnected = true
           if (disposed) return
+          if (suppressedDisconnect.current === connection) {
+            suppressedDisconnect.current = null
+            return
+          }
+          if (initialPair && 'code' in credential.current) { failPair(); return }
+          const check = activeCheck.current
+          if (check && check.socket === connection) {
+            check.handedOff = true
+            activeCheck.current = null
+            autoRetryUsed.current = false
+            check.onHandoff?.()
+            setRefreshing(true)
+            setAttempt({ silent: true, deadline: check.deadline })
+            return
+          }
           watch.current = null
           setConnection(undefined)
           setOnlineDirectories([])
           dispatch(connectionFailed({ kind: 'disconnected' }))
+          if (document.visibilityState !== 'visible') return
+          if (isMobilePlatform()) reportError('电脑连接已断开')
           if (!autoRetryUsed.current) {
             autoRetryUsed.current = true
             retry = setTimeout(() => {
-              setError('')
+              if (document.visibilityState !== 'visible') return
+              const silent = isMobilePlatform()
+              if (!silent) setError('')
               setRefreshing(true)
-              setAttempt(previous => previous + 1)
+              setAttempt({ silent })
             }, 1000)
           }
         })
         autoRetryUsed.current = false
-        credential.current = grant
         if (native) {
           if ('code' in original) await pcGrants.save(grant)
           else if (original.pcName !== grant.pcName || original.pcOS !== grant.pcOS) await pcGrants.save(grant).catch(() => {})
         }
         if (disposed) return
-        onGrant(grant)
         if (disconnected) return
         const restoreTarget = currentTarget.current
-        setConnection(connection)
+        if (!initialPair && !attempt.silent) setConnection(connection)
         try {
-          const result = await fetchCatalog(connection)
+          const result = await fetchCatalog(connection, deadline)
           if (disposed || disconnected) return
           await applyCatalog(result)
           if (disposed || disconnected) return
+          credential.current = grant
+          onGrant(grant)
+          if (attempt.silent) {
+            // Keep the offline view until the PC and the selected session have replied.
+            const session = currentTarget.current
+            let readonly = false
+            if (session) {
+              try {
+                await subscribe(connection, session, deadline)
+              } catch (cause) {
+                if (currentTarget.current === session) {
+                  if (!(cause instanceof PCRemoteRequestError) || cause.code !== 'session_read_only') throw cause
+                  readonly = true
+                }
+              }
+              if (disposed || disconnected) return
+            }
+            clearTimeout(timer)
+            setError('')
+            setReadOnly(readonly)
+            setConnection(connection)
+            setRefreshing(false)
+            if (session && !session.draft && currentTarget.current === session) {
+              try {
+                await read(connection, session, undefined, true, networkDeadline())
+              } catch (cause) {
+                if (!disposed && !disconnected && currentTarget.current === session) Toast.show(networkToast('读取会话历史失败：' + networkReason(cause)))
+              }
+            }
+            return
+          }
+          if (initialPair) {
+            setConnection(connection)
+            setPairing(false)
+          }
           const session = currentTarget.current
           if (session && session === restoreTarget) {
             try {
-              await openSession(connection, session, true)
-              if (!disposed && currentTarget.current === session) Toast.show('会话已重新连接')
-            } catch {
-              if (!disposed && currentTarget.current === session) setError('无法恢复会话连接')
+              await openSession(connection, session, true, deadline)
+            } catch (cause) {
+              if (!disposed && !disconnected && currentTarget.current === session) reportError(isMobilePlatform() ? '无法恢复会话连接：' + networkReason(cause) : '无法恢复会话连接')
             }
-          } else if (!session && (attempt > 0 || !('code' in invitation))) Toast.show('目录已刷新')
-        } catch {
+          }
+        } catch (cause) {
           if (disposed || disconnected) return
+          if (initialPair) { failPair(cause); return }
+          if (isMobilePlatform()) {
+            disposed = true
+            if (open) suppressedDisconnect.current = open
+            open?.close()
+            failAttempt((currentTarget.current ? '无法恢复会话连接：' : '同步目录失败：') + networkReason(cause))
+            return
+          }
           if (currentTarget.current) setError('无法恢复会话连接')
           else Toast.show('无法刷新电脑目录')
         }
       } catch (cause) {
         if (disposed) return
+        if (initialPair) { failPair(cause); return }
+        disposed = true
+        if (open) suppressedDisconnect.current = open
         open?.close()
-        if ('code' in invitation && !open) {
-          Toast.show('配对失败，请检查电脑连接或重新扫码')
-          onBack()
-          return
-        }
-        setError(cause instanceof PCRemoteRequestError && cause.code === 'authorization_failed'
+        failAttempt(cause instanceof PCRemoteRequestError && cause.code === 'authorization_failed'
           ? '电脑授权失败，请检查验证码或重新配对'
-          : '无法连接电脑或读取目录')
+          : isMobilePlatform() ? '连接电脑失败：' + networkReason(cause) : '无法连接电脑或读取目录')
       } finally {
+        clearTimeout(timer)
         if (!disposed) setRefreshing(false)
       }
     }
+    window.addEventListener('offline', offline)
     queueMicrotask(() => { if (!disposed) void load() })
-    return () => { disposed = true; clearTimeout(retry); open?.close() }
-  }, [attempt, native, onGrant, invitation.wsUrl])
+    return () => { window.removeEventListener('offline', offline); disposed = true; clearTimeout(timer); clearTimeout(retry); watch.current = null; open?.close() }
+  }, [attempt, native, onGrant, invitation.wsUrl, reportError])
 
+  // A live socket already carries session events. Check it without tearing down
+  // the subscription, composer or directory picker while waiting for a reply.
+  useEffect(() => () => {
+    if (activeCheck.current && !activeCheck.current.handedOff && activeCheck.current.socket !== connection) {
+      activeCheck.current = null
+    }
+  }, [connection])
+  function checkConnection(socket: PCRemoteConnection, waitForHandoff = false) {
+    if (activeCheck.current && activeCheck.current.socket === socket) return activeCheck.current.task
+    const session = currentTarget.current
+    const deadline = networkDeadline()
+    lastAttemptStarted.current = Date.now()
+    let finishHandoff: (() => void) | undefined
+    const handoff = waitForHandoff ? new Promise<void>(resolve => { finishHandoff = resolve }) : undefined
+    const entry: NonNullable<typeof activeCheck.current> = {
+      task: Promise.resolve(),
+      socket,
+      deadline,
+      handedOff: false,
+      onHandoff: waitForHandoff ? () => {
+        const previous = finishPull.current
+        finishPull.current = () => {
+          previous?.()
+          finishHandoff?.()
+        }
+      } : undefined,
+    }
+    const task = fetchCatalog(socket, deadline).then(async result => {
+      if (activeCheck.current !== entry || entry.handedOff) return
+      await applyCatalog(result)
+      if (session && !session.draft && currentTarget.current === session && !pagingTarget.current) {
+        try {
+          await read(socket, session, undefined, true, networkDeadline())
+        } catch (cause) {
+          if (activeCheck.current === entry && !entry.handedOff && currentTarget.current === session) {
+            Toast.show(networkToast('读取会话历史失败：' + networkReason(cause)))
+          }
+        }
+      }
+    }).catch(cause => {
+      if (entry.handedOff) return handoff
+      if (activeCheck.current !== entry) return
+      autoRetryUsed.current = true
+      suppressedDisconnect.current = socket
+      watch.current = null
+      setOnlineDirectories([])
+      setConnection(undefined)
+      dispatch(connectionFailed({ kind: 'disconnected' }))
+      reportError('刷新失败：' + networkReason(cause))
+      socket.close()
+    }).finally(() => {
+      if (activeCheck.current === entry) activeCheck.current = null
+    })
+    entry.task = task
+    activeCheck.current = entry
+    return task
+  }
+
+  const resume = useEffectEvent(() => {
+    if ((!foregroundEvents && document.visibilityState !== 'visible') || !('deviceId' in credential.current)) return
+    if (addressEditor || pairing || operationInFlight.current) return
+    if (refreshing && (finishPull.current || Date.now() - lastAttemptStarted.current < 300)) return
+    if (connection && isMobilePlatform() && !refreshing) void checkConnection(connection)
+    else if (isMobilePlatform()) {
+      autoRetryUsed.current = false
+      setRefreshing(true)
+      setAttempt({ silent: true, deadline: networkDeadline() })
+    } else reconnect()
+  })
   useEffect(() => {
-    const resume = () => {
-      if (document.visibilityState !== 'visible' || !('deviceId' in credential.current)) return
-      if ((!target && !directoryPicker && !addressEditor) || (!connection && !refreshing)) reconnect()
+    window.addEventListener('online', resume)
+    if (foregroundEvents) {
+      foregroundEvents.addEventListener('resume', resume)
+      return () => { window.removeEventListener('online', resume); foregroundEvents.removeEventListener('resume', resume) }
     }
     document.addEventListener('visibilitychange', resume)
-    return () => document.removeEventListener('visibilitychange', resume)
-  }, [target, directoryPicker, addressEditor, connection, refreshing])
+    return () => { window.removeEventListener('online', resume); document.removeEventListener('visibilitychange', resume) }
+  }, [foregroundEvents])
 
   useEffect(() => {
     if (!connection || target || refreshing || busy) return
@@ -265,16 +488,25 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
     let running = false
     let timer: ReturnType<typeof setTimeout> | undefined
     function schedule() {
-      if (active && catalogDirty.current && !running && timer === undefined) timer = setTimeout(refresh, 100)
+      if (active && catalogDirty.current && !running && !activeCheck.current && timer === undefined) timer = setTimeout(refresh, 100)
     }
+    let reported = false
     async function refresh() {
       timer = undefined
+      if (!active || activeCheck.current) return
       running = true
       catalogDirty.current = false
       try {
         const result = await fetchCatalog(socket)
         if (active && !currentTarget.current && !operationInFlight.current) await applyCatalog(result)
-      } catch { /* Reconnect and manual refresh also reconcile the catalog. */ }
+        reported = false
+      } catch (cause) {
+        if (active && !currentTarget.current && !activeCheck.current) {
+          setOnlineDirectories([])
+          if (isMobilePlatform() && !reported && document.visibilityState === 'visible') Toast.show(networkToast('目录同步失败：' + networkReason(cause)))
+          reported = true
+        }
+      }
       finally {
         running = false
         schedule()
@@ -282,7 +514,7 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
     }
     // The desktop can publish a turn change before its transcript becomes discoverable.
     const reconcile = setInterval(() => {
-      if (document.visibilityState !== 'visible' || currentTarget.current) return
+      if (document.visibilityState !== 'visible' || currentTarget.current || activeCheck.current) return
       catalogDirty.current = true
       schedule()
     }, 10000)
@@ -297,8 +529,8 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
     }
   }, [connection, target, refreshing, busy])
 
-  async function fetchCatalog(socket: PCRemoteConnection): Promise<PCCatalog> {
-    const result = decodePCCatalog(await socket.request({ type: 'catalog', created: cache.current.created }, undefined, 15000))
+  async function fetchCatalog(socket: PCRemoteConnection, deadline?: number): Promise<PCCatalog> {
+    const result = decodePCCatalog(await socket.request({ type: 'catalog', created: cache.current.created }, undefined, remaining(deadline, 15000)))
     if (!result) throw new Error('Invalid catalog response')
     return result
   }
@@ -308,7 +540,7 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
       try {
         await writePCCatalogCache(invitation.pcId, cache.current)
       } catch {
-        setError('无法保存电脑目录缓存')
+        reportError('无法保存电脑目录缓存')
       }
     }
   }
@@ -326,7 +558,8 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
     cache.current = refreshedPCCache(cache.current, result)
     setOnlineDirectories((result.directories ?? []).map(directory => directory.path))
     setCatalog(cache.current.catalog)
-    await saveCache()
+    if (isMobilePlatform()) void saveCache()
+    else await saveCache()
   }
 
   function historyKey(session: Target) {
@@ -334,7 +567,7 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
     return JSON.stringify([grant.pcId, 'deviceId' in grant ? grant.deviceId : null, session.directory, session.sessionId])
   }
 
-  async function read(socket: PCRemoteConnection, next: Target, before?: string, preserveLoaded = false) {
+  async function read(socket: PCRemoteConnection, next: Target, before?: string, preserveLoaded = false, deadline = networkDeadline()) {
     const key = historyKey(next)
     let cursor = before
     const seen = new Set<string>()
@@ -342,7 +575,7 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
     do {
       if (cursor && seen.has(cursor)) throw new Error('Repeated history cursor')
       if (cursor) seen.add(cursor)
-      const page = await socket.request({ type: 'history', directory: next.directory, sessionId: next.sessionId, before: cursor, limit: cursor ? 100 : historyPageSize }) as HistoryPage
+      const page = await socket.request({ type: 'history', directory: next.directory, sessionId: next.sessionId, before: cursor, limit: cursor ? 100 : historyPageSize }, ...requestBudget(deadline)) as HistoryPage
       if (!page || (!Array.isArray(page.messages) && page.messages !== null)) throw new Error('Invalid history response')
       pages.push(page)
       cursor = page.before
@@ -363,11 +596,14 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
       messages: [...new Map(messages.map(message => [message.id, message])).values()],
     }
     updateDetailCache(key, { history: result })
-    if (currentTarget.current === next) setHistory(result)
+    if (currentTarget.current === next) {
+      setPreviewMessages([])
+      setHistory(result)
+    }
     return result
   }
 
-  async function openSession(socket: PCRemoteConnection, next: Target, restore = false) {
+  async function openSession(socket: PCRemoteConnection, next: Target, restore = false, deadline = networkDeadline()) {
     currentTarget.current = next
     setTarget(next)
     setPreviewMessages([])
@@ -385,7 +621,7 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
     }
     let baseline = cached?.history
     if (!next.draft && !baseline) {
-      try { baseline = await read(socket, next) } catch { /* Retry after subscribing. */ }
+      try { baseline = await read(socket, next, undefined, false, deadline) } catch { /* Retry after subscribing. */ }
     }
     if (currentTarget.current !== next) return
     if (!cached?.baseline && (baseline || next.draft)) {
@@ -394,7 +630,7 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
       updateDetailCache(key, { baseline: ids })
     }
     try {
-      await subscribe(socket, next)
+      await subscribe(socket, next, deadline)
     } catch (cause) {
       if (!(cause instanceof PCRemoteRequestError) || cause.code !== 'session_read_only') throw cause
       if (currentTarget.current === next) setReadOnly(true)
@@ -402,9 +638,9 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
     }
     if (!next.draft && currentTarget.current === next) {
       try {
-        await read(socket, next, undefined, true)
+        await read(socket, next, undefined, true, deadline)
       } catch {
-        if (!baseline && currentTarget.current === next) setError('无法读取会话历史')
+        if (!baseline && currentTarget.current === next) reportError('无法读取会话历史')
       }
     }
   }
@@ -430,9 +666,13 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
     operationInFlight.current = true
     setBusy(true)
     setError('')
-    try { await operation() } catch {
-      if (currentTarget.current && failure !== '无法打开会话') Toast.show(failure)
-      else setError(failure)
+    try { await operation() } catch (cause) {
+      if (isMobilePlatform()) {
+        if (currentTarget.current && failure === '无法打开新会话') failure = '无法打开会话'
+        failure += '：' + networkReason(cause)
+      }
+      if (currentTarget.current && !failure.startsWith('无法打开会话')) Toast.show(networkToast(failure))
+      else reportError(failure)
     } finally {
       operationInFlight.current = false
       setBusy(false)
@@ -446,6 +686,7 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
   }
 
   async function finishCreate(socket: PCRemoteConnection, request: { id: string; directory: string }, query: boolean) {
+    const deadline = networkDeadline()
     let result: Omit<Target, 'title'>
     try {
       result = await (query
@@ -455,9 +696,9 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
     } catch (cause) {
       if (cause instanceof PCRemoteRequestError && !['create_pending', 'create_unknown'].includes(cause.code)) {
         setPendingCreate(undefined)
-        setError('电脑未能新建会话')
+        reportError('电脑未能新建会话')
       } else {
-        setError('新建结果尚未确认，可查询原请求')
+        reportError('新建结果尚未确认，可查询原请求')
       }
       return
     }
@@ -477,12 +718,14 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
     }
     cache.current.catalog = { ...previous, directories }
     setCatalog(cache.current.catalog)
-    await saveCache()
-    await openSession(socket, { ...result, title: '新会话', draft: true })
+    if (isMobilePlatform()) void saveCache()
+    else await saveCache()
+    await openSession(socket, { ...result, title: '新会话', draft: true }, false, deadline)
+    if (isMobilePlatform()) { catalogDirty.current = true; return }
     try {
       await applyCatalog(await fetchCatalog(socket))
     } catch {
-      setError('会话已新建，目录暂未刷新')
+      reportError('会话已新建，目录暂未刷新')
     }
   }
 
@@ -491,6 +734,7 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
     const directory = catalog?.directories?.find(dir => dir.sessions?.some(session => session.sessionId === id))
     if (!directory) return
     void run(async () => {
+      const deadline = networkDeadline()
       const scope = { directory: directory.path, sessionId: id }
       await connection.request(title === undefined ? { ...scope, type: 'delete_session' } : { ...scope, type: 'rename_session', text: title })
       if (title === undefined) {
@@ -505,7 +749,7 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
         setCatalog(cache.current.catalog)
         await saveCache()
       }
-      try { await applyCatalog(await fetchCatalog(connection)) } catch { Toast.show('操作已完成，目录刷新失败') }
+      try { await applyCatalog(await fetchCatalog(connection, deadline)) } catch { Toast.show('操作已完成，目录刷新失败') }
     }, title === undefined ? '电脑未确认删除，请刷新核对' : '电脑未确认改名，请刷新核对')
   }
 
@@ -513,7 +757,7 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
     autoRetryUsed.current = false
     setRefreshing(true)
     setError('')
-    setAttempt(previous => previous + 1)
+    setAttempt({ silent: false })
   }
 
   useEffect(() => {
@@ -532,11 +776,19 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
   function closeSession() {
     const sessionId = watch.current?.id
     if (connection && sessionId) {
-      void connection.request({ type: 'unsubscribe', sessionId }).catch(() => undefined)
+      void connection.request({ type: 'unsubscribe', sessionId }).catch(cause => {
+        if (isMobilePlatform() && !currentTarget.current && document.visibilityState === 'visible') Toast.show(networkToast('取消会话订阅失败：' + networkReason(cause)))
+      })
     }
-    if (target && live.sessionId === target.sessionId) {
+    if (target && (live.phase === 'protocolError' || error.startsWith('无法打开会话') || error.startsWith('无法恢复会话连接'))) {
+      lastStatuses.current.set(target.sessionId, 'interrupted')
+    } else if (target && live.sessionId === target.sessionId) {
       const status = sessionListStatus(live)
-      if (status) lastStatuses.current.set(target.sessionId, status)
+      if (status && connection && live.phase === 'connected') {
+        lastStatuses.current.set(target.sessionId, status)
+      } else if (!connection && (status === 'processing' || status === 'needCheck')) {
+        lastStatuses.current.set(target.sessionId, 'interrupted')
+      }
     }
     pagingTarget.current = undefined
     setLoadingOlder(false)
@@ -544,6 +796,8 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
     watch.current = null
     setTarget(undefined)
     setHistory(undefined)
+    setHistoryBaseline(undefined)
+    setPreviewMessages([])
     dispatch(reset())
     setError('')
   }
@@ -591,6 +845,7 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
         await connection.request({ type, directory: target.directory, sessionId: target.sessionId, turnRequestId })
         if (watch.current === stream) dispatch(commandAccepted({ commandId, requestId: turnRequestId }))
       } catch (cause) {
+        if (isMobilePlatform() && watch.current === stream) Toast.show(networkToast('队列操作失败：' + networkReason(cause)))
         if (watch.current === stream) dispatch(cause instanceof PCRemoteRequestError
           ? commandRejected({ commandId, code: cause.code, message: '电脑未能执行排队操作，请核对队列状态' })
           : commandUnknown({ commandId }))
@@ -601,22 +856,27 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
 
   const loadToolDetail = useCallback(async (turnRequestId: string, toolUseId: string, signal: AbortSignal) => {
     if (!connection || !target) throw new Error('请连接电脑后读取工具详情')
-    const detail = await connection.request({ type: 'tool_detail_get', directory: target.directory, sessionId: target.sessionId, turnRequestId, toolUseId })
+    const detail = await connection.request({ type: 'tool_detail_get', directory: target.directory, sessionId: target.sessionId, turnRequestId, toolUseId }).catch(cause => {
+      if (isMobilePlatform() && !signal.aborted) Toast.show(networkToast('读取工具详情失败：' + networkReason(cause)))
+      throw cause
+    })
     signal.throwIfAborted()
     return detail as ToolDetail
   }, [connection, target])
 
-  if ('code' in invitation && 'code' in credential.current) return <div role="status" aria-label="正在配对"><SpinLoading color="primary" /></div>
+  if (pairing) return <>
+    <div className="pc-pairing-overlay" role="status" aria-label="正在配对"><SpinLoading color="primary" /></div>
+  </>
   if (target) {
     const subscribed = live.sessionId === target.sessionId && live.phase === 'connected'
-    const synced = !!connection && subscribed && !readOnly
+    const synced = !!connection && subscribed && !readOnly && !error.startsWith('无法打开会话') && !error.startsWith('无法恢复会话连接')
     const cancelTarget = synced ? live.progressRequestId || null : null
     const address = new URL(invitation.wsUrl).host
     const name = savedGrant?.displayName || ('token' in credential.current && credential.current.pcName) || address
     const messages = !history && !live.messages.length ? previewMessages : mergePCHistory(history?.messages ?? [], live.sessionId === target.sessionId ? live.messages : [], historyBaseline)
     const invalid = error === '电脑授权失败，请检查验证码或重新配对'
     const protocolError = live.phase === 'protocolError'
-    const failed = error === '无法打开会话' || error === '无法恢复会话连接'
+    const failed = error.startsWith('无法打开会话') || error.startsWith('无法恢复会话连接')
     const loading = !target.draft && !history && !messages.length
     const notice = invalid ? '电脑授权已失效，请重新配对'
       : !connection ? messages.length ? '离线 · 当前显示已缓存的消息' : '连接电脑后可查看会话详情'
@@ -630,7 +890,7 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
     const tone = invalid || (connection && (protocolError || (synced && live.sessionStatus === 'failed'))) ? '#c83232'
       : !connection || notice === '正在加载会话历史…' ? '#68748a' : '#b45d00'
     return renderPage(<SessionDetail liveProcessWindow pc={{ name, address, directory: target.directory,
-      readOnly, connection: !connection ? refreshing ? authenticating ? '认证中' : '连接中' : '已断开'
+      readOnly, connection: !connection ? refreshing && !attempt.silent ? authenticating ? '认证中' : '连接中' : '已断开'
         : protocolError || failed ? '已断开' : synced || readOnly ? '已连接' : '订阅中' }} modelServices={synced && connection?.modelServices && <PCModelServices connection={connection} directory={target.directory} sessionId={target.sessionId} />} loadToolDetail={loadToolDetail} dynamicInputStatus key={target.sessionId}
       record={{ sessionId: target.sessionId, name: target.title || target.sessionId, wsUrl: invitation.wsUrl,
         pairToken: '', expiresAt: '', lastConnectedAt: null, status: connection ? 'connected' : 'disconnected' }}
@@ -671,29 +931,26 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
       onLoadOlder={history?.before && connection ? () => { void loadOlder() } : undefined}
       loadingOlder={loadingOlder}
       historyIds={new Set(history?.messages?.map(message => message.id))}
-      historyControls={notice && <div className="detail-notice" role="status" style={{ color: tone }}>
-        {notice === '正在加载会话历史…' && <SpinLoading style={{ '--size': '14px' }} />}
+      historyControls={notice === '正在加载会话历史…' && <div className="detail-notice" role="status"><SpinLoading style={{ '--size': '14px' }} />{notice}</div>}
+      connectionNotice={notice && notice !== '正在加载会话历史…' && <div className="detail-notice" role="status" style={{ color: tone }}>
         {notice}
+        {!connection && error && !invalid && <div>{error}</div>}
         {notice === '无法加载会话历史，请重试' && <button onClick={reconnect}>重试</button>}
       </div>}
     />)
   }
 
   if (directoryPicker) {
-    const back = () => {
-      setPickerDirection('back')
-      if (browsingDirectories) setBrowsingDirectories(false)
-      else setDirectoryPicker(false)
-    }
     const choose = (path: string) => {
-      if (!connection || operationInFlight.current) return
+      if (!connection || refreshing) { Toast.show('电脑连接已断开'); return }
+      if (operationInFlight.current) return
       void run(() => create(connection, path), '无法打开新会话').finally(() => setDirectoryPicker(false))
     }
-    const recent = (catalog ? directoriesByActivity(catalog) : []).filter(({ path }) => onlineDirectories.includes(path))
+    const recent = (catalog ? directoriesByActivity(catalog) : []).filter(({ path }) => !connection || refreshing || onlineDirectories.includes(path))
     return <PageTransition pageKey={browsingDirectories ? 'directory-browser' : 'directory-location'} direction={pickerDirection} onEdgeBack={back}>
       <div className="session-list-page pc-location">
         <div className="mobile-safe-area-header"><NavBar onBack={back}>{browsingDirectories ? '选择目录' : '选择工作目录'}</NavBar></div>
-        {!connection && (error ? <Button onClick={reconnect}>重新连接电脑</Button> : <p role="status">正在连接电脑</p>)}
+        {!connection && error && <Button onClick={reconnect}>重新连接电脑</Button>}
         {browsingDirectories ? <PCDirectoryBrowser connection={connection} onSelect={choose} /> :
           <div className="session-list-scroll pc-location__body">
             {connection?.canBrowseDirectories
@@ -712,16 +969,20 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
   return renderPage(<div className="session-list-page">
     <div className="mobile-safe-area-header"><NavBar onBack={onBack} right={<HomeButton onClick={onBack} />}>会话列表</NavBar></div>
     <div className="session-list-scroll" ref={restoreListOffset} onScroll={event => { listOffset.current = event.currentTarget.scrollTop }}>
-      <div className={refreshing ? 'pc-catalog-refresh pc-catalog-refresh--active' : 'pc-catalog-refresh'}>
-      <PullToRefresh disabled={refreshing} headHeight={44} renderText={() => <span role="status" aria-label="刷新连接状态"><SpinLoading color="primary" /></span>} onRefresh={async () => {
+      <div className="pc-catalog-refresh">
+      <PullToRefresh completeDelay={0} disabled={refreshing} headHeight={44} renderText={() => <span role="status" aria-label="刷新连接状态"><SpinLoading color="primary" /></span>} onRefresh={async () => {
         if (refreshing) return
-        if (!connection) { reconnect(); return }
-        try {
-          await applyCatalog(await fetchCatalog(connection))
-          Toast.show('目录已刷新')
-        } catch {
-          reconnect()
+        if (connection && isMobilePlatform()) return checkConnection(connection, true)
+        if (connection) {
+          try {
+            await applyCatalog(await fetchCatalog(connection, networkDeadline()))
+            return
+          } catch { /* Reconnect below. */ }
         }
+        await new Promise<void>(resolve => {
+          finishPull.current = resolve
+          reconnect()
+        })
       }}>
       {pendingCreate && <Button disabled={!connection || busy} onClick={() => connection && void run(
         () => finishCreate(connection, pendingCreate, true), '无法查询新建结果',
@@ -760,9 +1021,9 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
               }
             })}
             onCreateInDirectory={directory => {
-              if (!connection) { Toast.show('电脑连接已断开，请重连后新建会话'); return }
+              if (!connection) { Toast.show('电脑连接已断开，请重新连接后新建会话'); return }
               if (busy || pendingCreate) return
-              if (!onlineDirectories.includes(directory)) { setError('此目录尚未同步到电脑'); return }
+              if (!onlineDirectories.includes(directory)) { reportError('此目录尚未同步到电脑'); return }
               void run(() => create(connection, directory), '无法打开新会话')
             }}
             onOpen={id => {
@@ -781,7 +1042,7 @@ export function PCRemotePage({ invitation, savedGrant, native, experience, onGra
                 setHistory(cached?.history)
                 setHistoryBaseline(cached?.baseline)
                 dispatch(sessionOpened(cached?.live ?? null))
-                setError('')
+                if (!refreshing) reconnect()
               }
             }}
           />

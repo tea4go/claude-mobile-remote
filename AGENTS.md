@@ -6,9 +6,18 @@
 
 | 任务 | 按需阅读 |
 | --- | --- |
-| 新版 PC 级服务或 WhaleTerm PC 接入 | [PC 级设计](docs/specs/2026-12-03-pc-wide-remote-service-design.md)、[实施计划](docs/plans/2026-12-03-pc-wide-remote-service-plan.md)、[D144–D147](DECISIONS.md#d144--pc-级远程服务与通用宿主接入2026-12-03) |
-| 旧单 Session 服务或旧端兼容 | [原总体设计](docs/specs/2026-08-21-claude-mobile-remote-design.md)的对应章节 |
-| 需求、历史决策、验收 | 从 [REQUIREMENTS.md](REQUIREMENTS.md)、[DECISIONS.md](DECISIONS.md) 的任务入口定位。验收证据按交接页链接查阅。 |
+| 新版 PC 级服务或 WhaleTerm PC 接入 | [PC 级设计](docs/specs/2026-12-03-pc-wide-remote-service-design.md)、[实施计划](docs/plans/2026-12-03-pc-wide-remote-service-plan.md)、[DECISIONS.md](DECISIONS.md)（仅含 D144 起有效决策） |
+| 旧单 Session 服务或旧端兼容 | [原总体设计](docs/specs/2026-08-21-claude-mobile-remote-design.md)、[D1–D143 归档](docs/DECISIONS-archive-D1-D143.md)（按关键词 grep，勿通读） |
+| 需求与验收 | 从 [REQUIREMENTS.md](REQUIREMENTS.md) 或交接页链接按需定位，不盲目整文件预读。 |
+
+### 代码主线入口速查（避免无效探索）
+
+当前活跃开发均在 **PC 级远程主线**，旧单 Session（`SessionRuntimeManager` / `protocol/client.ts`）仅作兼容保留，排查问题默认优先看 PC 级链路：
+
+- **iOS / Android 共享端（`apps/mobile/src/`）**：`components/PCRemotePage.tsx`（PC 会话列表/详情/目录/前后台重连主入口）、`components/PCManagement.tsx`（首页电脑列表与探测）、`components/SessionDetail.tsx`（详情展示）、`protocol/pcRemote.ts`（PC WebSocket 协议）、`protocol/networkBudget.ts`（超时与错误文案）、`native/capacitorPorts.ts`（原生扫码/安全存储/前后台事件）。
+- **HarmonyOS（`apps/harmony/entry/src/main/ets/`）**：`pages/PairingPage.ets`、`pages/PCCatalogPage.ets`、`pages/SessionPage.ets`、`native/pcPairing.ets`、`native/pcLookup.ets`、`session/pcCatalog.ets`。
+- **Go 共享 PC 服务**：`pcremote/`（公共服务、配对、目录与历史），`cmd/`（独立 CLI）。
+- **阅读大文件规范**：对超过 400 行的文件（如 `App.tsx`、`PCRemotePage.tsx`、`reducer.ts`）先用 `grep` 定位目标符号行号，再按行号范围局部读取，避免整文件反复读入。
 
 `docs/` 是本地资料。新克隆缺少任务所需资料时，从已有工作区取得，或记录待核对项。
 
@@ -75,11 +84,29 @@ Claude Mobile Remote 是独立项目。Standalone CLI 通过用户维护的 `cla
 - **人工验收**：AI 提供简短验收清单，用户只需反馈通过或问题；AI 负责将结果写入 `HANDOFF.md`，若属于门禁或重要联调，再写入 `docs/testing/`；
 - **用户职责**：用户提供目标、必要的产品决策和体验反馈，并按硬约束 9 授权 Git 写操作。AI 负责文档维护和可自行完成的验证；
 - **异常中断**：若任务未正常收尾，下一会话必须把“当前执行”视为待复核状态，先检查文件和验证结果，再继续开发；
-- **更新节奏**：同一事项更新原条目。交接页以一页为目标，保留仍有效的结果与待办；已被替代的记录移入本地归档。只在上述事件发生时更新。
+- **更新节奏与防膨胀**：同一事项原地更新，**`HANDOFF.md` 严格控制在 60 行以内**；超过 60 行或条目已被新修复/验收替代时，先将旧记录迁入 `docs/HANDOFF-archive-<日期>.md` 再更新。严禁只追加不清理。
 
-## 开发规范
+## 开发与分级验证规范
 
-- Go 代码必须 `gofmt`，新增逻辑必须配测试；
+### 验证分级（强制，避免浪费 token 与时间）
+
+用户拥有 iOS 与 HarmonyOS 真机，**每次修复后会自行编译上机验证**。AI 严禁在日常修复后习惯性跑全量测试、全量 lint 或隔离原生构建：
+
+1. **日常修复 / 问题列表迭代（默认）**：
+   - **仅跑受影响模块的定向单测**（如 `npx vitest run --reporter=dot --silent <目标测试文件>`、Harmony 仅跑对应 `tests/*.test.cjs`、Go 仅跑改动包 `go test ./pcremote`）；
+   - **类型检查**（前端 `npx tsc -b --noEmit` 或 `npx tsc -b`，改动纯文案/样式且无 TS 变更时可跳过全量打包）；
+   - **`git diff --check`**。
+   - **不做**：全量 64 文件 `vitest`、全量 `oxlint`、生产 `vite build`、隔离拷贝 `ios/` 与 `xcodebuild` / Gradle / Hvigor 编译（除非改动了原生代码、插件配置或用户明确要求）。
+2. **全量验证 / 原生构建（按需触发）**：
+   - 仅在以下情况执行：**用户明确要求**、**准备发包/子阶段门禁**、或**修改了跨模块公共协议/底层状态机/原生插件代码**。
+3. **低噪音命令要求**：
+   - 运行 Vitest 必须带 `--reporter=dot --silent`（压制冗余进度条与已知 stderr 噪音）；
+   - 运行 oxlint 必须带 `--quiet`（仅报告 error，避免刷出几十条历史 warning）；
+   - 运行 Go/原生构建时只保留失败信息或摘要，不将大段成功日志原文带入上下文。
+
+### 代码与工程规范
+
+- Go 代码必须 `gofmt`，新增逻辑配针对性测试；
 - `go.mod`/`go.sum` 不入库（含本地 `replace`）；仓库提交基准 `go.mod.base`，依赖变更时必须同步更新 `.base`；由此 `go vet`/`go build` 需带 `GOFLAGS=-buildvcs=false`；
 - 前端使用 TypeScript，协议类型集中维护，禁止各端复制不一致的消息定义；
 - 先写或更新阶段设计与实施计划，再开始阶段代码；

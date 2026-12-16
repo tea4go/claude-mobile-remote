@@ -1,3 +1,5 @@
+import { Capacitor } from '@capacitor/core'
+import { networkDeadline, remaining } from './networkBudget'
 import { debugLog } from '../debug/log'
 import { describe, expect, it, vi } from 'vitest'
 import { parsePCInvitation, PCRemoteConnection } from './pcRemote'
@@ -102,4 +104,30 @@ describe('PC remote protocol', () => {
       expect(exported).not.toContain(privateValue)
     }
   })
+})
+
+it.each(['ios', 'android'])('%s shares a 1.5-second deadline across connect, auth and catalog', async os => {
+  vi.useFakeTimers()
+  const platform = vi.spyOn(Capacitor, 'getPlatform').mockReturnValue(os)
+  const socket = new FakeSocket()
+  try {
+    const deadline = networkDeadline()
+    const connecting = PCRemoteConnection.connect(grant, undefined, () => socket as unknown as WebSocket, undefined, undefined, deadline)
+    await vi.advanceTimersByTimeAsync(700)
+    socket.open()
+    await vi.advanceTimersByTimeAsync(400)
+    socket.reply({ requestId: 'auth', data: null })
+    const { connection } = await connecting
+    const result = connection.request({ type: 'catalog' }, undefined, remaining(deadline, 15000))
+    const rejected = expect(result).rejects.toThrow('电脑请求结果未知')
+    await vi.advanceTimersByTimeAsync(400)
+    await rejected
+    const long = expect(connection.request({ type: 'catalog' }, undefined, 15000)).rejects.toThrow('电脑请求结果未知')
+    await vi.advanceTimersByTimeAsync(1500)
+    await long
+  } finally {
+    socket.close()
+    platform.mockRestore()
+    vi.useRealTimers()
+  }
 })

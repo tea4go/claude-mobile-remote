@@ -10,6 +10,7 @@ export interface PCHistoryMessage {
   provider?: string
   attachments?: Attachment[]
   blocks?: ContentBlock[]
+  textBlockPositions?: number[][]
 }
 
 export function historyFeed(rows: PCHistoryMessage[]): FeedMessage[] {
@@ -30,16 +31,29 @@ export function historyFeed(rows: PCHistoryMessage[]): FeedMessage[] {
         text: row.text, attachments: row.attachments, status: '', messageAt: row.messageAt }
       messages.push(input)
     }
-    for (const block of row.blocks ?? []) {
-      const step: BlockFeedMessage = { kind: 'block', requestId: turn, block: block }
-      messages.push(step)
+    const blocks = row.blocks ?? []
+    let next = 0
+    let offset = 0
+    const emit = (end: number): void => {
+      while (next < end && next < blocks.length) {
+        const step: BlockFeedMessage = { kind: 'block', requestId: turn, block: blocks[next++] }
+        messages.push(step)
+      }
     }
     if (row.role === 'assistant' && row.model && row.model !== '<synthetic>') turnModel = row.model
     if (row.role === 'assistant' && row.text) {
-      const answer: ClaudeFeedMessage = { kind: 'claude', source: 'terminal', requestId: turn,
-        text: row.text, status: 'done', error: null, messageAt: row.messageAt, model: turnModel, provider: row.provider }
-      messages.push(answer)
+      for (const position of row.textBlockPositions ?? [[blocks.length, row.text.length]]) {
+        emit(position[0])
+        const text = row.text.slice(offset, offset + position[1])
+        if (text) {
+          const answer: ClaudeFeedMessage = { kind: 'claude', source: 'terminal', requestId: turn,
+            text, status: 'done', error: null, messageAt: row.messageAt, model: turnModel, provider: row.provider }
+          messages.push(answer)
+        }
+        offset += position[1] + 1
+      }
     }
+    emit(blocks.length)
   }
   return messages
 }

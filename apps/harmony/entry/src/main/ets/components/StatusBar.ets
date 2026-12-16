@@ -39,6 +39,8 @@ function connectionLabel(connection: ConnectionStage): string {
 
 @Component
 export struct StatusBar {
+  @Prop pcTurns: boolean = false
+  @Prop readOnlyDetail: boolean = false
   @Prop state: HarmonySessionState = createInitialHarmonySessionState()
 
   private sessionStatusText(): string {
@@ -69,22 +71,30 @@ export struct StatusBar {
   }
 
   private statusText(): string {
-    if (this.state.connection !== ConnectionStage.READY) return '待同步'
+    if (this.readOnlyDetail) return '只读'
+    if (this.state.connection !== ConnectionStage.READY) {
+      if (this.pcTurns) return this.state.pendingAction || this.state.turnStatus === 'running' ||
+        this.state.turnStatus === 'waiting' || hasRunningSubagents(this.state) ? '已中断' : '待同步'
+      return this.state.pendingAction || this.state.progress || this.state.turnStatus === 'running' || this.state.turnStatus === 'waiting' ||
+        this.turnStatusText() === 'running' || this.state.subagentTasks?.some(task => task.status === 'running') ? '已中断' : '待同步'
+    }
+    if (this.state.sessionStatus === 'starting') return '启动中'
     if (this.state.sessionStatus === 'failed') return '会话失败'
     if (this.state.sessionStatus === 'stopped') return '会话已停止'
-    const status = this.turnStatusText()
-    if (status === 'waiting') return '等待中'
-    if (status === 'running') return '运行中'
+    const status = this.pcTurns ? (this.state.pendingAction ? 'waiting' : this.state.turnStatus ?? 'idle') : this.turnStatusText()
+    if (status === 'waiting' || this.state.turnStatus === 'waiting') return '等待中'
+    if (status === 'running' || this.state.turnStatus === 'running') return '运行中'
     if (hasRunningSubagents(this.state)) return '正在执行子任务'
-    if (status === 'done') return '已完成'
+    if (status === 'done' || status === 'completed') return '已完成'
     if (status === 'failed') return '本轮失败'
     if (status === 'cancelled') return '已取消'
     return '空闲'
   }
   build() {
     Row({ space: 4 }) {
-      Text(`● ${connectionLabel(this.state.connection)} · ${this.statusText()}`).id('connection-state').fontSize(11)
-        .fontColor(this.state.connection === ConnectionStage.READY ? $r('app.color.success') : $r('app.color.text_secondary')).maxLines(1)
-    }.justifyContent(FlexAlign.Center)
+      Text('电脑连接  ' + (this.readOnlyDetail ? '已连接' : connectionLabel(this.state.connection))).id('connection-state').fontSize(14)
+      Blank()
+      Text('会话状态  ' + this.statusText()).fontSize(14)
+    }.padding(14).width('100%').backgroundColor($r('app.color.surface')).borderRadius(14)
   }
 }

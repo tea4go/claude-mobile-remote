@@ -22,7 +22,7 @@ const networkSummary: Record<string, string> = {
   snapshot_timeout: '会话同步超时', attempt_timeout: '连接超时', command_timeout: '操作响应超时，结果未知',
   socket_error: '连接失败，原因未知', constructor_error: '无法创建连接', socket_closed: '连接已断开',
   pairing_invalid: '配对验证被拒绝', protocol_error: '连接数据或协议异常', cancelled: '已关闭连接',
-  manual_retry: '正在重新连接', protocol_retry: '正在使用兼容版本重连',
+  manual_retry: '正在重新连接', protocol_retry: '正在使用兼容版本重新连接',
 }
 
 function displayMessage(entry: DebugEntry): string {

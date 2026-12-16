@@ -207,7 +207,7 @@ final class SessionPushManager {
         var request = URLRequest(url: registrationURL)
         request.httpMethod = method
         request.httpBody = data
-        request.timeoutInterval = 10
+        request.timeoutInterval = 2
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         URLSession.shared.dataTask(with: request) { _, response, error in
             DispatchQueue.main.async { completion(error == nil && (response as? HTTPURLResponse)?.statusCode == 204) }

@@ -1,3 +1,4 @@
+import { LIST_REFRESH_MS, NETWORK_TIMEOUT_MS, remainingTimeout, withinNetworkTimeout } from '../protocol/networkTimeout'
 import { findPairingPC, lookupPC, PCAddress } from '../native/pcLookup'
 import { pcInvitation, PCInvitation } from '../protocol/pcInvitation'
 import { HomeButton } from '../components/HomeButton'
@@ -10,7 +11,7 @@ import { nativeLifecycle } from '../native/lifecycle'
 import { webSocket, http } from '@kit.NetworkKit'
 import { debugLog } from '../debug/log'
 import { pcHealthMessage } from '../session/pcHealth'
-import { RectShape } from '@kit.ArkUI'
+import { RectShape, promptAction } from '@kit.ArkUI'
 import { BusinessError } from '@kit.BasicServicesKit'
 import { PRIMARY, SECONDARY } from '../ui/styles'
 import { pasteboard } from '@kit.BasicServicesKit'
@@ -136,30 +137,37 @@ export struct QuickPairForm {
   @State private refreshing: boolean = false
   @Link pendingPCs: string[]
   @Link pcProbes: PCProbeResult[]
-  private refreshQueue: Array<PCGroup> = []
+  private refreshTimer: number = -1
+  private refreshGeneration: number = 0
   private refreshEntryStarted: boolean = false
 
   private refreshOnEntry(): void {
     if (this.disabled || this.editOpen || !nativeLifecycle.foreground ||
       this.computers.length === 0 || this.probe !== null || this.refreshEntryStarted) return
     this.refreshEntryStarted = true
-    this.refreshComputers()
+    this.refreshComputers(false)
   }
 
-  private refreshComputers(): void {
-    this.refreshQueue = this.computers.slice()
-    this.pendingPCs = this.refreshQueue.map((computer: PCGroup) => computer.key)
-    this.refreshing = true
-    this.refreshNext()
-  }
-
-  private refreshNext(): void {
-    const next = this.refreshQueue.shift()
-    if (next === undefined) {
-      this.refreshing = false
+  private manualProbe: boolean = false
+  private probeFailures: string[] = []
+  private refreshComputers(manual: boolean = true): void {
+    this.manualProbe = manual
+    this.probeFailures = []
+    clearTimeout(this.refreshTimer)
+    const generation = ++this.refreshGeneration
+    this.pendingPCs = this.computers.map((computer: PCGroup) => computer.key)
+    this.refreshing = this.pendingPCs.length > 0
+    if (!this.refreshing) {
+      if (manual) promptAction.showToast({ message: '暂无已配对电脑' })
       return
     }
-    this.testComputer(next, true)
+    this.refreshTimer = setTimeout(() => {
+      if (generation !== this.refreshGeneration) return
+      this.pcProbes = this.pcProbes.filter((probe: PCProbeResult) => !this.pendingPCs.includes(probe.key))
+      this.refreshGeneration++
+      for (const key of this.pendingPCs.slice()) this.finishPCRefresh(key, '连接超时（2 秒）')
+    }, LIST_REFRESH_MS)
+    this.computers.forEach((computer: PCGroup) => this.testComputer(computer, generation))
   }
 
   private computerStatusColor(computer: PCGroup): string {
@@ -167,9 +175,18 @@ export struct QuickPairForm {
     return status === 'connected' ? '#31a577' : status === 'connecting' ? '#e6a23c' : '#d7353e'
   }
 
-  private finishPCRefresh(key: string): void {
+  private finishPCRefresh(key: string, reason: string = ''): void {
+    if (reason) this.probeFailures.push(reason)
     this.pendingPCs = this.pendingPCs.filter((pending: string) => pending !== key)
-    this.refreshNext()
+    this.refreshing = this.pendingPCs.length > 0
+    if (this.refreshing) return
+    clearTimeout(this.refreshTimer)
+    const failed = this.probeFailures.length
+    const online = this.pcProbes.filter((item: PCProbeResult) => item.reachable && this.computers.some((pc: PCGroup) => pc.key === item.key)).length
+    if (failed > 0) {
+      const reasons = Array.from(new Set<string>(this.probeFailures)).join('、')
+      promptAction.showToast({ message: '电脑列表刷新完成，在线 ' + online + '，失败 ' + failed + '：' + reasons })
+    } else if (this.manualProbe) promptAction.showToast({ message: '电脑列表刷新成功，在线 ' + online + ' 台' })
   }
 
   @State private testingPC: string = ''
@@ -202,24 +219,34 @@ export struct QuickPairForm {
     socket?.destroy()
   }
 
-  private testComputer(computer: PCGroup, silent: boolean = false): void {
-    this.cancelProbe()
+  private testComputer(computer: PCGroup, generation: number = 0): void {
+    const silent = generation !== 0
     if (!silent) {
+      this.cancelProbe()
       this.dismissAddressInput()
       this.clearTestResult()
       this.error = ''
     }
     const host = this.computerHost(computer)
-    if (!host) { if (silent) this.finishPCRefresh(computer.key); return }
+    if (!host) {
+      if (silent) this.finishPCRefresh(computer.key, '缺少电脑地址')
+      else promptAction.showToast({ message: '缺少电脑地址' })
+      return
+    }
     const socket = http.createHttp()
-    this.probe = socket
-    if (!silent) this.testingPC = computer.key
+    if (!silent) { this.probe = socket; this.testingPC = computer.key }
     const finish = (result: string, reachable: boolean = false): void => {
-      if (this.probe !== socket) return
-      this.cancelProbe()
+      if (silent) {
+        socket.destroy()
+        if (generation !== this.refreshGeneration) return
+      } else {
+        if (this.probe !== socket) return
+        this.cancelProbe()
+      }
       const probe: PCProbeResult = { key: computer.key, host, reachable }
       this.pcProbes = this.pcProbes.filter((item: PCProbeResult) => item.key !== computer.key).concat([probe])
-      if (silent) { this.finishPCRefresh(computer.key); return }
+      if (silent) { this.finishPCRefresh(computer.key, reachable ? '' : result); return }
+      if (!reachable) promptAction.showToast({ message: result })
       this.testedHost = host
       this.testedName = this.computerName(computer)
       this.testResult = result
@@ -227,18 +254,18 @@ export struct QuickPairForm {
     }
     if (computer.address) {
       void lookupPC(host, computer.secure).then((pc: PCAddress) => finish(pc.pcId === computer.key ? 'PC 探测连接成功' : '该地址属于另一台电脑', pc.pcId === computer.key))
-        .catch(() => finish('电脑服务查询失败'))
+        .catch((cause: Error) => finish(cause.message))
       return
     }
     const url = 'http://' + (/^\[.*\]:\d+$|^[^:]+:\d+$/.test(host) ? host : host + ':7330') + '/healthz'
-    socket.request(url, { method: http.RequestMethod.GET, connectTimeout: 5000, readTimeout: 5000, maxRedirects: 0 })
+    withinNetworkTimeout(socket.request(url, { method: http.RequestMethod.GET, connectTimeout: NETWORK_TIMEOUT_MS, readTimeout: NETWORK_TIMEOUT_MS, maxRedirects: 0 }))
       .then((response: http.HttpResponse) => {
-        if (this.probe !== socket) return
+        if (!silent && this.probe !== socket) return
         const message = pcHealthMessage(response.responseCode, typeof response.result === 'string' ? response.result : JSON.stringify(response.result))
         const valid = message === 'PC 探测连接成功'
         debugLog.pcProbe(url, this.computerName(computer), message, valid)
         finish(message, valid)
-      }).catch(() => { if (this.probe === socket) { debugLog.pcProbe(url, this.computerName(computer), 'PC 探测连接失败：网络请求失败或超时', false); finish('PC 探测连接失败：网络请求失败或超时') } })
+      }).catch(() => { if (silent || this.probe === socket) { debugLog.pcProbe(url, this.computerName(computer), 'PC 探测连接失败：网络请求失败或超时', false); finish('PC 探测连接失败：网络请求失败或超时') } })
   }
 
   private discovery: number = 0
@@ -288,7 +315,8 @@ export struct QuickPairForm {
   private disabledChanged(): void { if (this.disabled) this.stop(); else this.refreshOnEntry() }
   private stopRefresh(): void {
     this.cancelProbe()
-    this.refreshQueue = []
+    clearTimeout(this.refreshTimer)
+    this.refreshGeneration++
     this.pendingPCs = []
     this.refreshing = false
   }
@@ -311,21 +339,24 @@ export struct QuickPairForm {
     this.stop()
     this.clearTestResult()
     this.error = message
+    promptAction.showToast({ message })
   }
   private send(kind: string): void {
     if (!nativeLifecycle.foreground) return
     if (kind === 'verify') {
       clearTimeout(this.verifyTimer)
-      this.verifyTimer = setTimeout(() => this.fail('验证码校验超时，请重新连接'), 5000)
+      this.verifyTimer = setTimeout(() => this.fail('验证码校验超时，请重新连接'), NETWORK_TIMEOUT_MS)
     }
     const frame = new QuickFrame()
     frame.type = kind
     frame.requestId = this.requestId
     frame.payload.code = kind === 'verify' ? this.code : ''
     const socket = this.socket
-    socket?.send(JSON.stringify(frame)).catch(() => {
+    const failed = (): void => {
       if (this.socket === socket) this.fail(kind === 'verify' ? '验证码配对连接已断开，请重新获取验证码' : '已连接电脑，但未能获取验证码。请检查电脑端配对窗口后重试')
-    })
+    }
+    if (!socket) { failed(); return }
+    socket.send(JSON.stringify(frame)).then((sent: boolean) => { if (!sent) failed() }).catch(failed)
   }
   private async start(): Promise<void> {
     if (!nativeLifecycle.foreground) return
@@ -334,6 +365,7 @@ export struct QuickPairForm {
     if (this.legacy.length > 0) { this.onPair(this.legacy); return }
     const match = /^(\[[0-9a-fA-F:]+\]|(?:\d{1,3}\.){3}\d{1,3})(?::([0-9]{1,5}))?$/.exec(this.ip.trim())
     if (match === null || (!match[1].startsWith('[') && !match[1].split('.').every((v: string) => Number(v) <= 255)) || (match[2] && (Number(match[2]) < 1 || Number(match[2]) > 65535))) { this.fail('请输入有效的 IP 地址或配对信息'); return }
+    const deadline = Date.now() + NETWORK_TIMEOUT_MS
     const attempt = this.discovery
     this.phase = 'connecting'
     this.loadingDialog.open()
@@ -362,7 +394,7 @@ export struct QuickPairForm {
     this.timer = setTimeout(() => {
       if (this.socket !== socket) return
       this.fail(opened ? '电脑未及时返回验证码，请检查电脑端配对窗口后重试' : `连接电脑超时（${address}）。请核对 IP、远程服务和手机网络`)
-    }, 5000)
+    }, remainingTimeout(deadline))
     socket.on('open', (err: BusinessError) => {
       if (this.socket !== socket) return
       if (err !== null && err !== undefined) { interrupted(); return }
@@ -390,7 +422,7 @@ export struct QuickPairForm {
         } else if (frame.type === 'error') {
           clearTimeout(this.verifyTimer)
           if (frame.payload.code === 'invalid_code' || frame.payload.code === 'target_required') {
-            this.error = frame.payload.code === 'invalid_code' ? '验证码不正确' : '请先在 PC 选择会话'; this.phase = 'code'; this.loadingDialog.close(); this.verifyDialog.open()
+            this.error = frame.payload.code === 'invalid_code' ? '验证码不正确' : '请先在 PC 选择会话'; promptAction.showToast({ message: this.error }); this.phase = 'code'; this.loadingDialog.close(); this.verifyDialog.open()
           } else this.fail(frame.payload.code === 'busy' ? 'PC 正在处理其他配对，请稍后重试' : '配对已失效，请重试')
         } else this.fail('配对响应无效')
       } catch (_) { this.fail('配对响应无效') }
@@ -433,14 +465,15 @@ export struct QuickPairForm {
     this.copyFeedback = ''
     const computer = this.computers.find((item: PCGroup) => item.key === this.editKey)
     if (computer?.address) {
-      const done = (ok: boolean): void => {
+      const done = (ok: boolean, reason: string = '该地址属于另一台电脑'): void => {
         if (this.probe !== socket) return
         this.cancelProbe()
         this.editedHost = host
         this.editResultOK = ok
-        this.editResult = ok ? 'PC 探测连接成功' : '未找到已配对的电脑'
+        this.editResult = ok ? 'PC 探测连接成功' : reason
+        if (!ok) promptAction.showToast({ message: reason })
       }
-      void lookupPC(host, computer.secure).then((pc: PCAddress) => done(pc.pcId === computer.key)).catch(() => done(false))
+      void lookupPC(host, computer.secure).then((pc: PCAddress) => done(pc.pcId === computer.key)).catch((cause: Error) => done(false, cause.message))
       return
     }
     const url = 'http://' + (/^\[.*\]:\d+$|^[^:]+:\d+$/.test(host) ? host : host + ':7330') + '/healthz'
@@ -448,9 +481,10 @@ export struct QuickPairForm {
       if (this.probe !== socket) return
       debugLog.pcProbe(url, this.editName, message, ok)
       this.cancelProbe()
+      if (!ok && this.editOpen) promptAction.showToast({ message })
       if (this.editOpen) { this.editedHost = host; this.editResult = message; this.editResultOK = ok }
     }
-    socket.request(url, { method: http.RequestMethod.GET, connectTimeout: 5000, readTimeout: 5000, maxRedirects: 0 })
+    withinNetworkTimeout(socket.request(url, { method: http.RequestMethod.GET, connectTimeout: NETWORK_TIMEOUT_MS, readTimeout: NETWORK_TIMEOUT_MS, maxRedirects: 0 }))
       .then((response: http.HttpResponse) => {
         const message = pcHealthMessage(response.responseCode, typeof response.result === 'string' ? response.result : JSON.stringify(response.result))
         finish(message, message === 'PC 探测连接成功')
@@ -474,10 +508,10 @@ export struct QuickPairForm {
     Column({ space: 10 }) {
       Row() {
         Button({ type: ButtonType.Normal }) {
-          Image($r('app.media.nav_back')).width(24).height(24)
-        }.width(44).height(44).backgroundColor($r('app.color.surface')).borderRadius(22)
+          Image($r('app.media.nav_back')).width(20).height(20)
+        }.width(36).height(36).padding(0).backgroundColor($r('app.color.surface')).borderRadius(22)
           .accessibilityText('返回').onClick(() => this.closeEditor())
-        Text('编辑连接').fontSize(17).fontWeight(FontWeight.Medium).layoutWeight(1).textAlign(TextAlign.Center)
+        Text('编辑连接').fontSize(17).fontWeight(FontWeight.Bold).layoutWeight(1).textAlign(TextAlign.Center)
         HomeButton({ onOpen: () => { this.closeEditor(); this.onHome() } })
       }.width('100%').height(48).padding({ left: 8, right: 8 })
       Column({ space: 8 }) {
@@ -563,18 +597,18 @@ export struct QuickPairForm {
   private resultCard(message: string, host: string, ok: boolean): void {
     Column({ space: 4 }) {
       Text(message).width('100%').fontSize(12).fontWeight(FontWeight.Bold)
-        .fontColor(ok ? '#247443' : '#a42c26')
+        .fontColor(ok ? $r('app.color.success') : $r('app.color.danger'))
       Row({ space: 6 }) {
-        Text('IP：' + host).fontSize(14).fontColor(ok ? '#247443' : '#a42c26')
+        Text('IP：' + host).fontSize(14).fontColor(ok ? $r('app.color.success') : $r('app.color.danger'))
           .constraintSize({ maxWidth: '75%' })
         Button('⧉', { type: ButtonType.Normal }).padding(0).width(32).height(32)
           .fontColor(PRIMARY).backgroundColor(Color.Transparent).accessibilityText('复制 IP')
           .onClick(() => this.copyIP(host))
         if (this.copyFeedback.length > 0) Text(this.copyFeedback).fontSize(12).fontColor(SECONDARY)
       }.width('100%')
-      Text('端口：' + (/:(\d+)$/.exec(host)?.[1] ?? (this.computers.some((pc: PCGroup) => !!pc.address && (pc.key === this.editKey || this.computerHost(pc) === host)) ? '8766' : '7330'))).width('100%').fontSize(14).fontColor(ok ? '#247443' : '#a42c26')
+      Text('端口：' + (/:(\d+)$/.exec(host)?.[1] ?? (this.computers.some((pc: PCGroup) => !!pc.address && (pc.key === this.editKey || this.computerHost(pc) === host)) ? '8766' : '7330'))).width('100%').fontSize(14).fontColor(ok ? $r('app.color.success') : $r('app.color.danger'))
     }.width('100%').padding({ left: 16, right: 16, top: 12, bottom: 12 }).borderRadius(15)
-      .backgroundColor(ok ? '#effaf2' : '#fff4f3').border({ width: 1, color: ok ? '#c8e9d1' : '#ffd2cf' })
+      .backgroundColor(ok ? $r('app.color.badge_success_surface') : $r('app.color.surface_danger')).border({ width: 1, color: ok ? $r('app.color.border') : $r('app.color.border') })
   }
 
   @Builder
@@ -582,7 +616,7 @@ export struct QuickPairForm {
     Column({ space: 16 }) {
       Row({ space: 12 }) {
         Text(this.testedName + ' · 连接测试').fontSize(18).fontWeight(FontWeight.Bold)
-          .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1).maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis })
         Button('关闭', { type: ButtonType.Normal }).padding(0).height(44).fontSize(14)
           .fontColor(PRIMARY).backgroundColor(Color.Transparent).onClick(() => { this.resultOpen = false })
       }.width('100%')
@@ -674,22 +708,20 @@ export struct QuickPairForm {
     Row() {
       Button({ type: ButtonType.Normal }) {
         Text('全部电脑').width('100%').textAlign(TextAlign.Start)
-          .fontSize(17).fontWeight(FontWeight.Bold).fontColor('#202938')
+          .fontSize(17).fontWeight(FontWeight.Bold).fontColor($r('app.color.text'))
       }.layoutWeight(1).height(44).padding({ left: 10, right: 10 }).borderRadius(12).stateEffect(false)
         .stateStyles({
-          normal: { .backgroundColor(this.computersCollapsed ? '#eaf0fa' : Color.Transparent) },
-          pressed: { .backgroundColor('#e3efff') }
+          normal: { .backgroundColor(this.computersCollapsed ? $r('app.color.surface_blue') : Color.Transparent) },
+          pressed: { .backgroundColor($r('app.color.surface_blue')) }
         })
         .accessibilityDescription(this.computersCollapsed ? '已收起' : '已展开')
         .onClick(() => { this.computersCollapsed = !this.computersCollapsed })
       if (!this.computersCollapsed) {
         Stack() {
-          if (this.refreshing) {
-            LoadingProgress().width(17).height(17).color(PRIMARY)
-          } else {
+          if (!this.refreshing) {
             Button('刷新', { type: ButtonType.Normal }).width(48).height(44).padding(0)
               .fontSize(14).fontWeight(FontWeight.Bold).fontColor(PRIMARY).borderRadius(12).stateEffect(false)
-              .stateStyles({ normal: { .backgroundColor(Color.Transparent) }, pressed: { .backgroundColor('#e3efff') } })
+              .stateStyles({ normal: { .backgroundColor(Color.Transparent) }, pressed: { .backgroundColor($r('app.color.surface_blue')) } })
               .accessibilityText('刷新电脑状态').enabled(this.testingPC.length === 0)
               .onClick(() => this.onRequireAccount(() => this.refreshComputers()))
           }
@@ -702,21 +734,21 @@ export struct QuickPairForm {
   private pairingFeedback(message: string, result: boolean, warning: boolean): void {
     Row({ space: 8 }) {
       Button('×', { type: ButtonType.Normal }).width(44).height(44).padding(0).fontSize(20)
-        .fontColor(warning ? '#8a5300' : result && this.testResultOK ? '#247443' : '#a42c26')
+        .fontColor(warning ? $r('app.color.warning') : result && this.testResultOK ? $r('app.color.success') : $r('app.color.danger'))
         .backgroundColor(Color.Transparent).accessibilityText('关闭提示').onClick(() => {
           if (result) this.clearTestResult()
           else if (warning) this.projectNoticeDismissed = true
           else this.error = ''
         })
       Text(message).layoutWeight(1).fontSize(12).maxLines(3).textOverflow({ overflow: TextOverflow.Ellipsis })
-        .fontColor(warning ? '#8a5300' : result && this.testResultOK ? '#247443' : '#a42c26')
+        .fontColor(warning ? $r('app.color.warning') : result && this.testResultOK ? $r('app.color.success') : $r('app.color.danger'))
       if (result) {
         Button('查看详情', { type: ButtonType.Normal }).padding({ left: 6, right: 6 }).height(44).fontSize(14)
           .fontColor(PRIMARY).backgroundColor(Color.Transparent).onClick(() => { this.resultOpen = true })
       }
     }.width('100%').padding({ right: 10 }).borderRadius(14)
-      .backgroundColor(warning ? '#fff3d6' : result && this.testResultOK ? '#effaf2' : '#fff4f3')
-      .border({ width: 1, color: warning ? '#f4d991' : result && this.testResultOK ? '#c8e9d1' : '#ffd2cf' })
+      .backgroundColor(warning ? $r('app.color.surface_warning') : result && this.testResultOK ? $r('app.color.badge_success_surface') : $r('app.color.surface_danger'))
+      .border({ width: 1, color: warning ? $r('app.color.border') : result && this.testResultOK ? $r('app.color.border') : $r('app.color.border') })
       .shadow({ radius: 8, color: '#20345326', offsetY: 3 })
   }
 
@@ -727,8 +759,9 @@ export struct QuickPairForm {
       } else {
         Column() {
           if (this.computers.length > 0 && !this.computersCollapsed) {
-            Refresh({ refreshing: this.refreshing }) {
+            Refresh({ refreshing: $$this.refreshing }) {
             List() {
+              ListItem() { Text('连接 Claude 会话').fontSize(17).fontWeight(FontWeight.Bold).width('100%') }.padding({ top: 26, bottom: 8 })
               ListItem() { this.pairingInput() }.padding({ bottom: 10 })
               ListItem() { this.pairingActions() }.padding({ bottom: 24 })
               ListItem() { this.computerHeading() }
@@ -742,7 +775,7 @@ export struct QuickPairForm {
                       Column({ space: 3 }) {
                         Row({ space: 6 }) {
                           Text(this.computerName(computer)).fontSize(14).fontWeight(FontWeight.Bold)
-                            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
+                            .maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
                           Text(this.computerHost(computer).replace(/^(\[[^\]]+\]|[^:]+):\d+$/, '$1')).fontSize(12).fontColor(SECONDARY)
                             .maxLines(1).flexShrink(0)
                         }.width('100%').height(20)
@@ -761,28 +794,30 @@ export struct QuickPairForm {
                         Image($r('app.media.test_connect_in_button')).width(16).height(16)
                       }
                     }.width(PC_TEST_BUTTON_SIZE).height(PC_TEST_BUTTON_SIZE).padding(0)
-                      .border({ width: 1, color: '#dfe6f1', radius: PC_TEST_BUTTON_RADIUS })
+                      .border({ width: 1, color: $r('app.color.border'), radius: PC_TEST_BUTTON_RADIUS })
                       .clipShape(new RectShape({
                         width: PC_TEST_BUTTON_SIZE, height: PC_TEST_BUTTON_SIZE, radius: PC_TEST_BUTTON_RADIUS
                       }))
                       .stateEffect(false)
-                      .stateStyles({ normal: { .backgroundColor('#eaf3ff') }, pressed: { .backgroundColor('#d8e9ff') } })
+                      .stateStyles({ normal: { .backgroundColor($r('app.color.surface_blue')) }, pressed: { .backgroundColor($r('app.color.surface_selected')) } })
                       .accessibilityText('测试连接')
                       .onClick(() => {
                         if (!this.refreshing && this.testingPC.length === 0) this.onRequireAccount(() => this.testComputer(computer))
                       })
                   }.width('100%').padding({ left: 10, right: 10, top: 6, bottom: 8 })
-                    .backgroundColor(this.pressedPC === computer.key ? '#e3efff' : Color.Transparent)
-                }.swipeAction({ end: this.computerActions(computer) }).border({ width: { top: 1 }, color: '#dfe6f1' }).clip(true)
+                    .backgroundColor(this.pressedPC === computer.key ? $r('app.color.surface_blue') : Color.Transparent)
+                }.swipeAction({ end: this.computerActions(computer) }).border({ width: { top: 1 }, color: $r('app.color.border') }).clip(true)
               }, (computer: PCGroup) => computer.key)
-              ListItem() { Divider().color('#dfe6f1') }
+              ListItem() { Divider().color($r('app.color.border')) }
             }.width('100%').height('100%').scrollBar(BarState.Auto)
             }.width('100%').layoutWeight(1).onRefreshing(() => {
-              if (!this.disabled && !this.refreshing && this.probe === null) this.onRequireAccount(() => this.refreshComputers())
+              if (this.pendingPCs.length > 0) return
+              this.refreshing = false
+              if (!this.disabled && this.probe === null) this.onRequireAccount(() => this.refreshComputers())
             })
           } else {
+            Text('连接 Claude 会话').fontSize(17).fontWeight(FontWeight.Bold).width('100%').margin({ top: 26, bottom: 8 })
             this.pairingInput()
-            Blank()
             this.pairingActions()
             if (this.computers.length > 0) {
               Column() { this.computerHeading() }.width('100%').padding({ top: 24 })

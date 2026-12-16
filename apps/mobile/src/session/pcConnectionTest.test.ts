@@ -38,3 +38,13 @@ test('区分 HTTP 状态和网络异常，不记录异常原文', async () => {
   expect(failure.reason).toBe('network_error')
   expect(failure.message).not.toContain('secret-token')
 })
+
+test.each(['ios', 'android'])('%s 原生 HTTP 卡住时 1.5 秒结束探测', async os => {
+  vi.useFakeTimers()
+  vi.spyOn(Capacitor, 'getPlatform').mockReturnValue(os)
+  vi.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(true)
+  vi.mocked(CapacitorHttp.get).mockImplementation(() => new Promise(() => {}))
+  const task = testPCConnection('192.0.2.1', new AbortController().signal)
+  await vi.advanceTimersByTimeAsync(1500)
+  expect(await task).toMatchObject({ reason: 'timeout', message: '请求超时' })
+})

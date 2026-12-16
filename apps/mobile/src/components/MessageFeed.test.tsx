@@ -173,7 +173,7 @@ describe('MessageFeed', () => {
       },
     ]
     render(<MessageFeed messages={messages} />)
-    expect(screen.getByTestId('answer-echo')).toBeInTheDocument()
+    expect(screen.getByTestId('answer-echo').querySelector('.adm-tag')).toBeNull()
     expect(screen.getByText('你的回答')).toBeInTheDocument()
     expect(screen.getByText('框架')).toBeInTheDocument()
     expect(screen.getByText('选哪些端？')).toBeInTheDocument()
@@ -490,7 +490,9 @@ test('发送后的图片保留预览，任意 HTML 附件不按图片加载', ()
   ] }]} />)
   expect(screen.getByAltText('photo.png')).toHaveAttribute('src','data:image/png;base64,aGVsbG8=')
   expect(screen.getAllByRole('img')).toHaveLength(1)
-  expect(screen.getByText('unsafe.html')).toBeInTheDocument()
+  expect(screen.queryByText('photo.png')).toBeNull()
+  const file = screen.getByText('unsafe.html')
+  expect(file.compareDocumentPosition(screen.getByRole('button', { name: '预览 photo.png' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 })
 
 
@@ -526,6 +528,10 @@ test('后台任务快照接续旧轮次，在详情折叠子工具并接受状�
   fireEvent.click(screen.getByTestId('activity-group-summary'))
   const panel = screen.getByRole('button', { name: /^子代理 · 后台检查/ })
   expect(panel).not.toHaveAttribute('aria-expanded')
+  rendered.rerender(<MessageFeed connected={false} messages={messages} subagentTasks={[task]} loadToolDetail={load} />)
+  expect(within(panel).getByRole('img', { name: '已中断' })).toBeInTheDocument()
+  expect(screen.queryByRole('img', { name: '执行中' })).toBeNull()
+  rendered.rerender(<MessageFeed connected messages={messages} subagentTasks={[task]} loadToolDetail={load} />)
   expect(within(panel).getByRole('img', { name: '执行中' })).toBeInTheDocument()
   expect(screen.queryByText('Bash · 打印示例')).not.toBeInTheDocument()
   fireEvent.click(panel)
@@ -670,4 +676,33 @@ test('PC live process keeps recent steps and old running tools visible', () => {
   render(<MessageFeed liveProcessWindow messages={messages} />)
   expect(screen.getAllByTestId('activity-row')).toHaveLength(6)
   expect(screen.getByTestId('activity-group-summary')).toBeInTheDocument()
+})
+
+test('PC 历史抽屉按 SDK 顺序显示思考、过程正文和连续工具，不重复最终回答', () => {
+  const messages = mergePCHistory([
+    { id: 'q', role: 'user', text: '问题' },
+    { id: 'p', role: 'assistant', text: '先查资料', textBlockPositions: [[1, 4]], blocks: [
+      { kind: 'thinking', id: 't', thinking: '计划步骤' },
+      { kind: 'tool_use', id: 'a', toolUseId: 'a', toolName: 'Read', toolClass: 'builtin', mcpServer: '' },
+      { kind: 'tool_use', id: 'b', toolUseId: 'b', toolName: 'Bash', toolClass: 'builtin', mcpServer: '' },
+    ] },
+    { id: 'f', role: 'assistant', text: '结论' },
+  ], [])
+  render(<MessageFeed liveProcessWindow messages={messages} loadToolDetail={vi.fn()} />)
+  fireEvent.click(screen.getByTestId('activity-group-summary'))
+  const list = screen.getByTestId('activity-list')
+  expect(list.textContent).toMatch(/思考过程.*先查资料.*2 次工具调用.*Read.*Bash/)
+  expect(list).not.toHaveTextContent('结论')
+})
+
+test('长提问按实测高度展开和收起', () => {
+  const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(200)
+  try {
+    render(<MessageFeed messages={[input({ text: '长提问'.repeat(60) })]} />)
+    fireEvent.click(screen.getByRole('button', { name: '更多' }))
+    fireEvent.click(screen.getByRole('button', { name: '收起' }))
+    expect(screen.getByRole('button', { name: '更多' }).getAttribute('aria-expanded')).toBe('false')
+  } finally {
+    height.mockRestore()
+  }
 })

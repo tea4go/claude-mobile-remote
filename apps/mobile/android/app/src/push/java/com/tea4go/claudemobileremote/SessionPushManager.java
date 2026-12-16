@@ -174,6 +174,10 @@ final class SessionPushManager {
                     else try { value.put("confirmed", true); applied.put(selected, value); } catch (Exception ignored) {}
                     save(); retries = 0; error = ""; sync();
                 } else {
+                    if (retries == 0) main.post(() -> {
+                        if (RemoteApplication.isForeground()) android.widget.Toast.makeText(context,
+                            "推送订阅同步失败，请检查网络和推送服务", android.widget.Toast.LENGTH_SHORT).show();
+                    });
                     error = "push_subscription_failed";
                     if (retries++ < 3) main.postDelayed(() -> { synchronized (SessionPushManager.this) { sync(); } }, 2000);
                 }
@@ -186,7 +190,7 @@ final class SessionPushManager {
             JSONObject body = new JSONObject().put("platform", "android").put("topic", entry.getString("topic")).put("registrationId", entry.getString("rid"));
             if (method.equals("PUT")) body.put("expiresAt", entry.getJSONObject("route").getString("expires"));
             connection = (HttpsURLConnection) new URL("https://edo.iwhalecloud.com/verfiles/notify/v1/events").openConnection();
-            connection.setInstanceFollowRedirects(false); connection.setConnectTimeout(10000); connection.setReadTimeout(10000);
+            connection.setInstanceFollowRedirects(false); connection.setConnectTimeout(2000); connection.setReadTimeout(2000);
             connection.setRequestMethod(method); connection.setRequestProperty("Content-Type", "application/json"); connection.setDoOutput(true);
             byte[] data = body.toString().getBytes(StandardCharsets.UTF_8); connection.setFixedLengthStreamingMode(data.length);
             try (java.io.OutputStream output = connection.getOutputStream()) { output.write(data); }

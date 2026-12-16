@@ -144,12 +144,12 @@ describe('PendingActionCard：底部抽屉与关闭语义（D53）', () => {
     expect(drawerState()).toBe('closed')
   })
 
-  test('抽屉使用白色表面和浅色遮罩', () => {
+  test('抽屉使用详情页主题背景和浅色遮罩', () => {
     render(<Card action={approval()} />)
     const mask = document.querySelector('.mobile-drawer-mask') as HTMLElement
     const sheet = document.querySelector('.mobile-drawer-sheet') as HTMLElement
     expect(mask.style.background).toContain('0.16')
-    expect(sheet.style.background).toBe('rgb(255, 255, 255)')
+    expect(sheet.style.background).toBe('var(--detail-bg)')
   })
 
   test('决议不可发时仍可收起', () => {
@@ -283,9 +283,11 @@ describe('PendingActionCard：AskUserQuestion（B2 §6）', () => {
     expect(screen.getByText('希望使用哪种主题色？')).toBeInTheDocument()
   })
 
-  test('单选用 Radio，未回答时不可提交', () => {
+  test('单选显示序号并保留单选语义，未回答时不可提交', () => {
     render(<Card action={ask([question()])} enabled onResolve={vi.fn()} />)
     expect(screen.getAllByRole('radio')).toHaveLength(2)
+    expect(Array.from(document.querySelectorAll('.pending-option .option-number'), node => node.textContent)).toEqual(['1', '2'])
+    expect(document.querySelector('.pending-option .adm-radio-icon')).toBeNull()
     expect(screen.getByRole('button', { name: '提交' })).toBeDisabled()
   })
 

@@ -3,13 +3,11 @@ import { createPortal } from 'react-dom'
 import { Button, Input } from 'antd-mobile'
 import { Toast } from './toast'
 
-export function PairingLoading({ message, onCancel, cancelDisabled = false }: { message: string; onCancel?: () => void; cancelDisabled?: boolean }) {
-  const cancel = useRef(onCancel)
-  cancel.current = onCancel
+export function PairingLoading({ message }: { message: string }) {
   useEffect(() => {
-    const toast = Toast.show({ icon: 'loading', duration: 0, maskClickable: false, maskClassName: 'pairing-loading-toast', maskStyle: { zIndex: 10001 }, content: <div role="status" className="pairing-loading-toast__content"><span>{message}</span><Button size="small" disabled={cancelDisabled} onClick={() => cancel.current?.()}>取消</Button></div> })
+    const toast = Toast.show({ icon: 'loading', duration: 0, maskClickable: false, maskClassName: 'pairing-loading-toast', maskStyle: { zIndex: 10001 }, content: <div role="status" className="pairing-loading-toast__content"><span>{message}</span></div> })
     return () => toast.close()
-  }, [message, cancelDisabled])
+  }, [message])
   return null
 }
 

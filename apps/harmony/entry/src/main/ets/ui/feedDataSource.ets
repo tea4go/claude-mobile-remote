@@ -2,7 +2,7 @@ import type { FeedMessage, ClaudeFeedMessage, BlockFeedMessage } from '../sessio
 import type { Attachment } from '../protocol/types'
 import { toolStatusesByTurn } from '../session/stepIndex'
 
-export interface ActivityFeedGroup { kind: 'activity'; requestId: string; blocks: Array<BlockFeedMessage>; inlineStatuses?: string[] }
+export interface ActivityFeedGroup { kind: 'activity'; direct?: boolean; requestId: string; blocks: Array<BlockFeedMessage>; inlineStatuses?: string[]; timeline?: Array<ClaudeFeedMessage | ActivityFeedGroup> }
 export interface CollapsedTurn { kind: 'collapsed'; requestId: string; expanded: boolean }
 export interface TurnPanel {
   kind: 'turn'
@@ -38,14 +38,15 @@ export function projectPCTurns(messages: FeedMessage[]): FeedRow[] {
       last = { kind: 'claude', source: last.source, requestId: last.requestId, text: last.text, status: last.status,
         error: last.error, messageAt: last.messageAt, model, provider }
     }
-    const final = last?.status === 'done' ? texts[texts.length - 1] : undefined
+    const final = last?.status === 'done' && parts[parts.length - 1].kind === 'claude' ? texts[texts.length - 1] : undefined
     const id = parts[0].requestId
     const long = blocks.length + texts.length > 12
     const fold = parts.some(part => part.requestId !== id) || (last?.status === 'streaming' ? long :
       final ? blocks.length > 0 : long || blocks.filter(item => item.block.kind === 'tool_use').length >= 3)
     const visible: Array<ActivityFeedGroup | ClaudeFeedMessage> = []
+    const timeline = parts.filter(part => part !== final)
     if (last?.status === 'streaming') {
-      const all: ActivityFeedGroup = { kind: 'activity', requestId: id, blocks }
+      const all: ActivityFeedGroup = { kind: 'activity', requestId: id, blocks, timeline }
       if (long && blocks.length) visible.push(all)
       if (!statuses) statuses = toolStatusesByTurn(messages)
       let index = 0
@@ -67,8 +68,9 @@ export function projectPCTurns(messages: FeedMessage[]): FeedRow[] {
         if (rows.blocks.length) visible.push(rows)
       }
     } else if (fold) {
-      if (blocks.length) visible.push({ kind: 'activity', requestId: id, blocks })
-      visible.push(...texts)
+      if (blocks.length) visible.push({ kind: 'activity', requestId: id, blocks, timeline })
+      if (final) visible.push(final)
+      else if (!blocks.length) visible.push(...texts)
     } else visible.push(...parts)
     result.push({ kind: 'turn', requestId: id, parts: visible, final, last })
     parts = []

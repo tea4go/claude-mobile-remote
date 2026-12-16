@@ -1,3 +1,5 @@
+import { Capacitor } from '@capacitor/core'
+import { Toast } from 'antd-mobile'
 import completeIcon from '../assets/icons/svgs/status/complete.svg'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
@@ -39,6 +41,8 @@ it('pages history on scroll, reuses it after remount, without a manual refresh c
     expect(request).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'subscribe' }))
     fireEvent.click(screen.getByText('旧会话'))
     expect(await screen.findByText('历史正文')).toBeInTheDocument()
+    expect(screen.queryByText('当前会话为只读，仅可查看历史消息')).toBeNull()
+    fireEvent.click(document.querySelector('.pc-detail-status')!)
     expect(screen.getByText('当前会话为只读，仅可查看历史消息')).toBeInTheDocument()
     expect(request).toHaveBeenCalledWith({
       type: 'history', directory: '/project', sessionId: 'session', before: undefined, limit: 8,
@@ -161,6 +165,8 @@ it('keeps cached summaries usable offline and never restores message bodies', as
     expect(screen.getByLabelText('当前电脑 Offline Mac')).toBeInTheDocument()
     expect(screen.getByRole('img', { name: '状态待同步' }).querySelector('img')).toHaveAttribute('src', completeIcon)
     fireEvent.click(screen.getByText('离线会话'))
+    expect(screen.queryByText('连接电脑后可查看会话详情')).toBeNull()
+    fireEvent.click(document.querySelector('.pc-detail-status')!)
     expect(screen.getByText('连接电脑后可查看会话详情')).toBeInTheDocument()
     expect(screen.queryByText('旧正文')).not.toBeInTheDocument()
     expect(saved).toHaveBeenCalledWith({ key: 'cmr.pc-catalog.v1.offline-pc' })
@@ -324,7 +330,10 @@ it('reuses the existing device authorization when scanning the same PC at a new 
 
 it('automatically reauthenticates and reloads the directory after a socket disconnect', async () => {
   const grant = { pcId: 'reconnect-pc', wsUrl: 'ws://192.0.2.1:8766/pc', deviceId: 'device', token: 'fixture' }
-  const request = vi.fn().mockResolvedValue({ directories: [{ path: '/project', sessions: [] }] })
+  const catalog = (status: string) => ({ directories: [{ path: '/project', sessions: [
+    { sessionId: 'active', title: '活动会话', lastModified: 1, status },
+  ] }] })
+  const request = vi.fn().mockResolvedValueOnce(catalog('processing')).mockResolvedValue(catalog('needCheck'))
   const onDisconnect = vi.fn<(callback: () => void) => void>()
   const connect = vi.spyOn(PCRemoteConnection, 'connect').mockResolvedValue({
     grant,
@@ -333,9 +342,13 @@ it('automatically reauthenticates and reloads the directory after a socket disco
   try {
     render(<PCRemotePage invitation={grant} native={false} onGrant={vi.fn()} onBack={vi.fn()} />)
     await waitFor(() => expect(screen.getByRole('button', { name: '新建会话' })).toBeEnabled())
+    expect(screen.getByRole('img', { name: '进行中' })).toBeInTheDocument()
     act(() => onDisconnect.mock.calls[0][0]())
     expect(screen.getByRole('button', { name: '新建会话' })).toBeDisabled()
+    expect(screen.getByRole('img', { name: '已中断' })).toBeInTheDocument()
+    expect(screen.queryByRole('img', { name: /进行中|等待处理/ })).toBeNull()
     await waitFor(() => expect(screen.getByRole('button', { name: '新建会话' })).toBeEnabled(), { timeout: 3000 })
+    expect(await screen.findByRole('img', { name: '等待处理' })).toBeInTheDocument()
     expect(connect).toHaveBeenCalledTimes(2)
     expect(connect).toHaveBeenLastCalledWith(grant, expect.any(Function), undefined, expect.any(Function), expect.any(Function))
     expect(request.mock.calls.filter(([message]) => message.type === 'catalog')).toHaveLength(2)
@@ -422,7 +435,8 @@ it('opens a cached session while the directory refresh is pending and subscribes
   }
 })
 
-it('refreshes on foreground in the list and preserves the detail connection and list position', async () => {
+it.each(['ios', 'android'])('%s refreshes list and detail on foreground and preserves list position', async platform => {
+  const os = vi.spyOn(Capacitor, 'getPlatform').mockReturnValue(platform)
   const grant = { pcId: 'resume', wsUrl: 'ws://192.0.2.1:8766/pc', deviceId: 'device', token: 'fixture' }
   const requests: string[][] = []
   const connect = vi.spyOn(PCRemoteConnection, 'connect').mockImplementation(async () => {
@@ -447,17 +461,21 @@ it('refreshes on foreground in the list and preserves the detail connection and 
     fireEvent.click(directory)
     await screen.findByText('恢复测试')
     fireEvent(document, new Event('visibilitychange'))
-    await waitFor(() => expect(requests[1]).toEqual(['catalog']))
+    expect(screen.getByRole('button', { name: '新建会话' })).toBeEnabled()
+    await waitFor(() => expect(requests[0]).toEqual(['catalog', 'catalog']))
     fireEvent.scroll(document.querySelector('.session-list-scroll')!, { target: { scrollTop: 128 } })
     fireEvent.click(screen.getByText('恢复测试'))
     await waitFor(() => expect(screen.getByTestId('attachment-toggle')).toBeEnabled())
     fireEvent(document, new Event('visibilitychange'))
-    expect(connect).toHaveBeenCalledTimes(2)
     expect(screen.getByTestId('attachment-toggle')).toBeEnabled()
+    await waitFor(() => expect(requests[0].slice(-2)).toEqual(['catalog', 'history']))
+    expect(connect).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(screen.getByTestId('attachment-toggle')).toBeEnabled())
     fireEvent.click(document.querySelector('.adm-nav-bar-back')!)
     await screen.findByText('恢复测试')
     expect(document.querySelector('.session-list-scroll')?.scrollTop).toBe(128)
   } finally {
+    os.mockRestore()
     connect.mockRestore()
   }
 })
@@ -533,5 +551,311 @@ it('applies desktop renames and removals while the session list stays open', asy
     expect(screen.queryByText('待删除')).toBeNull()
   } finally {
     connect.mockRestore()
+  }
+})
+
+it('Android system back leaves the PC detail before leaving the PC list', async () => {
+  const grant = { pcId: 'android-back', wsUrl: 'ws://192.0.2.1:8766/pc', deviceId: 'device', token: 'fixture' }
+  const request = vi.fn(async ({ type }: { type: string }) => {
+    if (type === 'catalog') return { directories: [{ path: '/demo', sessions: [{ sessionId: 'one', title: 'Android 会话', lastModified: 1 }] }] }
+    if (type === 'history') return { messages: [{ id: 'one', role: 'assistant', text: 'Android 消息' }] }
+    throw new PCRemoteRequestError('session_read_only')
+  })
+  const connect = vi.spyOn(PCRemoteConnection, 'connect').mockResolvedValue({
+    grant, connection: { request, close: vi.fn(), onDisconnect: vi.fn() } as unknown as PCRemoteConnection,
+  })
+  const back = { current: null as (() => void) | null }
+  const home = vi.fn()
+  try {
+    render(<PCRemotePage androidBack={back} invitation={grant} native={false} onGrant={vi.fn()} onBack={home}/>)
+    fireEvent.click(await screen.findByText('Android 会话'))
+    await screen.findByText('Android 消息')
+    act(() => back.current?.())
+    await screen.findByText('会话列表')
+    expect(home).not.toHaveBeenCalled()
+    act(() => back.current?.())
+    expect(home).toHaveBeenCalledOnce()
+  } finally { connect.mockRestore() }
+})
+
+it.each(['ios', 'android'])('%s 配对等待首轮目录，超时返回且忽略迟到结果', async platform => {
+  vi.useFakeTimers()
+  const os = vi.spyOn(Capacitor, 'getPlatform').mockReturnValue(platform)
+  const invitation = { pcId: 'slow', wsUrl: 'ws://192.0.2.1/pc', code: 'fixture' }
+  let finish!: (data: unknown) => void
+  const request = vi.fn(() => new Promise(resolve => { finish = resolve }))
+  const close = vi.fn()
+  const connect = vi.spyOn(PCRemoteConnection, 'connect').mockResolvedValue({
+    grant: { pcId: 'slow', wsUrl: invitation.wsUrl, deviceId: 'device', token: 'fixture' },
+    connection: { request, close, onDisconnect: vi.fn() } as unknown as PCRemoteConnection,
+  })
+  const onGrant = vi.fn(), onBack = vi.fn()
+  try {
+    render(<PCRemotePage invitation={invitation} native={false} onGrant={onGrant} onBack={onBack} />)
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+    expect(request).toHaveBeenCalledOnce()
+    expect(screen.getByLabelText('正在配对')).toBeInTheDocument()
+    expect(screen.queryByText('会话列表')).toBeNull()
+    await act(() => vi.advanceTimersByTimeAsync(500))
+    expect(onBack).toHaveBeenCalledOnce()
+    expect(close).toHaveBeenCalledOnce()
+    await act(async () => finish({ directories: [] }))
+    expect(onGrant).not.toHaveBeenCalled()
+    expect(screen.queryByText('会话列表')).toBeNull()
+  } finally {
+    os.mockRestore()
+    connect.mockRestore()
+    vi.useRealTimers()
+  }
+})
+
+it('目录页回前台复查，断线保留列表并拦截新建', async () => {
+  const os = vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('ios')
+  const grant = { pcId: 'picker', wsUrl: 'ws://192.0.2.1/pc', deviceId: 'device', token: 'fixture' }
+  const request = vi.fn(async ({ type }: { type: string }) => type === 'catalog'
+    ? { directories: [] }
+    : { currentPath: '/home', parentPath: '/', entries: [{ name: 'workspace', path: '/home/workspace' }] })
+  const connect = vi.spyOn(PCRemoteConnection, 'connect').mockResolvedValueOnce({
+    grant, connection: { request, close: vi.fn(), onDisconnect: vi.fn(), canBrowseDirectories: true } as unknown as PCRemoteConnection,
+  }).mockRejectedValue(new Error('offline'))
+  const foregroundEvents = new EventTarget()
+  try {
+    render(<PCRemotePage invitation={grant} foregroundEvents={foregroundEvents} native={false} onGrant={vi.fn()} onBack={vi.fn()} />)
+    const create = await screen.findByRole('button', { name: '新建会话' })
+    await waitFor(() => expect(create).toBeEnabled())
+    fireEvent.click(create)
+    fireEvent.click(await screen.findByRole('button', { name: /浏览电脑上的目录/ }))
+    await screen.findByText('workspace')
+    request.mockRejectedValueOnce(new Error('offline'))
+    act(() => { foregroundEvents.dispatchEvent(new Event('resume')) })
+    expect(screen.queryByText('正在连接电脑')).toBeNull()
+    await screen.findByText('重新连接电脑')
+    expect(connect).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByText('workspace'))
+    fireEvent.click(screen.getByRole('button', { name: '使用这个目录' }))
+    expect(request.mock.calls.map(([call]) => call.type)).toEqual(['catalog', 'browse_directory', 'catalog'])
+    expect(screen.getByText('workspace')).toBeInTheDocument()
+  } finally { os.mockRestore(); connect.mockRestore() }
+})
+
+it.each(['ready', 'offline', 'readonly'])('iOS 断线唤醒等待订阅结果才改变详情状态，结果=%s', async outcome => {
+  vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('ios')
+  const grant = { pcId: 'silent', wsUrl: 'ws://192.0.2.1/pc', deviceId: 'device', token: 'fixture' }
+  const events = new EventTarget()
+  const snapshot = { sessionId: 'silent', seq: 1, sessionStatus: 'ready', turn: { status: 'idle', pendingAction: null }, queueDepth: 0, sessionError: null, queuedRequests: [] }
+  let finish!: () => void
+  let restoring = false
+  const request = vi.fn(async ({ type }: { type: string }) => {
+    if (type === 'catalog') return { directories: [{ path: '/dir', sessions: [{ sessionId: 'silent', title: '静默恢复', lastModified: 1 }] }] }
+    if (type === 'history') return { messages: [] }
+    if (!restoring) return snapshot
+    return new Promise((resolve, reject) => {
+      finish = () => outcome === 'ready' ? resolve(snapshot)
+        : reject(outcome === 'readonly' ? new PCRemoteRequestError('session_read_only') : new Error('offline'))
+    })
+  })
+  const close = vi.fn()
+  vi.spyOn(PCRemoteConnection, 'connect').mockImplementation(async (_, _event, _log, _catalog, auth) => {
+    auth?.()
+    return { grant, connection: { request, close, onDisconnect: vi.fn() } as unknown as PCRemoteConnection }
+  })
+  try {
+    render(<PCRemotePage invitation={grant} foregroundEvents={events} native={false} onGrant={vi.fn()} onBack={vi.fn()} />)
+    fireEvent.click(await screen.findByText('静默恢复'))
+    const input = () => screen.getByTestId('attachment-toggle')
+    const icon = () => document.querySelector('.pc-detail-status img')?.getAttribute('src')
+    await waitFor(() => expect(input()).toBeEnabled())
+    const online = icon()
+    request.mockRejectedValueOnce(new Error('offline'))
+    act(() => { events.dispatchEvent(new Event('resume')) })
+    expect(input()).toBeEnabled()
+    expect(icon()).toEqual(online)
+    await waitFor(() => expect(input()).toBeDisabled())
+    const offline = icon()
+    expect(offline).not.toEqual(online)
+    restoring = true
+    await act(async () => { events.dispatchEvent(new Event('resume')) })
+    expect(icon()).toEqual(offline)
+    expect(input()).toBeDisabled()
+    await act(async () => finish())
+    expect(icon()).toEqual(outcome === 'offline' ? offline : online)
+    if (outcome === 'ready') expect(input()).toBeEnabled()
+    else expect(input()).toBeDisabled()
+  } finally { vi.restoreAllMocks() }
+})
+
+it.each([true, false])('iOS 断线列表唤醒等待目录结果才开放新建，成功=%s', async success => {
+  vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('ios')
+  const grant = { pcId: 'silent-list', wsUrl: 'ws://192.0.2.1/pc', deviceId: 'device', token: 'fixture' }
+  const events = new EventTarget()
+  let finish!: () => void
+  const request = vi.fn().mockResolvedValueOnce({ directories: [] }).mockImplementation(() =>
+    new Promise((resolve, reject) => { finish = () => success ? resolve({ directories: [] }) : reject(new Error('offline')) }))
+  vi.spyOn(PCRemoteConnection, 'connect').mockResolvedValue({
+    grant, connection: { request, close: vi.fn(), onDisconnect: vi.fn() } as unknown as PCRemoteConnection,
+  })
+  try {
+    render(<PCRemotePage invitation={grant} foregroundEvents={events} native={false} onGrant={vi.fn()} onBack={vi.fn()} />)
+    const create = await screen.findByRole('button', { name: '新建会话' })
+    await waitFor(() => expect(create).toBeEnabled())
+    fireEvent(window, new Event('offline'))
+    expect(create).toBeDisabled()
+    await act(async () => { events.dispatchEvent(new Event('resume')) })
+    expect(create).toBeDisabled()
+    await act(async () => finish())
+    if (success) expect(create).toBeEnabled()
+    else expect(create).toBeDisabled()
+  } finally { vi.restoreAllMocks() }
+})
+
+it.each(['ios', 'android'])('%s 断线后反复回前台失败，每次 1.5 秒内都弹一次 Toast', async platform => {
+  vi.useFakeTimers()
+  vi.spyOn(Capacitor, 'getPlatform').mockReturnValue(platform)
+  const toast = vi.spyOn(Toast, 'show')
+  const grant = { pcId: 'repeat-toast', wsUrl: 'ws://192.0.2.1/pc', deviceId: 'device', token: 'fixture' }
+  const events = new EventTarget()
+  vi.spyOn(PCRemoteConnection, 'connect').mockImplementation(() => new Promise(() => {}))
+  try {
+    render(<PCRemotePage invitation={grant} foregroundEvents={events} native={false} onGrant={vi.fn()} onBack={vi.fn()} />)
+    await act(() => vi.advanceTimersByTimeAsync(1500))
+    expect(toast).toHaveBeenCalledTimes(1)
+    expect(toast).toHaveBeenLastCalledWith('请求超时')
+    for (const expectedCount of [2, 3]) {
+      act(() => { events.dispatchEvent(new Event('resume')) })
+      await act(() => vi.advanceTimersByTimeAsync(1499))
+      expect(toast).toHaveBeenCalledTimes(expectedCount - 1)
+      await act(() => vi.advanceTimersByTimeAsync(1))
+      expect(toast).toHaveBeenCalledTimes(expectedCount)
+      expect(toast).toHaveBeenLastCalledWith('请求超时')
+    }
+  } finally {
+    Toast.clear()
+    vi.restoreAllMocks()
+    vi.useRealTimers()
+  }
+})
+
+it.each(['online', 'offline'])('唤醒探活中旧连接断开立即在同一 1.5 秒预算内接力重连，结果=%s', async outcome => {
+  vi.useFakeTimers()
+  vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('ios')
+  const toast = vi.spyOn(Toast, 'show')
+  const grant = { pcId: 'handoff', wsUrl: 'ws://192.0.2.1/pc', deviceId: 'device', token: 'fixture' }
+  const events = new EventTarget()
+  let disconnectFirst!: () => void
+  let rejectCheck!: (error: Error) => void
+  const firstRequest = vi.fn()
+    .mockResolvedValueOnce({ directories: [] })
+    .mockImplementationOnce(() => new Promise((_, reject) => { rejectCheck = reject }))
+  const secondRequest = vi.fn().mockResolvedValue({ directories: [] })
+  const connect = vi.spyOn(PCRemoteConnection, 'connect')
+    .mockResolvedValueOnce({
+      grant,
+      connection: {
+        request: firstRequest,
+        close: vi.fn(),
+        onDisconnect: (callback: () => void) => { disconnectFirst = callback },
+      } as unknown as PCRemoteConnection,
+    })
+    .mockImplementationOnce(() => outcome === 'online'
+      ? Promise.resolve({
+        grant,
+        connection: { request: secondRequest, close: vi.fn(), onDisconnect: vi.fn() } as unknown as PCRemoteConnection,
+      })
+      : new Promise(() => {}))
+  try {
+    render(<PCRemotePage invitation={grant} foregroundEvents={events} native={false} onGrant={vi.fn()} onBack={vi.fn()} />)
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    const create = screen.getByRole('button', { name: '新建会话' })
+    expect(create).toBeEnabled()
+    toast.mockClear()
+    // 唤醒发出 catalog 探活，300ms 后半开旧连接触发 close
+    act(() => { events.dispatchEvent(new Event('resume')) })
+    await act(() => vi.advanceTimersByTimeAsync(300))
+    await act(async () => {
+      rejectCheck(new Error('电脑连接已断开'))
+      disconnectFirst()
+    })
+    expect(connect).toHaveBeenCalledTimes(2)
+    if (outcome === 'online') {
+      await act(() => vi.advanceTimersByTimeAsync(0))
+      expect(create).toBeEnabled()
+      expect(toast).not.toHaveBeenCalled()
+    } else {
+      // 共享原 1500ms 预算，还剩 1200ms；期间保持上次在线状态且不提前弹 Toast
+      expect(create).toBeEnabled()
+      await act(() => vi.advanceTimersByTimeAsync(1199))
+      expect(toast).not.toHaveBeenCalled()
+      await act(() => vi.advanceTimersByTimeAsync(1))
+      expect(create).toBeDisabled()
+      expect(toast).toHaveBeenCalledExactlyOnceWith('请求超时')
+    }
+  } finally {
+    Toast.clear()
+    vi.restoreAllMocks()
+    vi.useRealTimers()
+  }
+})
+
+it('后台断线不弹 Toast 且不挂 1 秒重试，回前台立即在 1.5 秒内探测并报错', async () => {
+  vi.useFakeTimers()
+  vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('ios')
+  const toast = vi.spyOn(Toast, 'show')
+  const grant = { pcId: 'bg-drop', wsUrl: 'ws://192.0.2.1/pc', deviceId: 'device', token: 'fixture' }
+  const events = new EventTarget()
+  let disconnect!: () => void
+  const connect = vi.spyOn(PCRemoteConnection, 'connect')
+    .mockResolvedValueOnce({
+      grant,
+      connection: {
+        request: vi.fn().mockResolvedValue({ directories: [] }),
+        close: vi.fn(),
+        onDisconnect: (callback: () => void) => { disconnect = callback },
+      } as unknown as PCRemoteConnection,
+    })
+    .mockImplementation(() => new Promise(() => {}))
+  const visibility = vi.spyOn(document, 'visibilityState', 'get')
+  try {
+    visibility.mockReturnValue('visible')
+    render(<PCRemotePage invitation={grant} foregroundEvents={events} native={false} onGrant={vi.fn()} onBack={vi.fn()} />)
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(screen.getByRole('button', { name: '新建会话' })).toBeEnabled()
+    toast.mockClear()
+    visibility.mockReturnValue('hidden')
+    act(() => disconnect())
+    await act(() => vi.advanceTimersByTimeAsync(5000))
+    expect(connect).toHaveBeenCalledTimes(1)
+    expect(toast).not.toHaveBeenCalled()
+    visibility.mockReturnValue('visible')
+    await act(async () => { events.dispatchEvent(new Event('resume')) })
+    expect(connect).toHaveBeenCalledTimes(2)
+    await act(() => vi.advanceTimersByTimeAsync(1500))
+    expect(toast).toHaveBeenCalledExactlyOnceWith('请求超时')
+  } finally {
+    Toast.clear()
+    vi.restoreAllMocks()
+    vi.useRealTimers()
+  }
+})
+
+it('挂起残留的重连不会阻塞回前台重新探测', async () => {
+  vi.useFakeTimers()
+  vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('ios')
+  const toast = vi.spyOn(Toast, 'show')
+  const grant = { pcId: 'stale-attempt', wsUrl: 'ws://192.0.2.1/pc', deviceId: 'device', token: 'fixture' }
+  const events = new EventTarget()
+  const connect = vi.spyOn(PCRemoteConnection, 'connect')
+    .mockImplementationOnce(() => new Promise(() => {}))
+    .mockRejectedValueOnce(new Error('offline'))
+  try {
+    render(<PCRemotePage invitation={grant} foregroundEvents={events} native={false} onGrant={vi.fn()} onBack={vi.fn()} />)
+    await act(() => vi.advanceTimersByTimeAsync(500))
+    expect(connect).toHaveBeenCalledTimes(1)
+    await act(async () => { events.dispatchEvent(new Event('resume')) })
+    expect(connect).toHaveBeenCalledTimes(2)
+    expect(toast).toHaveBeenCalledTimes(1)
+  } finally {
+    Toast.clear()
+    vi.restoreAllMocks()
+    vi.useRealTimers()
   }
 })

@@ -77,15 +77,13 @@ export struct PairingPage {
     Column() {
       if (!this.editOpen) {
       Row() {
-        if (this.canBack) { Button({ type: ButtonType.Normal }) { Image($r('app.media.nav_back')).width(24).height(24) }.width(44).height(44).margin({ right: 24 }).fontSize(30).fontColor(SECONDARY).backgroundColor($r('app.color.surface')).borderRadius(22).accessibilityText('返回').onClick(() => this.onBack()) }
+        if (this.canBack) { Button({ type: ButtonType.Normal }) { Image($r('app.media.nav_back')).width(20).height(20) }.width(36).height(36).padding(0).margin({ right: 32 }).fontSize(30).fontColor(SECONDARY).backgroundColor($r('app.color.surface')).borderRadius(22).accessibilityText('返回').onClick(() => this.onBack()) }
         if (!this.canBack) { Row() { Image($r('app.media.home_logo')).width(30).height(30).borderRadius(7) }.width(68) }
-        Text($r('app.string.app_name')).fontSize(24).fontWeight(FontWeight.Bolder).layoutWeight(1).textAlign(TextAlign.Center)
+        Text($r('app.string.app_name')).fontSize(18).fontWeight(FontWeight.Bolder).layoutWeight(1).textAlign(TextAlign.Center)
         SettingsButton({ onOpen: () => this.onSettings() })
       }.width('100%').height(56).padding({ left: 16, right: 16 })
       }
         Column({ space: 8 }) {
-          if (!this.editOpen) Text('连接 Claude 会话').fontSize(26).fontWeight(FontWeight.Bold).width('100%')
-            .onClick(() => this.getUIContext().getFocusController().clearFocus())
           QuickPairForm({ initialEditKey: this.initialEditKey, onInitialEditClose: this.onInitialEditClose, accountAuthorized: this.accountAuthorized, onRequireAccount: this.onRequireAccount, pcProbes: $pcProbes, pendingPCs: $pendingPCs, editOpen: $editOpen, editTesting: $editingTest, pairingError: this.lastError === null ? '' : buildPairingHint(this.connection, this.lastError), addressHistory: this.addressHistory, onHistoryChange: this.onHistoryChange, profiles: this.profiles, onSaveComputer: this.onSaveComputer, onRemoveComputer: this.onRemoveComputer, computers: this.computers, selectedPC: this.selectedPC, onSelectPC: this.onSelectPC, projectCwd: this.projectCwd, projectPC: this.projectPC, onHome: this.onHome, disabled: !this.nativeReady || this.scanning || this.connecting() || this.saving,
             onPair: (text: string, manual?: boolean) => { this.onPairingInputChange(text); this.onConnect(manual) }, onScan: () => this.onScan(), onDebugActionsTop: this.onDebugActionsTop })
         }.padding({ left: this.editOpen ? 0 : 20, right: this.editOpen ? 0 : 20,

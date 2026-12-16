@@ -31,10 +31,10 @@ test('iOS pasted IP starts quick pairing and invalid paste reports error; scan u
  fireEvent.paste(input,{clipboardData:{getData:()=> '10.0.0.2'}});fireEvent.click(screen.getByText('扫描二维码'));expect(scan).toHaveBeenCalledOnce();fireEvent.click(screen.getByText('连接'));expect(Socket.last).toBeDefined();
 })
 
-test('iOS connection shows blocking progress and cancel',async()=>{
+test('iOS connection shows blocking progress without cancel',async()=>{
  vi.stubGlobal('WebSocket',Socket); render(<QuickPairForm iosDesign onPair={vi.fn()}/>);
  fireEvent.change(screen.getByRole('textbox',{name:'PC IP'}),{target:{value:'10.0.0.2'}});fireEvent.click(screen.getByText('连接'));
- expect(await screen.findByText('正在连接…')).toHaveTextContent('正在连接');fireEvent.click(screen.getByText('取消'));expect(screen.getByRole('textbox',{name:'PC IP'})).toBeEnabled();
+ expect(await screen.findByText('正在连接…')).toHaveTextContent('正在连接');expect(screen.queryByText('取消')).toBeNull();
 })
 test('iOS connection failure shows inline feedback',async()=>{
  vi.stubGlobal('WebSocket',Socket);render(<QuickPairForm iosDesign onPair={vi.fn()}/>);
@@ -174,7 +174,7 @@ test('the main iOS connect button accepts the six-digit desktop prompt', async (
     fireEvent.change(screen.getByRole('textbox', { name: 'PC IP' }), { target: { value: '192.0.2.3:9000' } })
     fireEvent.click(screen.getByText('连接'))
     const input = await screen.findByRole('textbox', { name: '六位验证码' })
-    expect(find).toHaveBeenCalledWith('192.0.2.3:9000')
+    expect(find).toHaveBeenCalledWith('192.0.2.3:9000', undefined)
     fireEvent.change(input, { target: { value: '00012' } })
     expect(screen.getByText('验证并连接').closest('button')).toBeDisabled()
     fireEvent.change(input, { target: { value: '000123' } })

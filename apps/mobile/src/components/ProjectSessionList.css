@@ -1,40 +1,40 @@
 .project-session-list { display: flex; flex-direction: column; gap: 18px; box-sizing: border-box; width: 100%; padding: 18px 24px calc(110px + env(safe-area-inset-bottom, 0px)); }
 .project-session-list__heading-row { display: flex; gap: 10px; align-items: center; }
 .project-session-list__heading-row--host { margin-bottom: -10px; }
-.project-session-list__title { margin: 0; font-size: 32px; line-height: 1.2; color: #202938; }
+.project-session-list__title { margin: 0; font-size: 18px; font-weight: 700; line-height: 24px; color: var(--detail-text); }
 .project-session-list__count { padding: 5px 11px; border-radius: 20px; color: #4f6385; background: #e7eefc; font-size: 12px; white-space: nowrap; }
 .project-session-list__pc { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
-.project-session-list__pc-card { box-sizing: border-box; width: 100%; min-height: 60px; display: flex; gap: 12px; align-items: center; padding: 12px 16px; border: 1px solid #dfe6f1; border-radius: 18px; background: white; color: #394760; text-align: left; box-shadow: 0 8px 24px rgba(51, 76, 120, .06); font: inherit; }
-.project-session-list .project-session-list__pc-swipe.adm-swipe-action { border: 1px solid #dfe6f1; border-radius: 18px; box-shadow: 0 8px 24px rgba(51, 76, 120, .06); }
+.project-session-list__pc-card { box-sizing: border-box; width: 100%; min-height: 60px; display: flex; gap: 12px; align-items: center; padding: 12px 16px; border: 1px solid var(--page-border); border-radius: 18px; background: var(--detail-control); color: var(--detail-text); text-align: left; box-shadow: 0 8px 24px rgba(51, 76, 120, .06); font: inherit; }
+.project-session-list .project-session-list__pc-swipe.adm-swipe-action { border: 1px solid var(--page-border); border-radius: 18px; box-shadow: 0 8px 24px rgba(51, 76, 120, .06); }
 .project-session-list__pc-swipe .project-session-list__pc-card { border: 0; border-radius: 0; box-shadow: none; }
 .project-session-list__pc-icon { display: grid; place-items: center; width: 44px; height: 44px; align-self: center; flex-shrink: 0; border-radius: 10px; color: white; background: linear-gradient(145deg, #4854df, #126ded); font-size: 23px; }
 .project-session-list__pc-text { display: flex; flex: 1; flex-direction: column; min-width: 0; gap: 3px; }
 .project-session-list__pc-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-session-list__pc-card small { color: #8390a6; font-size: 12px; }
-.project-session-list__filter, .project-session-list__sources { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px; background: #fff; border-radius: 12px; }
+.project-session-list__filter, .project-session-list__sources { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px; background: var(--detail-control); border-radius: 12px; }
 .project-session-list__filter button, .project-session-list__sources button, .project-session-list__clear-filter { min-height: 44px; border: 0; background: transparent; color: #3376f6; font: inherit; }
 .project-session-list__project { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .project-session-list__project-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-left: 5px; }
 .project-session-list__project-heading > div { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .project-session-list__title--host, .project-session-list__project-heading strong { font-size: 17px; }
-.project-session-list__project-heading strong { color: #202938; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-session-list__project-heading strong { color: var(--detail-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-session-list__project-heading span { color: #94a1b6; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-session-list__project-add { width: 44px; height: 44px; border: 0; background: none; color: var(--adm-color-primary); font-size: 27px; line-height: 1; flex: none; }
 .project-session-list__project-add > span { color: inherit; }
-.project-session-list__group { --padding-left: 16px; --padding-right: 12px; --extra-max-width: 20%; }
+.project-session-list__group { --padding-left: 12px; --padding-right: 12px; --extra-max-width: 20%; }
 .project-session-list__group .adm-list-body { border: 0; background: transparent; }
 .project-session-list__group .adm-list-body-inner { display: flex; flex-direction: column; gap: 9px; margin-top: 0; }
-.project-session-list__group .adm-list-item { position: relative; border: 1px solid #dfe6f1; border-radius: 18px; background: white; overflow: hidden; box-shadow: 0 8px 24px rgba(51, 76, 120, .06); }
+.project-session-list__group .adm-list-item { position: relative; border: 1px solid var(--page-border); border-radius: 18px; background: var(--detail-control); overflow: hidden; box-shadow: 0 8px 24px rgba(51, 76, 120, .06); }
 .project-session-list__group .adm-list-item-content { border-top: 0; }
 .project-session-list__group .adm-list-item-content-main { min-width: 0; min-height: 88px; box-sizing: border-box; padding: 14px 0; }
 .project-session-list__group .adm-list-item-content-extra { align-self: flex-start; padding: 4px 0 0; }
-.project-session-list__item--recent, .project-session-list__item--recent .adm-list-item-content { background: #f3f7ff !important; }
+.project-session-list__item--recent, .project-session-list__item--recent .adm-list-item-content { background: var(--page-highlight) !important; }
 .project-session-list__item--recent::before { content: ''; position: absolute; left: 0; top: 25%; bottom: 25%; width: 3px; background: #3376f6; border-radius: 4px; z-index: 1; }
 .project-session-list__main { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .project-session-list__heading { display: flex; align-items: center; gap: 5px; min-width: 0; }
-.project-session-list__status-placeholder { flex: none; width: 16px; height: 16px; }
+.project-session-list__heading > [role="img"] { display: grid; place-items: center; flex: 0 0 16px; height: 16px; line-height: 0; }
 .project-session-list__session-title, .project-session-list__preview { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.project-session-list__session-title { min-width: 0; font-size: 16px; color: #202938; }
+.project-session-list__session-title { min-width: 0; font-size: 15px; color: var(--detail-text); }
 .project-session-list__preview { color: #748198; font-size: 13px; line-height: 20px; }
 .project-session-list__unread { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #3376f6; }
 .project-session-list__recent { flex: none; color: #3376f6; font-size: 11px; }
@@ -46,7 +46,7 @@
 .project-session-list__more { min-width: 44px; min-height: 44px; padding: 0; color: #98a5b9; }
 .project-session-list__rename { display: flex; align-items: center; gap: 4px; }
 .project-session-list__rename .adm-input { min-width: 0; }
-.project-session-list__add { position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; padding: 12px 24px calc(12px + env(safe-area-inset-bottom, 0px)); background: linear-gradient(transparent, #f4f6fa 35%); }
+.project-session-list__add { position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; padding: 12px 24px calc(12px + env(safe-area-inset-bottom, 0px)); background: linear-gradient(transparent, var(--detail-bg) 35%); }
 .project-session-list__add .adm-button { min-height: 52px; border-radius: 16px; font-size: 16px; box-shadow: 0 10px 24px rgba(51, 118, 246, .2); }
 @media (max-width: 340px) { .project-session-list { padding-left: 16px; padding-right: 16px; } .project-session-list__add { padding-left: 16px; padding-right: 16px; } }
 .project-session-list__project-toggle { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; border: 0; padding: 0; text-align: left; background: none; font: inherit; }
@@ -58,12 +58,12 @@
 .mobile-drawer-sheet > .project-session-list__filter { flex-shrink: 1; }
 .project-session-list__filter > button, .project-session-list__filter-title { flex-shrink: 0; }
 .project-session-list__filter-title { display: flex; justify-content: space-between; align-items: center; font-size: 18px; }
-.project-session-list__filter button { text-align: left; color: #202938; border-bottom: 1px solid #e8edf4; }
+.project-session-list__filter button { text-align: left; color: var(--detail-text); border-bottom: 1px solid #e8edf4; }
 .project-session-list__filter button[aria-pressed='true'] { color: var(--adm-color-primary); font-weight: 600; }
 .project-session-list__filter-title button { border: 0; width: 44px; text-align: center; }
 
 .session-list-page--native .project-session-list { padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px)); }
-.project-session-list__group .project-session-list__swipe.adm-swipe-action { border: 1px solid #dfe6f1; border-radius: 18px; box-shadow: 0 8px 24px rgba(51, 76, 120, .06); }
+.project-session-list__group .project-session-list__swipe.adm-swipe-action { border: 1px solid var(--page-border); border-radius: 18px; box-shadow: 0 8px 24px rgba(51, 76, 120, .06); }
 .project-session-list__group .project-session-list__swipe .adm-list-item { border: 0; border-radius: 0; box-shadow: none; }
 
 .project-session-list__pc-status { display: flex; flex: none; flex-direction: column; align-items: flex-end; gap: 4px; }
@@ -102,15 +102,12 @@
   background: transparent;
 }
 
-.session-list-auto-refresh { animation: list-refresh-reveal 220ms ease-out; height: 44px; display: flex; align-items: center; justify-content: center; }
 
-@keyframes list-refresh-reveal { from { height: 0; opacity: 0; } to { height: 44px; opacity: 1; } }
 
 .pc-session-list__footer { position: static; flex-shrink: 0; }
 .session-list-page:has(> .pc-session-list__footer) .project-session-list { padding-bottom: 12px; }
 
 .pc-catalog-refresh .adm-pull-to-refresh-head-content { top: 0; bottom: auto; }
-.pc-catalog-refresh--active .adm-pull-to-refresh-head { min-height: 44px; }
 
 .project-session-list--revised .project-session-list__group .adm-list-body-inner { background: transparent; }
 .project-session-list--revised .project-session-list__group .project-session-list__swipe,

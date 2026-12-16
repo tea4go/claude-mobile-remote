@@ -1,5 +1,6 @@
+import { networkToast, isMobilePlatform, networkReason } from '../protocol/networkBudget'
 import { useEffect, useState } from 'react'
-import { Button } from 'antd-mobile'
+import { Button, Toast } from 'antd-mobile'
 import type { PCRemoteConnection } from '../protocol/pcRemote'
 import BottomDrawer from './BottomDrawer'
 import SessionIcon from './SessionIcon'
@@ -31,7 +32,11 @@ export default function PCModelServices({ connection, directory, sessionId }: {
     setError('')
     connection.request({ type: 'model_services', directory, sessionId }).then(data => {
       if (active) setResult(data as ServiceList)
-    }).catch(() => { if (active) setError('读取模型服务失败') })
+    }).catch(cause => {
+      if (!active) return
+      setError('读取模型服务失败')
+      if (isMobilePlatform()) Toast.show(networkToast('读取模型服务失败：' + networkReason(cause)))
+    })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [connection, directory, sessionId, revision])
@@ -43,7 +48,10 @@ export default function PCModelServices({ connection, directory, sessionId }: {
       const data = await connection.request({ type: 'select_model_service', directory, sessionId, serviceId })
       setResult(data as ServiceList)
       setOpen(false)
-    } catch { setError('切换失败，请刷新后重试') }
+    } catch (cause) {
+      setError('切换失败，请刷新后重试')
+      if (isMobilePlatform()) Toast.show(networkToast('切换模型失败：' + networkReason(cause)))
+    }
     finally { setSaving(false) }
   }
 

@@ -1,7 +1,9 @@
 import './ActivityGroup.css'
+import MessageMarkdown from './MessageMarkdown'
 import AiNotice from './AiNotice'
 import SessionIcon from './SessionIcon'
-import { useCallback, useId, useState, type CSSProperties, type ReactNode } from 'react'
+import { ActivityConnected } from './activityConnection'
+import { useContext, useCallback, useId, useState, type CSSProperties, type ReactNode } from 'react'
 import { Tag } from 'antd-mobile'
 import BottomDrawer from './BottomDrawer'
 import ToolDetailPage, { ToolDetailContent, type LoadToolDetail } from './ToolDetailPage'
@@ -10,7 +12,6 @@ import {
   DRAWER_HEADER_STYLE,
   GLASS_PANEL_STYLE,
   ICON_BUTTON_STYLE,
-  FONT_SIZE_BODY,
   FONT_SIZE_COMPACT,
   FONT_SIZE_SECONDARY,
 } from './ui'
@@ -26,7 +27,7 @@ export type Activity =
   | { kind: 'tool'; id: string; requestId?: string; tool: ToolUse; result?: ToolResult; turnEnded?: boolean; subagent?: SubagentTask; answers?: string; children?: Activity[] }
   | { kind: 'result'; id: string; requestId?: string; toolName: string; result: ToolResult }
 
-type ActivityStatus = 'running' | 'success' | 'failed' | 'cancelled' | 'missing'
+type ActivityStatus = 'interrupted' | 'running' | 'success' | 'failed' | 'cancelled' | 'missing'
 
 // 抽屉是一个带两级视图的状态机：`view` 总是有值，因此不存在
 // 「详情已开但没有目标活动」这类无效组合；关闭后保留 `view`，
@@ -39,6 +40,7 @@ interface DrawerState {
 }
 
 const STATUS_LABEL: Record<ActivityStatus, string> = {
+  interrupted: '已中断',
   running: '执行中',
   success: '成功',
   failed: '失败',
@@ -47,6 +49,7 @@ const STATUS_LABEL: Record<ActivityStatus, string> = {
 }
 
 const STATUS_COLOR: Record<ActivityStatus, 'default' | 'success' | 'danger'> = {
+  interrupted: 'default',
   running: 'default',
   success: 'success',
   failed: 'danger',
@@ -55,6 +58,7 @@ const STATUS_COLOR: Record<ActivityStatus, 'default' | 'success' | 'danger'> = {
 }
 
 const STATUS_DOT_COLOR: Record<ActivityStatus, string> = {
+  interrupted: '#8c9ab0',
   running: '#b88020',
   success: '#00b578',
   failed: '#ff3141',
@@ -99,9 +103,15 @@ const SECTION_LABEL_STYLE: CSSProperties = { fontSize: FONT_SIZE_COMPACT, color:
 
 const BODY_TEXT_STYLE: CSSProperties = {
   fontSize: FONT_SIZE_SECONDARY,
-  color: '#333',
+  color: 'var(--detail-text)',
   whiteSpace: 'pre-wrap',
   wordBreak: 'break-word',
+}
+
+function useActivityStatus(activity?: Activity) {
+  const connected = useContext(ActivityConnected)
+  const status = activity ? statusOf(activity) : null
+  return !connected && status === 'running' ? 'interrupted' : status
 }
 
 function statusOf(activity: Activity): ActivityStatus | null {
@@ -248,8 +258,8 @@ function DrawerHeader({
       {onBack === undefined ? (
         <span style={{ width: 4, flexShrink: 0 }} />
       ) : (
-        <button type="button" aria-label="返回" style={ICON_BUTTON_STYLE} onClick={onBack}>
-          <Chevron direction="left" size={18} color="#333" />
+        <button type="button" aria-label="返回" className="activity-back" style={ICON_BUTTON_STYLE} onClick={onBack}>
+          <Chevron direction="left" size={18} color="currentColor" />
         </button>
       )}
       <span
@@ -262,7 +272,7 @@ function DrawerHeader({
           gap: 6,
         }}
       >
-        <span style={{ fontSize: FONT_SIZE_BODY, color: '#333', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{title}</span>
+        <span style={{ fontSize: 18, fontWeight: 700, color: 'var(--detail-text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{title}</span>
         {status !== undefined && status !== null && (
           <Tag
             style={{ fontSize: FONT_SIZE_COMPACT, padding: '0 5px', flexShrink: 0 }}
@@ -289,6 +299,7 @@ function Section({ label, children }: { label: string; children: ReactNode }) {
 }
 
 function ActivityStatusMark({ status }: { status: ActivityStatus }) {
+  if (status === 'interrupted') return <span role="img" aria-label={STATUS_LABEL[status]}><SessionIcon name="interrupted" size={16} /></span>
   if (status === 'running') {
     return <span role="img" aria-label={STATUS_LABEL[status]} className="project-session-list__processing activity-running">
       <SessionIcon name="processing" size={16} />
@@ -300,18 +311,18 @@ function ActivityStatusMark({ status }: { status: ActivityStatus }) {
 }
 
 function ActivityRow({ activity, onOpen, revised }: { activity: Activity; onOpen: (id: string) => void; revised: boolean }) {
-  const status = statusOf(activity)
+  const status = useActivityStatus(activity)
   const detail = revised && activity.kind === 'tool' && activity.tool.toolClass === 'builtin' ? '' : firstLine(inputOf(activity))
   const button = (
     <button type="button" data-testid="activity-row" className="activity-row" style={ROW_STYLE} onClick={() => onOpen(activity.id)}>
       <StatusDot status={status} />
       <span className="activity-row__label">
-        <span style={{ fontSize: FONT_SIZE_SECONDARY, color: '#333', wordBreak: 'break-word' }}>{titleOf(activity, revised)}{revised && detail && ` · ${detail}`}</span>
+        <span style={{ fontSize: FONT_SIZE_SECONDARY, color: 'var(--detail-text)', wordBreak: 'break-word' }}>{titleOf(activity, revised)}{revised && detail && ` · ${detail}`}</span>
         {!revised && detail && <span style={{ fontSize: FONT_SIZE_COMPACT, color: '#8c8c8c', wordBreak: 'break-word' }}>{detail}</span>}
       </span>
       {status !== null && (revised && isAgent(activity)
         ? <ActivityStatusMark status={status} />
-        : <Tag style={{ fontSize: FONT_SIZE_COMPACT, padding: '2px 10px', borderRadius: 999 }} color={STATUS_COLOR[status]}>{STATUS_LABEL[status]}</Tag>)}
+        : <Tag style={{ fontSize: FONT_SIZE_COMPACT, padding: '2px 10px', borderRadius: 999 }} color={STATUS_COLOR[status]}>{revised && status === 'missing' ? '无结果' : STATUS_LABEL[status]}</Tag>)}
       <Chevron direction="right" />
     </button>
   )
@@ -337,7 +348,7 @@ function detailContentProps(activity: Activity, requestId: string, load?: LoadTo
 function SubtoolDetail({ activity, requestId, load }: { activity: Activity; requestId: string; load: LoadToolDetail }) {
   const [expanded, setExpanded] = useState(false)
   const contentId = useId()
-  const status = statusOf(activity)
+  const status = useActivityStatus(activity)
   return <div className="subtool-detail">
     <button className="subtool-detail__toggle" type="button" aria-expanded={expanded} aria-controls={expanded ? contentId : undefined}
       onClick={() => setExpanded(value => !value)}>
@@ -365,7 +376,7 @@ export function ActivitySummary({ activities, variant = 'inline', onOpen }: {
     onClick={onOpen}
   >
     <SessionIcon name="steps" size={18} style={{ color: '#3478f6', marginRight: 6 }} />
-    <span style={{ flexShrink: 0, color: '#34435b' }}>执行过程</span>
+    <span style={{ flexShrink: 0, color: 'var(--detail-text)' }}>执行过程</span>
     {stats !== '' && <span aria-hidden="true" style={{ flexShrink: 0 }}>·</span>}
     {stats !== '' && <span style={{ flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{stats}</span>}
     <Chevron direction="right" />
@@ -421,12 +432,24 @@ function ActivityDetail({ activity }: { activity: Activity }) {
 // 展开不再挤占正文空间；抽屉内点击某条活动推进二级详情视图。
 // 两级视图共用同一个 Popup：避开两层遮罩叠加，也不会在切换动画
 // 期间同时保留两份内容。
-export default function ActivityGroup({ activities, variant = 'inline', requestId = '', loadToolDetail, drawerOnly = false, rows = false }: {
+function processGroups(items: (Activity | string)[]) {
+  const groups: (Activity[] | string)[] = []
+  for (const item of items) {
+    const previous = groups[groups.length - 1]
+    if (typeof item === 'string') groups.push(item)
+    else if (item.kind === 'tool' && Array.isArray(previous) && previous[0].kind === 'tool') previous.push(item)
+    else groups.push([item])
+  }
+  return groups
+}
+
+export default function ActivityGroup({ process, activities, variant = 'inline', requestId = '', loadToolDetail, drawerOnly = false, rows = false }: {
   activities: Activity[]
   variant?: 'inline' | 'card'
   requestId?: string
   loadToolDetail?: LoadToolDetail
   rows?: boolean
+  process?: (Activity | string)[]
   drawerOnly?: boolean
 }) {
   const [drawer, setDrawer] = useState<DrawerState | null>(drawerOnly ? { open: true, view: { kind: 'list' } } : null)
@@ -444,7 +467,7 @@ export default function ActivityGroup({ activities, variant = 'inline', requestI
       ? activities.find(item => item.id === view.activity.id) ?? view.activity
       : undefined
   const usePage = revised && drawer?.open === true && detail !== undefined
-  const status = detail ? statusOf(detail) : null
+  const status = useActivityStatus(detail)
 
   return (
     <div
@@ -475,21 +498,20 @@ export default function ActivityGroup({ activities, variant = 'inline', requestI
                 overflowY: 'auto',
               }}
             >
-              {activities.map((activity) => (
-                <ActivityRow
-                  key={activity.id}
-                  activity={activity}
-                  onOpen={openDetail}
-                  revised={revised}
-                />
-              ))}
+              {processGroups(process ?? activities).map((group, index) => {
+                if (typeof group === 'string') return <div key={index} style={{ padding: 10, overflowWrap: 'anywhere' }}><MessageMarkdown text={group} /></div>
+                const rows = group.map(activity => <ActivityRow key={activity.id} activity={activity} onOpen={openDetail} revised={revised} />)
+                return revised && group.length > 1
+                  ? <details key={group[0].id} open><summary>{group.length} 次工具调用<Chevron direction="right" /></summary>{rows}</details>
+                  : rows
+              })}
             </div>
           </>
         ) : (
           <>
             <DrawerHeader
               title={titleOf(detail)}
-              status={statusOf(detail)}
+              status={status}
               onBack={openList}
               onClose={close}
             />
@@ -501,7 +523,7 @@ export default function ActivityGroup({ activities, variant = 'inline', requestI
       {usePage && <ToolDetailPage
         key={detail.id}
         title={titleOf(detail, true)}
-        status={status && (isAgent(detail) ? <ActivityStatusMark status={status} /> : <Tag color={STATUS_COLOR[status]}>{STATUS_LABEL[status]}</Tag>)}
+        status={status && (isAgent(detail) ? <ActivityStatusMark status={status} /> : <Tag color={STATUS_COLOR[status]}>{revised && status === 'missing' ? '无结果' : STATUS_LABEL[status]}</Tag>)}
         {...detailContentProps(detail, requestId, loadToolDetail)}
         subtools={isAgent(detail) && detail.kind === 'tool' && loadToolDetail ? (
           <section className="subtool-list">

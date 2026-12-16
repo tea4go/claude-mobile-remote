@@ -29,7 +29,7 @@ it.each(['ios', 'android'])('animates PC routes and allows editing during a pend
     ).toBeInTheDocument()
     const back = () => fireEvent.click(screen.getByText('编辑连接').closest('.adm-nav-bar')!.querySelector('.adm-nav-bar-back')!)
     const ready = () => waitFor(() => expect(container.querySelector('[inert]')).toBeNull())
-    await waitFor(() => expect(screen.getByRole('button', { name: '刷新电脑状态' })).toBeDisabled())
+    await waitFor(() => expect(screen.getByRole('button', { name: '刷新电脑状态' })).toBeEnabled())
     fireEvent.click(await screen.findByLabelText('编辑电脑'))
     route('pc-address', 'forward')
     back()

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 15 13" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+    <title>连接</title>
+    <g id="顶部样式确定" stroke="none" stroke-width="1" fill="none" fill-rule="evenodd">
+        <g id="04-会话详情" transform="translate(-73, -77)">
+            <g id="连接" transform="translate(74, 77)">
+                <path d="M7.53686523,2.20634921 L1.26984127,2.20634921 C0.568527302,2.20634921 0,2.77487651 0,3.47619048 L0,8.55555556 C0,9.25686952 0.568527302,9.82539683 1.26984127,9.82539683 L9.52380952,9.82539683 C10.2251235,9.82539683 10.7936508,9.25686952 10.7936508,8.55555556 L10.7936508,5.53564453" id="路径" stroke="#999999" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"></path>
+                <path d="M5.3968254,9.82539683 L5.3968254,11.7301587 M2.85714286,11.7301587 L7.93650794,11.7301587" id="形状" stroke="#999999" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"></path>
+                
+            </g>
+        </g>
+    </g>
+</svg>

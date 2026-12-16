@@ -1,3 +1,4 @@
+import { networkLimit } from './networkBudget'
 import { recordAction, registerDebugObject, actionText, type ConnectionDetails } from '../debug/log'
 import { recordNetworkDiagnostic, type NetworkCode, type NetworkStage } from './diagnostics'
 // 单 WebSocket 生命周期与协议编排（设计 §5）。
@@ -132,15 +133,15 @@ export class ProtocolClient {
     if (this.stage !== 'ready' || this.wireVersion < 6) return
     if (this.pongDeadline !== 0) {
       if (Date.now() >= this.pongDeadline) {
-        this.diagnose('heartbeat_timeout', { timeoutMs: 5000 })
+        this.diagnose('heartbeat_timeout', { timeoutMs: networkLimit(5000) })
         this.terminate('disconnected')
       }
       return
     }
     if (!probe && Date.now() < this.nextProbeAt) return
-    this.pongDeadline = Date.now() + 5000
-    this.diagnose('heartbeat_sent', { timeoutMs: 5000 })
-    this.scheduleHeartbeat(5000)
+    this.pongDeadline = Date.now() + networkLimit(5000)
+    this.diagnose('heartbeat_sent', { timeoutMs: networkLimit(5000) })
+    this.scheduleHeartbeat(networkLimit(5000))
     try { this.socket.send(envelope(this.wireVersion, 'ping', this.payload.sessionId, '', '', 0, {})) }
     catch { this.diagnose('socket_error'); this.terminate('disconnected') }
   }
@@ -202,6 +203,7 @@ export class ProtocolClient {
   }
 
   private waitForStage(ms: number, code: NetworkCode): void {
+    ms = networkLimit(ms)
     if (this.stageTimer !== null) clearTimeout(this.stageTimer)
     const generation = this.generation
     this.phaseStartedAt = Date.now()
@@ -214,6 +216,7 @@ export class ProtocolClient {
   }
 
   private waitForCommand(ms: number): void {
+    ms = networkLimit(ms)
     this.commandTimer = setTimeout(() => {
       this.diagnose('command_timeout', { timeoutMs: ms })
       this.terminate('disconnected')
@@ -248,11 +251,11 @@ export class ProtocolClient {
     const generation = ++this.generation
     if (!preserveBudget) {
       this.startedAt = Date.now()
-      this.deadline = this.startedAt + 15000
+      this.deadline = this.startedAt + networkLimit(15000)
     }
     this.stage = 'connecting'
     this.phaseStartedAt = Date.now()
-    this.phaseTimeoutMs = 8000
+    this.phaseTimeoutMs = networkLimit(8000)
     this.diagnosticAttempt++
     this.diagnose('started')
     let socket: SocketLike
@@ -269,7 +272,7 @@ export class ProtocolClient {
     this.stage = 'connecting'
     this.waitForStage(8000, 'connect_timeout')
     this.attemptTimer = setTimeout(() => {
-      this.diagnose('attempt_timeout', { timeoutMs: 15000 })
+      this.diagnose('attempt_timeout', { timeoutMs: networkLimit(15000) })
       this.terminate('disconnected')
     }, Math.max(0, this.deadline - Date.now()))
     this.emit({ kind: 'connectionStateChanged', connection: 'connecting' })
@@ -358,7 +361,7 @@ export class ProtocolClient {
         else reject(error ?? new Error('电脑端没有可读取的工具详情，内容可能已过期'))
       }
       const cancel = () => finish(undefined, new Error('已退出工具详情'))
-      const timer = setTimeout(() => finish(undefined, new Error('读取工具详情超时')), 8000)
+      const timer = setTimeout(() => finish(undefined, new Error('读取工具详情超时')), networkLimit(8000))
       signal.addEventListener('abort', cancel, { once: true })
       this.pendingToolDetail = { commandId, requestId, toolUseId, finish }
       try { socket.send(envelope(this.wireVersion, 'tool_detail_get', this.payload.sessionId, commandId, requestId, 0, { toolUseId })) }

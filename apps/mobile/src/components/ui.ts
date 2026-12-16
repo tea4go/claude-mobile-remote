@@ -28,26 +28,20 @@ export const BLOCK_BUTTON_STYLE: CSSProperties = {
   borderRadius: 8,
 }
 
-// 页面底色采用 iOS 设置页常见的系统灰，让白色分组列表和内容面板形成层次。
-export const PAGE_BACKGROUND = '#f4f6fa'
+export const PAGE_BACKGROUND = 'var(--detail-bg)'
+export const SESSION_BACKGROUND = PAGE_BACKGROUND
 
-// 会话详情按人工反馈使用纯白底，蓝灰气泡区分问答。
-export const SESSION_BACKGROUND = '#f4f6fa'
-
-// 半透明玻璃表面：导航栏与固定输入栏共用。backdropFilter 是纯 CSS
-// 能力，不依赖 antd-mobile；不支持的老 WebView 会退化为半透明纯色，
-// 因此背景色本身已保证文字对比度。
+// 导航与输入栏共用详情页底色。
 export const GLASS_SURFACE_STYLE: CSSProperties = {
-  background: 'rgba(255, 255, 255, 0.72)',
+  background: PAGE_BACKGROUND, color: 'var(--detail-text)',
   backdropFilter: 'blur(20px) saturate(180%)',
   WebkitBackdropFilter: 'blur(20px) saturate(180%)',
 } as CSSProperties
 
-// 抽屉内的分区容器：坐在透亮玻璃上，用白色高光边而不是深色描边分层，
-// 深色描边在亮玻璃上会显脏。
+// 抽屉内的分区容器跟随控件配色。
 export const GLASS_PANEL_STYLE: CSSProperties = {
-  background: 'rgba(255, 255, 255, 0.7)',
-  border: '1px solid rgba(255, 255, 255, 0.8)',
+  background: 'var(--detail-control)',
+  border: '1px solid var(--page-border)',
   borderRadius: 10,
   padding: '10px 12px',
 }
@@ -61,10 +55,9 @@ export const DRAWER_MASK_STYLE: CSSProperties = {
 }
 
 // 底部抽屉的容器：活动详情与待处理事项共用，限高后由内部自行滚动。
-// 比 GLASS_SURFACE_STYLE 更透亮：白底压到 0.6 让背后内容透出来，靠
-// brightness 把采样到的暗部提亮，再用顶部高光边和外投影把玻璃“抬”起来。
+// 抽屉与页面共享主题色。
 export const DRAWER_SHEET_STYLE: CSSProperties = {
-  background: '#ffffff',
+  background: PAGE_BACKGROUND, color: 'var(--detail-text)',
   borderTop: '1px solid rgba(255, 255, 255, 0.75)',
   boxShadow: '0 -12px 40px rgba(15, 23, 42, 0.12)',
   borderTopLeftRadius: 28,
@@ -95,7 +88,7 @@ export const ICON_BUTTON_STYLE: CSSProperties = {
   justifyContent: 'center',
   border: 'none',
   background: 'none',
-  color: '#333',
+  color: 'var(--detail-text)',
   fontSize: 24,
   fontFamily: 'inherit',
   lineHeight: 1,

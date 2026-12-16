@@ -1,3 +1,5 @@
+import { Capacitor } from '@capacitor/core'
+import { Toast } from 'antd-mobile'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import { expect, test, vi } from 'vitest'
@@ -147,7 +149,7 @@ test('刷新期间显示 loading，完成后只更新电脑状态', async () => 
   expect(onFeedback).not.toHaveBeenCalled()
 })
 
-test('进入配对列表时自动批量检测，只在刷新按钮显示加载', async () => {
+test('进入配对列表时自动批量检测，不显示加载', async () => {
   let finish!: (results: { sessionId: string; ok: boolean; message: string; port: string; token: string }[]) => void
   const probe = vi.fn(() => new Promise<Parameters<typeof finish>[0]>(resolve => { finish = resolve }))
   const foregroundEvents = new EventTarget()
@@ -156,7 +158,7 @@ test('进入配对列表时自动批量检测，只在刷新按钮显示加载',
   expect(probe).not.toHaveBeenCalled()
   view.rerender(<PCList {...props}/>)
   expect(probe).toHaveBeenCalledTimes(1)
-  expect(screen.getByRole('button', { name: '刷新电脑状态' }).querySelector('.pc-testing')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '刷新电脑状态' }).querySelector('.pc-testing')).toBeNull()
   expect(screen.getByRole('button', { name: '测试连接 Mac' }).querySelector('.pc-testing')).toBeNull()
   finish([{ sessionId: '', ok: true, message: '连接成功', port: '7330', token: '' }])
   expect(await screen.findByText('可用')).toBeInTheDocument()
@@ -165,16 +167,16 @@ test('进入配对列表时自动批量检测，只在刷新按钮显示加载',
   expect(probe).toHaveBeenCalledTimes(2)
 })
 
-test('iOS 目录标签按最近活动排序，窄屏只裁切最后可见标签并外置省略号', () => {
+test('iOS 目录标签按最近活动排序，最多两个，窄屏只显示完整标签', () => {
   let rowWidth = 94
   const width = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
     if (this.classList.contains('pc-directory-tags__clip')) return 158
-    if (this.classList.contains('pc-directory-tags__ellipsis')) return 12
     return this.tagName === 'EM' ? 50 : 40
   })
   const available = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(() => rowWidth)
   const select = vi.fn()
   const sessions = [
+    ['oldest', '2026-11-16T09:00:00Z'],
     ['old', '2026-11-17T09:00:00Z'],
     ['new', '2026-11-19T09:00:00Z'],
     ['middle', '2026-11-18T09:00:00Z'],
@@ -187,12 +189,15 @@ test('iOS 目录标签按最近活动排序，窄屏只裁切最后可见标签�
     expect(screen.getByRole('button', { name: /^Mac/ })).toHaveAttribute('aria-pressed', 'true')
     const visibleTags = () => [...view.container.querySelectorAll('.pc-directory-tags > .pc-directory-tags__clip em > span')].map(tag => tag.textContent)
     const ellipsis = () => view.container.querySelector('.pc-directory-tags > .pc-directory-tags__ellipsis')
+    expect(visibleTags()).toEqual(['new'])
+    expect(ellipsis()).toBeNull()
+    rowWidth = 110
+    view.rerender(<PCList {...props} />)
     expect(visibleTags()).toEqual(['new', 'middle'])
-    expect(ellipsis()).toHaveTextContent('...')
 
     rowWidth = 200
     view.rerender(<PCList {...props} />)
-    expect(visibleTags()).toEqual(['new', 'middle', 'old'])
+    expect(visibleTags()).toEqual(['new', 'middle'])
     expect(ellipsis()).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: /^Mac/ }))
     expect(select).toHaveBeenCalledWith('pc:pc')
@@ -215,6 +220,11 @@ test('新版首页按钮先于列表，标题折叠且测试摘要可独立关�
   const title = screen.getByRole('button', { name: '全部电脑' })
   expect(title.textContent).toBe('全部电脑')
   const scan = screen.getByRole('button', { name: '扫描二维码' })
+  const pull = title.closest('.adm-pull-to-refresh')
+  expect(pull).toContainElement(screen.getByRole('heading', { name: '连接 Claude 会话' }))
+  expect(pull).toContainElement(scan)
+  expect(pull).toContainElement(screen.getByLabelText('PC IP'))
+  expect(pull?.querySelector('[aria-label="刷新连接状态"]')).toBeInTheDocument()
   expect(scan.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: '刷新电脑状态' }))
   expect(title).toHaveAttribute('aria-expanded', 'true')
@@ -308,4 +318,64 @@ test('仅有 PC 级授权时首页可打开电脑、测试、刷新并移除本�
   await waitFor(() => expect(remove).toHaveBeenCalledOnce())
   fireEvent.click(computer)
   expect(open).toHaveBeenCalledOnce()
+})
+
+test.each(['ios', 'android'])('%s 手动刷新失败只提示一次，重试成功静默', async os => {
+  vi.useFakeTimers()
+  const platform = vi.spyOn(Capacitor, 'getPlatform').mockReturnValue(os)
+  const toast = vi.spyOn(Toast, 'show')
+  try {
+    const probe = vi.fn().mockImplementationOnce(() => new Promise(() => {})).mockResolvedValue([{ ok: true }])
+    render(<PCList sessions={[session]} onSelect={vi.fn()} onEdit={vi.fn()} onRemove={vi.fn()} onTest={probe}/>)
+    const button = screen.getByRole('button', { name: '刷新电脑状态' })
+    fireEvent.click(button)
+    await act(() => vi.advanceTimersByTimeAsync(1499))
+    expect(button).toBeDisabled()
+    await act(() => vi.advanceTimersByTimeAsync(1))
+    expect(button).toBeEnabled()
+    expect(toast).toHaveBeenCalledExactlyOnceWith('请求超时')
+    fireEvent.click(button)
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(probe).toHaveBeenCalledTimes(2)
+    expect(toast).toHaveBeenCalledTimes(1)
+  } finally {
+    Toast.clear()
+    platform.mockRestore()
+    toast.mockRestore()
+    vi.useRealTimers()
+  }
+})
+
+test('iOS 首页多台电脑同时探测，1.5 秒内每次进入与回前台失败均汇总一次提示且不转圈', async () => {
+  vi.useFakeTimers()
+  const os = vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('ios')
+  const toast = vi.spyOn(Toast, 'show')
+  const foregroundEvents = new EventTarget()
+  const probe = vi.fn(() => new Promise<never>(() => {}))
+  try {
+    render(<PCList foregroundEvents={foregroundEvents} revisedHome pairingHome refreshOnEntry sessions={[]}
+      catalogComputers={[1, 2, 3].map(id => ({ id: String(id), name: 'PC ' + id, address: '192.0.2.' + id, directories: [], open: vi.fn(), test: probe }))}
+      onSelect={vi.fn()} onEdit={vi.fn()} onRemove={vi.fn()} onTest={vi.fn()} />)
+    expect(probe).toHaveBeenCalledTimes(3)
+    expect(screen.getByRole('button', { name: '刷新电脑状态' })).toBeEnabled()
+    await act(() => vi.advanceTimersByTimeAsync(1500))
+    expect(toast).toHaveBeenCalledTimes(1)
+    expect(toast).toHaveBeenLastCalledWith('请求超时')
+    act(() => { foregroundEvents.dispatchEvent(new Event('resume')) })
+    expect(probe).toHaveBeenCalledTimes(6)
+    expect(screen.getByRole('button', { name: '刷新电脑状态' })).toBeEnabled()
+    await act(() => vi.advanceTimersByTimeAsync(1500))
+    expect(toast).toHaveBeenCalledTimes(2)
+    expect(toast).toHaveBeenLastCalledWith('请求超时')
+    fireEvent.click(screen.getByRole('button', { name: '刷新电脑状态' }))
+    await act(() => vi.advanceTimersByTimeAsync(1500))
+    expect(toast).toHaveBeenCalledTimes(3)
+    expect(toast).toHaveBeenLastCalledWith('请求超时')
+    expect(screen.getByRole('button', { name: '刷新电脑状态' })).toBeEnabled()
+  } finally {
+    Toast.clear()
+    toast.mockRestore()
+    os.mockRestore()
+    vi.useRealTimers()
+  }
 })

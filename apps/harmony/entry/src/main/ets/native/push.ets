@@ -1,3 +1,4 @@
+import { NETWORK_TIMEOUT_MS, withinNetworkTimeout } from '../protocol/networkTimeout'
 import { common } from '@kit.AbilityKit'
 import { notificationManager } from '@kit.NotificationKit'
 import { cryptoFramework } from '@kit.CryptoArchitectureKit'
@@ -42,6 +43,7 @@ export class SessionPush {
   private notificationsEnabled: boolean = false
   ready: boolean = false
   error: string = ''
+  subscriptionReason: string = ''
   onStatus: () => void = () => {}
   constructor(context: common.UIAbilityContext, storage: NativeStorage) {
     this.context = context; this.storage = storage
@@ -148,7 +150,9 @@ export class SessionPush {
         }
         this.save(); this.retries = 0
       }
-    } catch (_) {
+    } catch (cause) {
+      const reason = (cause as Error).message
+      this.subscriptionReason = reason === '网络请求超时' || /^HTTP [0-9]{3}$/.test(reason) ? reason : '请检查网络和推送服务'
       this.error = 'push_subscription_failed'
       if (this.retries++ < 3 && !this.disposed) {
         if (this.retryTimer >= 0) clearTimeout(this.retryTimer)
@@ -164,12 +168,12 @@ export class SessionPush {
     if (method === 'PUT') body.expiresAt = item.route.expires
     const request = http.createHttp()
     try {
-      const response = await request.request('https://edo.iwhalecloud.com/verfiles/notify/v1/events', {
+      const response = await withinNetworkTimeout(request.request('https://edo.iwhalecloud.com/verfiles/notify/v1/events', {
         method: method === 'PUT' ? http.RequestMethod.PUT : http.RequestMethod.DELETE,
         header: { 'Content-Type': 'application/json' }, extraData: JSON.stringify(body),
-        connectTimeout: 5000, readTimeout: 5000, maxRedirects: 0,
-      })
-      if (response.responseCode !== 204) throw new Error('push_subscription_failed')
+        connectTimeout: NETWORK_TIMEOUT_MS, readTimeout: NETWORK_TIMEOUT_MS, maxRedirects: 0,
+      }))
+      if (response.responseCode !== 204) throw new Error('HTTP ' + response.responseCode)
     } finally { request.destroy() }
   }
   session(topic: string): string {

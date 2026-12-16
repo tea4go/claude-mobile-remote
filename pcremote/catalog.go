@@ -5,7 +5,9 @@ import (
 	"errors"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
+	"unicode/utf16"
 
 	"github.com/tea4go/claude-mobile-remote/protocol"
 
@@ -82,14 +84,15 @@ func ReadCatalog(created []string) (Catalog, error) {
 }
 
 type TextMessage struct {
-	MessageAt   string                  `json:"messageAt,omitempty"`
-	Provider    string                  `json:"provider,omitempty"`
-	Model       string                  `json:"model,omitempty"`
-	Blocks      []protocol.ContentBlock `json:"blocks,omitempty"`
-	Attachments []protocol.Attachment   `json:"attachments,omitempty"`
-	ID          string                  `json:"id"`
-	Role        string                  `json:"role"`
-	Text        string                  `json:"text"`
+	MessageAt          string                  `json:"messageAt,omitempty"`
+	Provider           string                  `json:"provider,omitempty"`
+	Model              string                  `json:"model,omitempty"`
+	TextBlockPositions [][2]int                `json:"textBlockPositions,omitempty"`
+	Blocks             []protocol.ContentBlock `json:"blocks,omitempty"`
+	Attachments        []protocol.Attachment   `json:"attachments,omitempty"`
+	ID                 string                  `json:"id"`
+	Role               string                  `json:"role"`
+	Text               string                  `json:"text"`
 }
 type HistoryPage struct {
 	Messages []TextMessage `json:"messages"`
@@ -127,12 +130,17 @@ func (c Catalog) History(directory, id, before string, limit int) (HistoryPage, 
 			continue
 		}
 		var parts []string
+		var positions [][2]int
 		var images []protocol.Attachment
 		var blocks []protocol.ContentBlock
 		if m.Content.Kind == sdk.SessionContentTypeString {
 			parts = append(parts, m.Content.String)
 		} else {
-			for _, b := range m.Content.Blocks {
+			for i, b := range m.Content.Blocks {
+				if m.Type == "assistant" && b.Type == sdk.SessionBlockTypeThinking && b.Thinking != "" {
+					blocks = append(blocks, protocol.ContentBlock{ID: "thinking:" + m.UUID + ":" + strconv.Itoa(i), Kind: protocol.BlockThinking, Thinking: b.Thinking})
+					continue
+				}
 				if b.Type == sdk.SessionBlockTypeToolUse && b.ID != "" && b.Name != "" {
 					block := protocol.ContentBlock{ID: "use:" + b.ID, Kind: protocol.BlockToolUse, ToolUseID: b.ID, ToolClass: protocol.ToolBuiltin, ToolName: b.Name, TitleSummary: protocol.ToolTitleSummary(b.Name, b.Input), Preview: protocol.ToolCallDetail(b.Name, b.Input).Input}
 					if pieces := strings.SplitN(b.Name, "__", 3); len(pieces) == 3 && pieces[0] == "mcp" {
@@ -151,6 +159,7 @@ func (c Catalog) History(directory, id, before string, limit int) (HistoryPage, 
 					}
 					blocks = append(blocks, block)
 				} else if b.Type == sdk.SessionBlockTypeText {
+					positions = append(positions, [2]int{len(blocks), len(utf16.Encode([]rune(b.Text)))})
 					parts = append(parts, b.Text)
 				} else if m.Type == "user" && b.Type == sdk.SessionBlockTypeImage && b.Source["type"] == "base64" {
 					media, _ := b.Source["media_type"].(string)
@@ -166,7 +175,10 @@ func (c Catalog) History(directory, id, before string, limit int) (HistoryPage, 
 			}
 			model, _ := m.RawMessage["model"].(string)
 			provider, _ := m.RawMessage["provider"].(string)
-			visible = append(visible, TextMessage{MessageAt: at, Model: model, Provider: provider, ID: m.UUID, Role: m.Type, Text: body, Attachments: images, Blocks: blocks})
+			if len(blocks) == 0 || m.Type != "assistant" {
+				positions = nil
+			}
+			visible = append(visible, TextMessage{TextBlockPositions: positions, MessageAt: at, Model: model, Provider: provider, ID: m.UUID, Role: m.Type, Text: body, Attachments: images, Blocks: blocks})
 		}
 	}
 	end := len(visible)

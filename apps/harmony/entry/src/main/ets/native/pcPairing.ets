@@ -1,3 +1,4 @@
+import { NETWORK_TIMEOUT_MS, remainingTimeout } from '../protocol/networkTimeout'
 import { deviceInfo, BusinessError } from '@kit.BasicServicesKit'
 import { webSocket } from '@kit.NetworkKit'
 import { PCInvitation } from '../protocol/pcInvitation'
@@ -7,7 +8,7 @@ interface PairRequest { version: number; type: string; requestId: string; pcId: 
 interface PairData { deviceId?: string; token?: string; pcName?: string; pcOS?: string }
 interface PairReply { version: number; requestId: string; error?: string; data?: PairData }
 
-export async function pairPC(invitation: PCInvitation, saved?: PCInvitation): Promise<PCInvitation> {
+export async function pairPC(invitation: PCInvitation, saved?: PCInvitation, deadline: number = Date.now() + NETWORK_TIMEOUT_MS): Promise<PCInvitation> {
   const socket = webSocket.createWebSocket()
   const id = debugLog.beginConnection()
   const started = Date.now()
@@ -27,7 +28,7 @@ export async function pairPC(invitation: PCInvitation, saved?: PCInvitation): Pr
         log('配对', invalid ? 'pairing_invalid' : 'socket_error')
         reject(new Error(message))
       }
-      const timer = setTimeout(() => fail('连接电脑超时，请检查网络、地址和 PC 远程服务'), 5000)
+      const timer = setTimeout(() => fail('连接电脑超时，请检查网络、地址和 PC 远程服务'), remainingTimeout(deadline))
       const send = (): void => {
         pending = 'pair-' + Date.now() + '-' + (++sequence)
         const request: PairRequest = { version: 1, type: reuse ? 'auth' : 'pair', requestId: pending, pcId: invitation.pcId }
@@ -68,7 +69,7 @@ export async function pairPC(invitation: PCInvitation, saved?: PCInvitation): Pr
       socket.connect(invitation.wsUrl).then((started: boolean) => { if (!started) { log('发起连接失败', 'socket_connect_result', 0); fail('无法连接电脑，请检查手机 VPN、网络和 PC 远程服务') } }).catch((error: BusinessError) => { log('发起连接异常', 'socket_connect_result', error?.code ?? 0); fail('无法连接电脑，请检查手机 VPN、网络和 PC 远程服务') })
     })
   } catch (cause) {
-    if (reuse && (cause as Error).message === 'authorization_failed') return await pairPC(invitation)
+    if (reuse && (cause as Error).message === 'authorization_failed') return await pairPC(invitation, undefined, deadline)
     throw new Error((cause as Error).message)
   } finally { socket.close().catch(() => {}) }
 }

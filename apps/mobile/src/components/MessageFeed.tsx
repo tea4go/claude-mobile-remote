@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 're
 import { ImageViewer, Tag, Toast } from 'antd-mobile'
 import MessageMarkdown from './MessageMarkdown'
 import AiNotice from './AiNotice'
+import { ActivityConnected } from './activityConnection'
 import ActivityGroup, { ActivitySummary, type Activity } from './ActivityGroup'
 import type { LoadToolDetail } from './ToolDetailPage'
 import { inputDisplayText } from '../session/inputDisplay'
@@ -12,7 +13,7 @@ import { FONT_SIZE_COMPACT } from './ui'
 import { formatMessageTime } from './messageTime'
 import type { BlockMessage, Message } from '../session/reducer'
 import { projectSubagentBlocks, toolKey } from '../session/stepIndex'
-import type { SubagentTask } from '../protocol/types'
+import type { Attachment, SubagentTask } from '../protocol/types'
 
 interface MessageFeedProps {
   messages: Message[]
@@ -192,8 +193,33 @@ function ClaudeMeta({ text, model, provider, at }: { text: string; model?: strin
   </div>
 }
 
+function hasPreview(attachment: Attachment) {
+  return !!attachment.data && /^image\/(jpeg|png|gif|webp)$/.test(attachment.mediaType)
+}
+
+function InputText({ text }: { text: string }) {
+  const body = useRef<HTMLDivElement>(null)
+  const [expanded, setExpanded] = useState(false)
+  const [long, setLong] = useState(false)
+  useLayoutEffect(() => {
+    const node = body.current!
+    const measure = () => setLong(node.scrollHeight > 4 * parseFloat(getComputedStyle(node).lineHeight) + 1)
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [text])
+  return <>
+    <div style={{ maxHeight: expanded ? undefined : '6.4em', overflow: 'hidden' }}>
+      <div ref={body} style={{ display: 'flow-root', lineHeight: 1.6 }}><MessageMarkdown text={text} /></div>
+    </div>
+    {long && <button type="button" className="input-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? '收起' : '更多'}</button>}
+  </>
+}
+
 function ClaudeReply({ text }: { text: string }) {
-  return <div style={{ padding: '6px 0', color: '#253148', wordBreak: 'break-word' }}>
+  return <div style={{ padding: '6px 0', color: 'var(--detail-text, #253148)', wordBreak: 'break-word' }}>
     <SelectableMessage><MessageMarkdown text={text} /></SelectableMessage>
   </div>
 }
@@ -303,6 +329,14 @@ export default function MessageFeed({ liveProcessWindow, messages, historyIds, s
       item.kind === 'activities' && item.requestId === drawer.item.requestId &&
       item.activities.some(activity => drawer.item.activities.some(previous => previous.id === activity.id))
     ) ?? drawer.item)
+  const drawerView = drawer && viewByRequest.get(drawer.item.requestId)
+  const process = drawerView?.indices.flatMap<Activity | string>(index => {
+    const item = displayItems[index]
+    if (item.kind === 'activities') return item.activities
+    if (item.message.kind !== 'claude' || !item.message.text || index === drawerView.finalIndex) return []
+    if (drawerView.merged && item.message.requestId !== drawerItem?.requestId && index === drawerView.textIndices.at(-1)) return []
+    return [item.message.text]
+  })
   const steps = (item: ActivityItem, variant: 'inline' | 'card') => loadToolDetail
     ? <ActivitySummary activities={item.activities} variant={variant}
         onOpen={() => !messages.some(message => message.kind === 'block' && message.cachedSummaryOnly && message.requestId === item.requestId) ? setDrawer(current => ({ key: (current?.key ?? 0) + 1, item })) : Toast.show('连接电脑后可查看执行过程详情')} />
@@ -355,7 +389,7 @@ export default function MessageFeed({ liveProcessWindow, messages, historyIds, s
               if (entry?.kind !== 'message' || entry.message.kind !== 'claude' || entry.message.text === '') return null
               const final = textIndex === view.finalIndex
               return <div key={`text-${textIndex}`}>
-                {final && <div style={{ borderTop: '1px solid #e8eef6', padding: '10px 16px 0', fontSize: FONT_SIZE_COMPACT, color: '#8c8c8c' }}>最终回答</div>}
+                {final && <div style={{ borderTop: '1px solid #e8eef6', paddingTop: 10, fontSize: FONT_SIZE_COMPACT, color: '#8c8c8c' }}>最终回答</div>}
                 <ClaudeReply text={entry.message.text} />
               </div>
             })}
@@ -380,6 +414,7 @@ export default function MessageFeed({ liveProcessWindow, messages, historyIds, s
   }
 
   return (
+    <ActivityConnected.Provider value={connected}>
     <div
       ref={feedRef}
       data-testid="message-feed"
@@ -426,13 +461,20 @@ export default function MessageFeed({ liveProcessWindow, messages, historyIds, s
               : connected && message.status === 'accepted' && !message.processingStarted ? '等待处理' : ''
             : sourceLabel + statusLabel
           return (
-            <div key={historyId ? `history-${historyId}` : index} data-history-id={historyId} style={{ alignSelf: 'flex-end', maxWidth: '100%' }}>
-              <SelectableMessage style={{ width: 'fit-content', marginLeft: 'auto', maxWidth: '100%', boxSizing: 'border-box', background: '#f2f3f5', color: '#20242b', borderRadius: '22px 0 22px 22px', padding: '10px 16px' }}>
-                <MessageMarkdown text={inputDisplayText(message.text)} />
-                {message.attachments?.map((attachment, i) => <div key={i} style={{ marginTop: 6 }}>
-                  {attachment.data && /^image\/(jpeg|png|gif|webp)$/.test(attachment.mediaType) && <button type="button" aria-label={`预览 ${attachment.name}`} className="composer-attachment-image" onClick={() => setPreview(`data:${attachment.mediaType};base64,${attachment.data}`)}><img alt={attachment.name} src={`data:${attachment.mediaType};base64,${attachment.data}`} style={{ display: 'block', maxWidth: '100%', maxHeight: 240, borderRadius: 8, objectFit: 'contain' }} /></button>}
-                  <span style={{ fontSize: FONT_SIZE_COMPACT }}>{attachment.name}</span>
-                </div>)}
+            <div key={historyId ? `history-${historyId}` : index} data-history-id={historyId} style={{ alignSelf: 'flex-end', maxWidth: '86%' }}>
+              <SelectableMessage style={{ width: 'fit-content', marginLeft: 'auto', maxWidth: '100%', boxSizing: 'border-box', background: 'var(--detail-bubble, #f2f3f5)', color: 'var(--detail-text, #20242b)', overflowWrap: 'anywhere', borderRadius: '28px 28px 0 28px', padding: '10px 16px' }}>
+                <InputText text={inputDisplayText(message.text)} />
+                {message.attachments?.map((attachment, i) => !hasPreview(attachment) &&
+                  <div key={i} style={{ marginTop: 6, fontSize: FONT_SIZE_COMPACT }}>{attachment.name}</div>)}
+                {message.attachments?.map((attachment, i) => {
+                  if (!hasPreview(attachment)) return null
+                  const src = `data:${attachment.mediaType};base64,${attachment.data}`
+                  return <div key={i} style={{ marginTop: 6 }}>
+                    <button type="button" aria-label={`预览 ${attachment.name}`} className="composer-attachment-image" onClick={() => setPreview(src)}>
+                      <img alt={attachment.name} src={src} style={{ display: 'block', maxWidth: '100%', maxHeight: 240, borderRadius: 8, objectFit: 'contain' }} />
+                    </button>
+                  </div>
+                })}
               </SelectableMessage>
               <div className="reply-meta" style={{ justifyContent: 'flex-end' }}>
                 <MessageTime at={message.messageAt} align="right" />
@@ -452,7 +494,7 @@ export default function MessageFeed({ liveProcessWindow, messages, historyIds, s
                 <div key={answer.questionId} className="answer-echo-question">
                   {answer.header !== '' && <div className="answer-echo-header">{answer.header}</div>}
                   <div className="answer-echo-text">{answer.question}</div>
-                  <div className="answer-echo-values">{answer.values.map((value) => <Tag key={value} color="primary" fill="outline">{value}</Tag>)}</div>
+                  <div className="answer-echo-values">{answer.values.map((value) => <div key={value}>{value}</div>)}</div>
                 </div>
               ))}
             </div>
@@ -471,9 +513,10 @@ export default function MessageFeed({ liveProcessWindow, messages, historyIds, s
         )
       })}
       {drawer && drawerItem && <ActivityGroup key={drawer.key} drawerOnly
-        activities={drawerItem.activities} requestId={drawerItem.requestId} loadToolDetail={loadToolDetail} />}
+        process={process} activities={drawerItem.activities} requestId={drawerItem.requestId} loadToolDetail={loadToolDetail} />}
       {preview && <ImageViewer image={preview} visible getContainer={() => document.body} onClose={() => setPreview(undefined)} />}
       <div ref={bottomRef} />
     </div>
+    </ActivityConnected.Provider>
   )
 }

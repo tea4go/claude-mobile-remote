@@ -20,7 +20,7 @@ export struct FittedPath {
   }
 
   build() {
-    Text(this.display).fontSize(this.fontSize).fontColor(SECONDARY).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+    Text(this.display).fontSize(this.fontSize).fontColor(SECONDARY).maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis })
       .width('100%').onAreaChange((_previous: Area, current: Area) => {
         const width = Number(current.width)
         if (width !== this.available) { this.available = width; this.fit() }

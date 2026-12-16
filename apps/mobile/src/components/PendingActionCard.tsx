@@ -132,7 +132,7 @@ export default function PendingActionCard({
         {action.preview !== '' && (
           <div data-testid="action-preview" style={{
             margin: '0 12px', fontSize: FONT_SIZE_COMPACT, lineHeight: 1.5,
-            color: '#374151', background: '#f1f3f6', borderRadius: 12, padding: 12,
+            color: 'var(--detail-text)', background: 'var(--detail-control)', borderRadius: 12, padding: 12,
             whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontFamily: 'monospace',
           }}>{action.preview}</div>
         )}
@@ -216,8 +216,9 @@ export default function PendingActionCard({
             >
               <Space direction="vertical">
                 {question.options.map((option, index) => (
-                  <Radio className={valuesOf(question).includes(option.label) ? "pending-option pending-option--selected" : "pending-option"} key={option.label} value={option.label} disabled={!active}>
-                    <span aria-hidden="true">{index + 1}. </span><strong>{option.label}</strong>
+                  <Radio icon={checked => <span aria-hidden="true" className={checked ? 'option-number is-selected' : 'option-number'}>{index + 1}</span>}
+                    className={valuesOf(question).includes(option.label) ? "pending-option pending-option--selected" : "pending-option"} key={option.label} value={option.label} disabled={!active}>
+                    <strong>{option.label}</strong>
                     {option.description !== '' && (
                       <div style={{ fontSize: FONT_SIZE_COMPACT, color: '#888' }}>{option.description}</div>
                     )}

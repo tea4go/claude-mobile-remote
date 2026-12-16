@@ -1,3 +1,4 @@
+import { networkLimit, isMobilePlatform } from '../protocol/networkBudget'
 import type { AppStore } from './appStore'
 
 const pendingStates = new Set(['connecting', 'authenticating', 'subscribing'])
@@ -17,11 +18,11 @@ export function listRefreshSummary(store: AppStore, sessionIds: string[]): { con
 export function listRefreshMessage(result: ReturnType<typeof listRefreshSummary>): string {
   const parts = [`已连接 ${result.connected} 个`]
   if (result.disconnected) parts.push(`未连接 ${result.disconnected} 个`)
-  if (result.pending) parts.push(`连接中 ${result.pending} 个`)
+  if (result.pending) parts.push(`${isMobilePlatform() ? '超时' : '连接中'} ${result.pending} 个`)
   return `刷新结果：${parts.join('，')}`
 }
 
-export function waitForListRefresh(store: AppStore, sessionIds: string[], signal: AbortSignal, timeoutMs = 32000): Promise<void> {
+export function waitForListRefresh(store: AppStore, sessionIds: string[], signal: AbortSignal, timeoutMs = networkLimit(32000)): Promise<void> {
   return new Promise(resolve => {
     let timer: ReturnType<typeof setTimeout> | undefined
     let unsubscribe: () => void = () => {}

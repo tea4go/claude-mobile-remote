@@ -6,7 +6,8 @@ interface HistoryMessage {
   messageAt?: string
   model?: string
   provider?: string
-  blocks?: Exclude<ContentBlock, { kind: 'thinking' }>[]
+  blocks?: ContentBlock[]
+  textBlockPositions?: [number, number][]
   attachments?: Attachment[]
   id: string
   role: string
@@ -16,6 +17,11 @@ interface HistoryMessage {
 export interface HistoryPage {
   messages: HistoryMessage[] | null
   before: string
+}
+
+function sameBlock(a: ContentBlock, b: ContentBlock) {
+  if (a.kind === 'thinking' || b.kind === 'thinking') return a.kind === 'thinking' && b.kind === 'thinking' && a.thinking === b.thinking
+  return a.kind === b.kind && a.toolUseId === b.toolUseId
 }
 
 function historyOverlap(history: HistoryMessage[], live: Message[], baseline: ReadonlySet<string>): number {
@@ -43,7 +49,7 @@ function historyOverlap(history: HistoryMessage[], live: Message[], baseline: Re
         if (row.role === 'compact') break
         if (row.role === 'user' && (row.text || row.attachments?.length || !row.blocks?.length)) break
         if (row.blocks?.some(block => !live.some(message => message.kind === 'block' && message.requestId === input.requestId &&
-          message.block.kind === block.kind && message.block.toolUseId === block.toolUseId))) break
+          sameBlock(message.block, block)))) break
         if (row.text) replies.push(row.text)
         cursor++
       }
@@ -78,12 +84,11 @@ function reconcileCurrentTurn(history: HistoryMessage[], live: Message[], baseli
   const marker = current.find(message => message.kind === 'claude' && message.text === EARLIER_STEPS_NOTICE)
   const observed = current.filter(message => message !== marker)
   const matches = (left: Message, right: Message): boolean => {
-    if (left.kind === 'block' && right.kind === 'block') return left.block.kind !== 'thinking' &&
-      right.block.kind !== 'thinking' && left.block.kind === right.block.kind && left.block.toolUseId === right.block.toolUseId
+    if (left.kind === 'block' && right.kind === 'block') return sameBlock(left.block, right.block)
     return left.kind === 'claude' && right.kind === 'claude' && !!left.text && !!right.text && (right.text.startsWith(left.text) || left.text.startsWith(right.text))
   }
   const sameTime = !!input.messageAt && !!stored?.messageAt && Date.parse(input.messageAt) === Date.parse(stored.messageAt)
-  const sharedTool = recorded.some(item => item.kind === 'block' && observed.some(other => matches(item, other)))
+  const sharedTool = recorded.some(item => item.kind === 'block' && item.block.kind !== 'thinking' && observed.some(other => matches(item, other)))
   const sameReply = (!stored?.messageAt || !input.messageAt || sameTime) && history.filter(row => row.role === 'user' && row.text === input.text).length === 1 &&
     recorded.some(item => item.kind === 'claude' && observed.some(other => other.kind === 'claude' && other.text.startsWith(item.text) && matches(item, other)))
   // SDK history timestamps and the host input clock can differ on a fresh subscription.
@@ -141,9 +146,22 @@ function historyFeed(history: HistoryMessage[]): Message[] {
       turn = message.id
       earlier.push({ kind: 'input', messageAt: message.messageAt, requestId: turn, source: 'terminal', text: message.text, attachments: message.attachments, status: null })
     }
-    for (const block of message.blocks ?? []) earlier.push({ kind: 'block', requestId: turn, block })
+    const blocks = message.blocks ?? []
+    let next = 0
+    let offset = 0
     if (message.role === 'assistant' && message.model && message.model !== '<synthetic>') turnModel = message.model
-    if (message.role === 'assistant' && message.text) earlier.push({ kind: 'claude', messageAt: message.messageAt, model: turnModel, provider: message.provider, requestId: turn, source: 'terminal', text: message.text, status: 'done', error: null })
+    const emitBlocks = (end: number) => {
+      while (next < end && next < blocks.length) earlier.push({ kind: 'block', requestId: turn, block: blocks[next++] })
+    }
+    if (message.role === 'assistant' && message.text) {
+      for (const [before, length] of message.textBlockPositions ?? [[blocks.length, message.text.length]]) {
+        emitBlocks(before)
+        const text = message.text.slice(offset, offset + length)
+        if (text) earlier.push({ kind: 'claude', messageAt: message.messageAt, model: turnModel, provider: message.provider, requestId: turn, source: 'terminal', text, status: 'done', error: null })
+        offset += length + 1
+      }
+    }
+    emitBlocks(blocks.length)
   }
   return earlier
 }

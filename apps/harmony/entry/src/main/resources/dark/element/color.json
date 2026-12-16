@@ -6,19 +6,19 @@
     },
     {
       "name": "page_bg",
-      "value": "#12151b"
+      "value": "#1b1b1b"
     },
     {
       "name": "surface",
-      "value": "#20252e"
+      "value": "#292929"
     },
     {
       "name": "surface_subtle",
-      "value": "#2a303b"
+      "value": "#383838"
     },
     {
       "name": "surface_blue",
-      "value": "#273b59"
+      "value": "#26374d"
     },
     {
       "name": "surface_selected",
@@ -34,23 +34,23 @@
     },
     {
       "name": "border",
-      "value": "#475363"
+      "value": "#444444"
     },
     {
       "name": "text",
-      "value": "#edf1f7"
+      "value": "#eeeeee"
     },
     {
       "name": "text_secondary",
-      "value": "#b7c3d4"
+      "value": "#adb4bf"
     },
     {
       "name": "primary",
-      "value": "#a7c9ff"
+      "value": "#83b7ff"
     },
     {
       "name": "primary_fill",
-      "value": "#245bc3"
+      "value": "#176ad9"
     },
     {
       "name": "danger",

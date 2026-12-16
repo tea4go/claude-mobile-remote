@@ -468,6 +468,8 @@ function pcPageForTest() {
     return load(id.slice(3))
   }, module, module.exports, class {})
   const page = new module.exports.PCCatalogPage()
+  page.toasts = []
+  page.toast = message => page.toasts.push(message)
   page.testLifecycle = load('native/lifecycle').nativeLifecycle
   page.getUIContext = () => ({ animateTo: (_options, update) => update() })
   return page
@@ -713,7 +715,7 @@ test('PC title request rejects at five seconds', async t => {
   const page = pcPageForTest()
   page.socket = { send: async () => true }
   const rejected = assert.rejects(page.send(page.request('suggest_title')), /超时/)
-  t.mock.timers.tick(5000)
+  t.mock.timers.tick(2000)
   await rejected
 })
 
@@ -803,4 +805,211 @@ test('backgrounding PC pages keeps the session and picker until authorized recon
   assert.equal(page.choosingDirectory, true)
   assert.equal(page.browsing, true)
   assert.equal(page.requestedPath, '/work/child')
+})
+
+test('PC detail drops the oldest of eleven previews and retains its draft', () => {
+  const page = pcPageForTest()
+  page.testLifecycle.active(true)
+  page.testLifecycle.setAccountAuthorized(true)
+  page.invitation = { pcId: 'pc', deviceId: 'device' }
+  page.speech.cancel = async () => {}
+  for (let i = 0; i < 11; i++) {
+    page.open('/work', 's' + i, 'title')
+    page.live.sessionId = 's' + i
+    page.changeDraft('draft' + i, [])
+    page.back()
+  }
+  page.open('/work', 's0', 'title')
+  assert.notEqual(page.live.sessionId, 's0')
+  assert.equal(page.draft.text, 'draft0')
+  page.back()
+  page.open('/work', 's10', 'title')
+  assert.equal(page.live.sessionId, 's10')
+})
+
+test('PC foreground and manual reconnect rebuild the socket catalog before history and subscribe', async t => {
+  const page = pcPageForTest()
+  const lifecycle = page.testLifecycle
+  lifecycle.active(true); lifecycle.setAccountAuthorized(true)
+  page.invitation = { pcId: 'resume', deviceId: 'device', token: crypto.randomUUID() }
+  page.selected = 'session'
+  page.directory = '/work'
+  const requests = []
+  let connected, release
+  page.send = async req => {
+    requests.push(req.type)
+    if (req.type === 'catalog') await new Promise(resolve => { release = resolve })
+    return JSON.stringify({ data: { directories: [{ path: '/work', sessions: [{ sessionId: 'session' }] }] } })
+  }
+  page.connect = () => { page.socket = { async close() {} }; connected = page.authenticate(page.socket) }
+  page.aboutToAppear()
+  t.after(() => { clearInterval(page.catalogTimer); page.unsubscribeLifecycle() })
+  await new Promise(resolve => setImmediate(resolve))
+  for (const action of ['initial', 'foreground', 'manual']) {
+    if (action === 'foreground') {
+      lifecycle.active(false); lifecycle.active(true)
+      assert.deepEqual(requests, [])
+      lifecycle.setAccountAuthorized(true)
+    } else if (action === 'manual') { page.stop(); page.connect() }
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(requests, ['auth', 'catalog'], action)
+    release()
+    await connected
+    assert.deepEqual(requests, ['auth', 'catalog', 'history', 'subscribe'], action)
+    requests.length = 0
+  }
+})
+
+test('failed and superseded PC catalogs cannot start restoring detail', async () => {
+  const page = pcPageForTest()
+  page.invitation = { pcId: 'resume', deviceId: 'device', token: crypto.randomUUID() }
+  page.selected = 'session'
+  page.socket = { async close() {} }
+  let restores = 0
+  page.loadDetail = () => { restores++ }
+  page.send = async req => {
+    if (req.type === 'catalog') throw new Error('catalog_unavailable')
+    return '{"data":{}}'
+  }
+  await assert.rejects(page.authenticate(page.socket), /catalog_unavailable/)
+  assert.equal(page.ready, false)
+  page.send = async req => {
+    if (req.type === 'catalog') { page.stop(); page.socket = {} }
+    return '{"data":{"directories":[]}}'
+  }
+  await page.authenticate(page.socket)
+  assert.equal(restores, 0)
+  assert.equal(page.ready, false)
+})
+
+test('PC reconnect shares two seconds across authentication, catalog and detail', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 10000 })
+  const page = pcPageForTest()
+  page.socket = { send: async () => true }
+  page.connectionDeadline = Date.now() + 2000
+  t.mock.timers.tick(1400)
+  for (const type of ['catalog', 'history', 'subscribe']) {
+    const pending = page.send(page.request(type))
+    const rejected = assert.rejects(pending, /超时/)
+    t.mock.timers.tick(599)
+    assert.equal(page.replies.pending.size, 1)
+    t.mock.timers.tick(1)
+    await rejected
+    page.connectionDeadline = Date.now() + 600
+  }
+})
+
+test('home probes start together and ignore results from a superseded refresh', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const source = fs.readFileSync(path.join(root, 'pages/QuickPairForm.ets'), 'utf8')
+  const methods = ['refreshComputers', 'finishPCRefresh', 'testComputer'].map(name => {
+    const start = source.indexOf('  private ' + name + '(')
+    return source.slice(start, source.indexOf('\n  }', start) + 4)
+  })
+  const js = ts.transpile('class Home { ' + methods.join('\n') + ' }', { target: ts.ScriptTarget.ES2022 })
+  const calls = []
+  const messages = []
+  const home = vm.runInNewContext(js + '\nnew Home()', {
+    promptAction: { showToast: ({ message }) => messages.push(message) },
+    setTimeout, clearTimeout, LIST_REFRESH_MS: 2000,
+    http: { createHttp: () => ({ destroy() {} }) },
+    lookupPC: host => new Promise(resolve => calls.push(() => resolve({ pcId: host })))
+  })
+  home.computerHost = pc => pc.key
+  home.refreshGeneration = 0
+  home.computers = ['a', 'b'].map(key => ({ key, address: key }))
+  home.pcProbes = []
+  home.refreshComputers()
+  assert.equal(calls.length, 2)
+  home.refreshComputers()
+  calls[0](); calls[1](); await Promise.resolve()
+  assert.equal(home.pcProbes.length, 0)
+  calls[3](); await Promise.resolve()
+  assert.equal(home.refreshing, true)
+  calls[2](); await Promise.resolve()
+  assert.equal(home.refreshing, false)
+  assert.equal(home.pcProbes.length, 2)
+  home.refreshComputers()
+  calls[4](); await Promise.resolve()
+  t.mock.timers.tick(1999)
+  assert.equal(home.refreshing, true)
+  t.mock.timers.tick(1)
+  assert.equal(home.refreshing, false)
+  assert.equal(home.pendingPCs.length, 0)
+  calls[5](); await Promise.resolve()
+  assert.equal(home.pcProbes.length, 1)
+  assert.equal(home.pcProbes[0].key, 'a')
+  assert.equal(messages.length, 2)
+  assert.match(messages[0], /成功.*2 台/)
+  assert.match(messages[1], /在线 1.*失败 1.*超时/)
+  home.refreshComputers(false)
+  calls[6](); calls[7](); await Promise.resolve()
+  assert.equal(messages.length, 2)
+
+})
+
+test('offline catalog pull stops at two seconds even when a connection is already pending', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const page = pcPageForTest()
+  page.testLifecycle.active(true); page.testLifecycle.setAccountAuthorized(true)
+  page.mounted = true
+  page.socket = {}
+  page.refreshing = true
+  page.pullCatalog()
+  t.mock.timers.tick(1999)
+  assert.equal(page.refreshing, true)
+  t.mock.timers.tick(1)
+  assert.equal(page.refreshing, false)
+  assert.equal(page.toasts.length, 1)
+  assert.match(page.toasts[0], /刷新.*超时/)
+  assert.equal(page.manualRefreshPending, false)
+})
+
+test('HTTP timeout covers the whole request even if the native client never resolves', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { withinNetworkTimeout } = loader()('protocol/networkTimeout')
+  let completed = false
+  const result = withinNetworkTimeout(new Promise(() => {})).finally(() => { completed = true })
+  const rejected = assert.rejects(result, /超时/)
+  t.mock.timers.tick(1999)
+  await Promise.resolve()
+  assert.equal(completed, false)
+  t.mock.timers.tick(1)
+  await rejected
+})
+
+test('a stalled online catalog pull ends without waiting for background reconnection', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const page = pcPageForTest()
+  page.testLifecycle.active(true); page.testLifecycle.setAccountAuthorized(true)
+  page.mounted = page.ready = true
+  page.socket = { close: async () => {} }
+  page.send = () => new Promise(() => {})
+  let attempts = 0
+  page.connect = () => { attempts++ }
+  page.pullCatalog()
+  t.mock.timers.tick(2000)
+  assert.equal(page.refreshing, false)
+  assert.equal(page.manualRefreshPending, false)
+  assert.equal(attempts, 1)
+})
+
+test('catalog pull reports success once, hides unknown remote errors and suppresses retry spam', async () => {
+  const page = pcPageForTest()
+  page.testLifecycle.active(true); page.testLifecycle.setAccountAuthorized(true)
+  page.mounted = page.ready = true
+  page.invitation = { pcId: 'pc' }
+  page.send = async () => JSON.stringify({ data: { directories: [] } })
+  page.pullCatalog()
+  await new Promise(resolve => setImmediate(resolve))
+  await page.refresh(false)
+  assert.deepEqual(page.toasts, ['会话列表刷新成功'])
+  page.connect = () => {}
+  page.send = async () => { throw new Error('private response') }
+  page.pullCatalog()
+  await new Promise(resolve => setImmediate(resolve))
+  page.reportConnection('连接失败')
+  assert.equal(page.toasts.length, 2)
+  assert.match(page.toasts[1], /刷新失败/)
+  assert.doesNotMatch(page.toasts[1], /private/)
 })

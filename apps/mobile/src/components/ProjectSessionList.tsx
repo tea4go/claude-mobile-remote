@@ -1,3 +1,4 @@
+import { networkToast } from '../protocol/networkBudget'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button, Dialog, Toast, Input, List, Popover, SwipeAction, type InputRef } from 'antd-mobile'
 import robot from '../assets/icons/svgs/autonomy_agent.svg'
@@ -81,6 +82,7 @@ function preview(session: SessionListItem): string {
 function statusLabel(session: SessionListItem): string {
   if (session.status === 'needsPairing') return '需要重新配对'
   const state = session.runtimeState
+  if (state?.phase === 'protocolError') return '连接异常'
   if (state?.sessionStatus === 'failed') return '会话失败'
   if (state?.sessionStatus === 'stopped') return '已结束'
   if (state?.connection === 'connecting') return '连接中'
@@ -100,11 +102,15 @@ const turnLabels = { complete: '已完成', needCheck: '等待处理', processin
 
 function sessionTurnIcon(session: SessionListItem): keyof typeof turnLabels | null {
   const state = session.runtimeState
-  return state ? sessionListStatus(state) ?? null : null
+  if (!state) return null
+  const status = sessionListStatus(state)
+  if ((status === 'processing' || status === 'needCheck') && connectionLabel(session).tone !== 'connected') return 'interrupted'
+  return status ?? null
 }
 
 function connectionLabel(session: SessionListItem): { tone: string; label: string } {
   if (session.status === 'needsPairing') return { tone: 'attention', label: '需要重新配对' }
+  if (session.runtimeState?.phase === 'protocolError') return { tone: 'attention', label: '连接异常' }
   switch (session.runtimeState?.connection) {
     case 'connected': return { tone: 'connected', label: '已连接' }
     case 'connecting': return { tone: 'attention', label: '连接中' }
@@ -230,7 +236,7 @@ export default function ProjectSessionList({ expansion, onExpansionChange, sessi
             const title = await onSuggestTitle(renamingId)
             if (request === titleRequest.current) setName(current => current === name ? limitSessionName(title) : current)
           } catch (error) {
-            if (request === titleRequest.current) Toast.show(error instanceof Error ? error.message : '标题生成失败，请重试')
+            if (request === titleRequest.current) Toast.show(error instanceof Error ? networkToast(error.message) : '标题生成失败，请重试')
           } finally {
             if (request === titleRequest.current) setGenerating(false)
           }
@@ -308,7 +314,7 @@ export default function ProjectSessionList({ expansion, onExpansionChange, sessi
               const time = activityTime(session, Boolean(catalogPC))
               const turnIcon = revisedLayout ? sessionTurnIcon(session) : null
               const connection = revisedLayout ? connectionLabel(session) : null
-              const turnLabel = turnIcon && (connection?.tone === 'connected' ? turnLabels[turnIcon] : `上次同步：${turnLabels[turnIcon]}`)
+              const turnLabel = turnIcon && (connection?.tone === 'connected' || turnIcon === 'interrupted' ? turnLabels[turnIcon] : `上次同步：${turnLabels[turnIcon]}`)
               const isRecent = recentlyViewedId === id
               const item = <List.Item key={id} className={`project-session-list__item${isRecent ? ' project-session-list__item--recent' : ''}`} onClick={() => onOpen(id)} arrowIcon={false} aria-label={`进入 ${displayTitle(session)}`}
                 extra={!compactPCHeader && !catalogPC && <span onClick={(event) => event.stopPropagation()}><Popover.Menu trigger="click" placement="bottom-end" visible={menuId === id} onVisibleChange={(visible) => setMenuId(visible ? id : null)} actions={[
@@ -318,7 +324,7 @@ export default function ProjectSessionList({ expansion, onExpansionChange, sessi
                 <div data-testid="session-list-item" data-session-id={id} className="project-session-list__main">
                   {!compactPCHeader && renamingId === id ? <div className="project-session-list__rename" onClick={(event) => event.stopPropagation()}><Input data-testid="rename-input" value={name} onChange={setName} placeholder="输入本地名称" /><Button size="mini" onClick={() => { onRename?.(id, name); setRenamingId(null) }}>保存</Button><Button size="mini" onClick={() => setRenamingId(null)}>取消</Button></div> : catalogPC ? <div className="project-session-list__row">
                     <div className="project-session-list__heading">
-                      {turnIcon ? <span role="img" aria-label={turnLabel ?? undefined} title={turnLabel ?? undefined} className={turnIcon === 'processing' && connection?.tone === 'connected' ? 'project-session-list__processing' : undefined}><SessionIcon name={turnIcon} size={16} /></span> : <span className="project-session-list__status-placeholder" role="img" aria-label="状态待同步"><SessionIcon name="complete" size={16} /></span>}
+                      {turnIcon ? <span role="img" aria-label={turnLabel ?? undefined} title={turnLabel ?? undefined} className={(turnIcon === 'processing' || turnIcon === 'needCheck') && connection?.tone === 'connected' ? 'project-session-list__processing' : undefined}><SessionIcon name={turnIcon} size={16} /></span> : <span className="project-session-list__status-placeholder" role="img" aria-label="状态待同步"><SessionIcon name="complete" size={16} /></span>}
                       <span className="project-session-list__session-title" style={{ fontWeight: 400 }}>{displayTitle(session)}</span>
                     </div>
                     <span className="project-session-list__time">{time}</span>
@@ -333,7 +339,7 @@ export default function ProjectSessionList({ expansion, onExpansionChange, sessi
                       <span className="project-session-list__time">{time}</span>
                     </div>
                     <div className="project-session-list__row project-session-list__row--preview">
-                      {turnIcon && <span role="img" aria-label={turnLabel ?? undefined} title={turnLabel ?? undefined} className={turnIcon === 'processing' && connection.tone === 'connected' ? 'project-session-list__processing' : undefined}><SessionIcon name={turnIcon} size={12} /></span>}
+                      {turnIcon && <span role="img" aria-label={turnLabel ?? undefined} title={turnLabel ?? undefined} className={(turnIcon === 'processing' || turnIcon === 'needCheck') && connection.tone === 'connected' ? 'project-session-list__processing' : undefined}><SessionIcon name={turnIcon} size={12} /></span>}
                       <span className="project-session-list__preview">{preview(session)}</span>
                     </div>
                   </> : <>

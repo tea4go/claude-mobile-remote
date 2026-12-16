@@ -9,5 +9,5 @@ export function formatMessageTime(value?: string, now = new Date()): string {
   const age = calendarDaysAgo(date, now)
   if (age === 0) return time
   if (age === 1) return `昨天 ${time}`
-  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${time}`
+  return `${pad(date.getMonth() + 1)}月${pad(date.getDate())}日 ${time}`
 }

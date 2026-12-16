@@ -643,9 +643,9 @@ test('heartbeat timeout marks disconnected without sending a user command', asyn
   t.mock.timers.tick(10000)
   assert.equal(socket.frames.at(-1).type, 'ping')
   await Promise.resolve()
-  t.mock.timers.tick(5000)
+  t.mock.timers.tick(2000)
   assert.match(debugLog.text(), /ping_send_result .*发送回调=成功/)
-  assert.match(debugLog.text(), /heartbeat_timeout .*等待上限=5000ms/)
+  assert.match(debugLog.text(), /heartbeat_timeout .*等待上限=2000ms/)
   assert.match(debugLog.text(), /socket_error .*错误=heartbeat_timeout/)
   assert.doesNotMatch(debugLog.text(), /value=0/)
   assert.equal(store.getState().connection, ConnectionStage.DISCONNECTED)
@@ -1334,9 +1334,12 @@ test('directory paths keep the first and last segments, including Windows paths'
   }
 })
 
-test('message time uses local yyyy-MM-dd HH:mm:ss and rejects invalid values', () => {
+test('message time uses local day labels and minute precision and rejects invalid values', () => {
   const { formatMessageTime } = load('ui/activityTime')
-  assert.equal(formatMessageTime(new Date(2026, 11, 9, 14, 38, 17).toISOString()), '2026-12-09 14:38:17')
+  const at = new Date(2026, 11, 9, 14, 38, 17).toISOString()
+  assert.equal(formatMessageTime(at, new Date(2026, 11, 9)), '14:38')
+  assert.equal(formatMessageTime(at, new Date(2026, 11, 10)), '昨天 14:38')
+  assert.equal(formatMessageTime(at, new Date(2026, 11, 11)), '12月09日 14:38')
   assert.equal(formatMessageTime(''), '')
   assert.equal(formatMessageTime('invalid'), '')
 })
@@ -1479,7 +1482,8 @@ test('PC turn panel keeps history and live tools together until compression', ()
   const rows = projectPCTurns(messages)
   assert.deepEqual(rows.map(row => row.kind), ['input', 'turn', 'compact', 'claude'])
   assert.equal(rows[1].parts[0].blocks[0].requestId, 'live')
-  assert.equal(rows[1].final.text, 'first')
+  assert.equal(rows[1].final, undefined)
+  assert.equal(rows[1].parts[0].timeline[0].text, 'first')
   const { encodeCache, decodeCache } = load('session/cache')
   const state = load('session/model').createInitialHarmonySessionState()
   state.messages = messages
@@ -1501,7 +1505,69 @@ test('PC catalog reveals a directory that gained a session or started running', 
 
 test('PC session list animates the running status icon like iOS', () => {
   const source = fs.readFileSync(path.join(root, 'pages/PCCatalogPage.ets'), 'utf8')
-  assert.match(source, /SessionStatusIcon\(\{ status: item\.status/)
+  assert.match(source, /SessionStatusIcon\(\{ status: visibleSessionStatus\(item\.status/)
   assert.match(source, /iterations: -1/)
   assert.match(source, /\.rotate\(\{ angle: this\.angle \}\)/)
+})
+
+test('PC mixed text and tools preserve UTF-16 order and keep the conclusion outside the drawer', () => {
+  const { historyFeed } = load('session/pcHistory')
+  const { projectPCTurns } = load('ui/feedDataSource')
+  const messages = historyFeed([{ role: 'assistant', id: 'a', text: '查🔎\n写入\n完成',
+    textBlockPositions: [[0, 3], [1, 2], [2, 2]], blocks: [
+      { kind: 'thinking', id: 't', thinking: '计划' },
+      { kind: 'tool_use', id: 'w', toolUseId: 'w', toolName: 'Write' }
+    ] }])
+  const turn = projectPCTurns(messages)[0]
+  assert.deepEqual(turn.parts[0].timeline.map(row => row.text || row.blocks[0].block.id), ['查🔎', 't', '写入', 'w'])
+  assert.equal(turn.final.text, '完成')
+  assert.equal(turn.parts.length, 2)
+})
+
+test('PC cached active icons stay interrupted until directory synchronization', () => {
+  const { visibleSessionStatus } = load('session/pcCatalog')
+  for (const value of ['processing', 'needCheck', 'need_check']) {
+    assert.equal(visibleSessionStatus(value, false), 'interrupted')
+    assert.equal(visibleSessionStatus(value, true), value === 'need_check' ? 'needCheck' : value)
+  }
+  assert.equal(visibleSessionStatus('complete', false), 'complete')
+})
+
+test('host card and directory groups share a single refresh scroller', () => {
+  const ui = fs.readFileSync(path.join(root, 'pages/PCCatalogPage.ets'), 'utf8')
+  const list = ui.slice(ui.indexOf('Refresh({ refreshing: $$this.refreshing })'), ui.indexOf('.onRefreshing(() => this.pullCatalog()'))
+  assert.match(list, /List\(\{ scroller: this.catalogScroller \}\)[\s\S]+当前主机[\s\S]+editComputerButton\(\)[\s\S]+ListItemGroup/)
+  assert.equal(list.match(/\bList\(/g).length, 1)
+})
+
+test('PC settings drawer distinguishes offline cache, sync failure and terminal sessions', () => {
+  const page = fs.readFileSync(path.join(root, 'pages/SessionPage.ets'), 'utf8')
+  const method = page.slice(page.indexOf('  private settingsNotice'), page.indexOf('  private showReconnect'))
+  const js = ts.transpile('class Drawer { ' + method + ' }', { target: ts.ScriptTarget.ES2022 })
+  const drawer = vm.runInNewContext(js + '\nnew Drawer()', { ConnectionStage })
+  drawer.pcTurns = true
+  drawer.state = createInitialHarmonySessionState()
+  assert.equal(drawer.settingsNotice(), '连接电脑后可查看会话详情')
+  drawer.state.messages = [{ kind: 'input' }]
+  assert.equal(drawer.settingsNotice(), '离线 · 当前显示已缓存的消息')
+  drawer.syncFailed = true
+  drawer.managementFeedback = '无法同步会话状态，请重新连接'
+  assert.equal(drawer.settingsNotice(), drawer.managementFeedback)
+  drawer.syncFailed = false
+  drawer.state.connection = ConnectionStage.PROTOCOL_ERROR
+  assert.equal(drawer.settingsNotice(), '会话状态异常，请重新连接')
+  drawer.state.connection = ConnectionStage.READY
+  drawer.state.sessionStatus = 'stopped'
+  assert.equal(drawer.settingsNotice(), '会话已停止，无法继续发送消息')
+})
+
+test('tool row uses host summary before full first preview line', () => {
+  const source = fs.readFileSync(path.join(root, 'components/MessageList.ets'), 'utf8')
+  const js = ts.transpile(source.slice(source.indexOf('function blockTitle'), source.indexOf('function visibleSteps')))
+  const title = vm.runInNewContext(js + '\nblockTitle')
+  const tool = { kind: 'tool_use', toolClass: 'builtin', toolName: 'Bash', titleSummary: '检查构建', preview: 'command\nnext' }
+  assert.equal(title(tool), 'Bash · 检查构建')
+  assert.equal(title({ ...tool, titleSummary: '' }), 'Bash · command')
+  assert.equal(title({ ...tool, toolName: 'Read', titleSummary: '/path/file' }), 'Read · /path/file')
+  assert.equal(title({ ...tool, titleSummary: '', preview: 'a'.repeat(60) }), 'Bash · ' + 'a'.repeat(60))
 })

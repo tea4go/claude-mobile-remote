@@ -6,7 +6,7 @@
     },
     {
       "name": "page_bg",
-      "value": "#f4f6fa"
+      "value": "#f8f8f8"
     },
     {
       "name": "surface",
@@ -14,11 +14,11 @@
     },
     {
       "name": "surface_subtle",
-      "value": "#f2f2f7"
+      "value": "#ebebeb"
     },
     {
       "name": "surface_blue",
-      "value": "#e9f1ff"
+      "value": "#e3efff"
     },
     {
       "name": "surface_selected",
@@ -38,19 +38,19 @@
     },
     {
       "name": "text",
-      "value": "#252525"
+      "value": "#242424"
     },
     {
       "name": "text_secondary",
-      "value": "#59677d"
+      "value": "#798292"
     },
     {
       "name": "primary",
-      "value": "#245bc3"
+      "value": "#1677ff"
     },
     {
       "name": "primary_fill",
-      "value": "#245bc3"
+      "value": "#1677ff"
     },
     {
       "name": "danger",

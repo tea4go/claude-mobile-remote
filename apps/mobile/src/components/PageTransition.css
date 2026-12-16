@@ -13,7 +13,7 @@
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
-  background: #fff;
+  background: var(--detail-bg);
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
 }
@@ -31,7 +31,7 @@
   display: flex;
   flex-direction: column;
   height: 100%;
-  background: #f2f2f7;
+  background: var(--detail-bg);
 }
 
 .session-list-scroll {

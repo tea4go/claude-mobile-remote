@@ -193,3 +193,19 @@
 .composer-compact [data-testid="model-services-toggle"] { display: none !important; }
 .attachment-options { display: flex; gap: 12px; padding: 24px 16px 32px; }
 .attachment-options button { flex: 1; display: grid; justify-items: center; gap: 10px; padding: 18px 0; border: 0; background: #f4f6f9; border-radius: 16px; color: #253148; font-size: 14px; }
+
+.composer-shell {
+  background: var(--detail-control);
+  box-shadow: 0 4px 18px rgba(15, 23, 42, 0.08);
+}
+.composer-shell[data-disabled="true"] {
+  background: #e3e4e7;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+.composer-shell[data-disabled="true"] .composer-icon-button:disabled { filter: grayscale(1); opacity: .4; }
+.composer-shell[data-disabled="true"] textarea:disabled { opacity: 1; -webkit-text-fill-color: #686b72; }
+@media (prefers-color-scheme: dark) {
+  .composer-shell[data-disabled="true"] { background: #393a3d; }
+  .composer-shell[data-disabled="true"] textarea:disabled { -webkit-text-fill-color: #b4b6bc; }
+}

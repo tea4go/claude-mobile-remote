@@ -1,3 +1,4 @@
+import { networkLimit } from './networkBudget'
 import { recordConnection, type ConnectionDetails } from '../debug/log'
 import { safeNetworkTarget } from './safeTarget'
 export { safeNetworkTarget } from './safeTarget'
@@ -42,14 +43,14 @@ export function pairingFailureText(stage: NetworkStage | undefined, code: Networ
 }
 
 const networkDebugText: Record<NetworkCode, string> = {
-  heartbeat_sent: '发送应用层 ping，等待 PC pong（5000 ms），不提交会话操作',
+  heartbeat_sent: `发送应用层 ping，等待 PC pong（${networkLimit(5000)} ms），不提交会话操作`,
   heartbeat_received: '收到匹配 Session 的 pong，双向链路探测成功；10 秒后再次探测',
-  heartbeat_timeout: '应用层 pong 等待超时（5000 ms），主动断开；待受理操作结果未知，需手动重连',
+  heartbeat_timeout: `应用层 pong 等待超时（${networkLimit(5000)} ms），主动断开；待受理操作结果未知，需手动重新连接`,
   heartbeat_unavailable: '已降级到旧版 PC 协议，无应用层心跳；静默断网仍可能依赖系统事件或操作超时发现',
-  network_offline: '系统报告网络离线，主动断开当前连接；保留配对，等待手动重连',
-  started: '创建 WebSocket，等待传输层连接建立（建连期限 8000 ms，总期限 15000 ms）',
-  socket_open: 'WebSocket 已打开，发送 hello 并等待鉴权响应（4000 ms）',
-  authenticated: 'hello_ack 鉴权成功，发送 subscribe 并等待首份 snapshot（4000 ms）',
+  network_offline: '系统报告网络离线，主动断开当前连接；保留配对，等待手动重新连接',
+  started: `创建 WebSocket，等待传输层连接建立（建连期限 ${networkLimit(8000)} ms，总期限 ${networkLimit(15000)} ms）`,
+  socket_open: `WebSocket 已打开，发送 hello 并等待鉴权响应（${networkLimit(4000)} ms）`,
+  authenticated: `hello_ack 鉴权成功，发送 subscribe 并等待首份 snapshot（${networkLimit(4000)} ms）`,
   ready: '已收到有效 snapshot，连接就绪，可以发送操作',
   connect_timeout: '建连期限已到，未收到 open；关闭本次尝试。检查目标可达性、路由、权限与防火墙',
   auth_timeout: '鉴权期限已到，未收到有效 hello_ack；连接终止',
@@ -58,11 +59,11 @@ const networkDebugText: Record<NetworkCode, string> = {
   command_timeout: 'PC 操作受理响应超时，连接终止；执行结果未知，禁止直接重复提交',
   socket_error: 'WebSocket error 事件，连接终止；WebView 未提供底层原因，不能据此判断 DNS/TCP/TLS/权限故障',
   constructor_error: 'WebSocket 构造失败，尚未建立连接；异常原文未采集',
-  socket_closed: '收到 WebSocket close 事件；不会自动重试，需手动重连或重新配对',
+  socket_closed: '收到 WebSocket close 事件；不会自动重试，需手动重新连接或重新配对',
   pairing_invalid: '服务端鉴权拒绝，配对无效或过期；需重新扫码',
   protocol_error: '协议解析、版本或会话状态校验失败，连接终止',
   cancelled: '客户端主动关闭连接，停止此连接的事件处理',
-  manual_retry: '用户触发重连，关闭旧连接并开始新的连接尝试',
+  manual_retry: '用户触发重新连接，关闭旧连接并开始新的连接尝试',
   protocol_retry: '服务端要求兼容协议，降级版本后重新连接；沿用原尝试总期限',
 }
 function closeCodeText(code: number): string {

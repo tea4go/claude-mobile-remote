@@ -1,226 +1,27 @@
 # HANDOFF.md — Claude Mobile Remote 当前交接
 
-更新于 2026-12-14。新会话阅读规则见 [AGENTS.md](AGENTS.md)。
+更新于 2026-12-16。新会话阅读规则见 [AGENTS.md](AGENTS.md)。本页严格控制在 60 行以内，旧记录已归档。
 
 ## 当前执行
 
-- **P4 SessionDetail iOS 验收通过**：用户确认八组反馈验证通过。815 项测试、生产构建、lint（50 条警告）、iOS 资源同步和无签名 Debug 编译通过。此前模拟页面核对了消息、输入栏、抽屉和工具详情滚动。[验证记录](docs/testing/2026-12-14-session-detail.md)。下一步按既定顺序同步 Harmony。
-
-- **iOS 原生 Markdown 预研**：已整理[选型对比与验证清单](docs/specs/2026-12-14-ios-native-markdown-research.md)，功能关键词和本地链接检查通过。未集成或真机验证，后续重点评估 iOS 15 兼容和 Mermaid 代码块替换。
-
-- **UED 状态简版**：已生成[独立设计稿说明](docs/specs/SessionDetail-UED.md)，对照完整规范核对标题、提示条及 Toast 示例。仅文档，待 UED 设计。
-
-- **SessionDetail 展示规范**：已记录[三端统一标准](docs/specs/2026-12-14-session-detail-status.md)及 D158，核对 37 个编号和文档路径。标题及待处理入口按 D159 调整，三端真机验收待完成。
-
-- **1.2.2 三端测试发包**：iOS 29 已获 Apple 接收并开始处理；Harmony 1000063 和 Android 16 已构建签名并验签归档。移动端 806 项、Harmony 164 项测试及 29 文件逻辑检查通过，三份产物 SHA-256 复核通过。按用户要求未检查后台；测试分发及真机验收待完成。[发包记录](docs/testing/2026-12-11-mobile-1.2.2-test-release.md)，产物及更新列表位于 `.local-tools/releases/20261211-v1.2.2-test/run/`。
-
-- **Harmony 真机安装**：当前源码隔离构建 Debug HAP 1000062，完整性、签名及 Profile 校验通过；保留数据覆盖安装并成功启动。真机交互及 PC 联调待复测。产物：`.local-tools/harmony-pc-parity/ccPocket-1000062-debug.hap`。
-
-- **12 月 11 日 iOS 问题5与 Harmony 问题3**：列表收到新会话或目录开始执行时自动展开对应目录；Harmony 在线进行中图标旋转。移动端列表 19 项测试、Harmony 164 项测试与 29 文件逻辑检查通过；用户确认验收通过。[记录](docs/testing/2026-12-09-pc-wide-ios-follow-up.md#12-月-11-日-ios-问题5与-harmony-问题3处理与验证)
-
-- **Harmony 真机安装**：当前源码隔离构建 Debug HAP 1000061，完整性、签名及 Profile 校验通过；保留数据覆盖安装并成功启动。真机交互及 PC 联调待复测。产物：`.local-tools/harmony-pc-parity/ccPocket-1000061-debug.hap`。
-
-- **Harmony 真机安装**：当前源码隔离构建 Debug HAP 1000060，完整性、签名及 Profile 校验通过；保留数据覆盖安装并成功启动。真机交互及 PC 联调待复测。产物：`.local-tools/harmony-pc-parity/ccPocket-1000060-debug.hap`。
-
-- **12 月 11 日 Harmony 新增真机反馈**：回复面板改为 iOS 分层（卡片外 Claude 图标、卡片内白底执行过程摘要、末尾单次 AI 提示、卡片下方模型与时间）；两级目录回前台不再刷新；详情分页恢复“离开顶部再进入才补页、贴顶需下拉 16vp”并让加载指示固定在顶部；首屏历史与晚到的完成态快照按唯一同文输入和 5 秒偏差合并。Harmony 159 项测试及 29 文件逻辑检查通过，未构建 HAP 或真机验证。[处理记录](docs/testing/2026-12-09-pc-wide-ios-follow-up.md#12-月-11-日-harmony-问题处理与验证)
-
-- **执行过程标题对齐 PC（2026-12-11）**：iOS 与 Harmony 统一为 `执行过程 · N 次工具调用 · M 个命令 · 改动 K 个文件 · F 个失败`，只显示非零项；工具按 `toolUseId` 去重，命令只统计 Bash，改动文件按成功编辑工具的预览首行去重。Harmony 补历史/追加实时消息改为只通知新增行（`onDataAdd`），减轻加载更多时的整屏闪动。移动端 805 项测试与类型检查、Harmony 162 项测试及 29 文件逻辑检查通过；未构建 HAP，闪动改善待真机确认。[处理记录](docs/testing/2026-12-09-pc-wide-ios-follow-up.md#12-月-11-日-ios-问题4-与-harmony-问题2-处理与验证)
-
-- **Harmony 真机安装**：当前源码隔离构建 Debug HAP 1000059，完整性、签名及 Profile 校验通过；保留数据覆盖安装并成功启动。真机交互及 PC 联调待复测。产物：`.local-tools/harmony-pc-parity/ccPocket-1000059-debug.hap`。
-
-- **12 月 11 日 iOS 三组问题同步 Harmony**：已补齐前台与下拉探测、目录下拉失败重连、离线图标占位、首屏去重与真实模型、执行中工具展示及发送后定位；详情保留手势分页，移除手动加载按钮。Harmony 149 项测试、29 文件逻辑检查、共享移动端 103 项针对性测试及 `go test -count=1 ./pcremote` 通过。本次未编译 HAP 或安装真机；复测场景见[本轮同步记录](docs/testing/2026-12-09-pc-wide-ios-follow-up.md#12-月-11-日-ios-三组问题同步-harmony)。
-
-- **12 月 9–11 日测试清单验收**：用户确认 [iOS 与 Harmony 测试记录](docs/testing/2026-12-09-pc-wide-ios-follow-up.md)内全部问题验证通过。相关移动端、共享服务及 WhaleTerm 宿主改动提交归档。
-
-- **iOS 问题3**：进行中工具行复用抽屉紧凑样式；发送文本或附件后定位到底部；列表缺少状态时用 complete.svg 占位。移动端 805 项测试、加强后的发送定位用例、生产构建和 iOS 资源复制通过。用户确认 iPhone 真机验收通过。
-
-- **会话目录中途变化误判只读（2026-12-11）**：会话中执行 `cd 子目录` 后，SDK 读到的 cwd 变成子目录，而目录仍按 transcript 所属项目显示；WhaleTerm 绑定历史会话时用 cwd 严格相等校验，导致手机订阅返回 `session_read_only`、只能看历史。已改为以 `GetSessionInfo` 在项目目录内命中 transcript 作为归属依据，移除 cwd 相等条件，并新增中途换目录的回归测试。WhaleTerm `backend/chat/claude` 与 `backend/pcremote` 测试通过。运行中的 WhaleTerm 需重建重启后手机复测。
-
-- **iOS 问题2**：配对页前台与下拉刷新、进行中工具动态展示、历史去重与真实模型、自动分页和 AI 标签间距已调整。WhaleTerm 已在路由登记、Client 就绪及正式 ID 绑定后主动通知。移动端 805 项测试、构建、iOS 资源复制和 WhaleTerm 两包回归通过。用户确认测试清单全部验证通过。
-
-- **12 月 11 日 iOS 列表与会话详情**：PC 目录补入宿主确认归属的活跃会话，手机前台定期重读，下拉失败后重连；历史与实时按同轮证据合并并保留较完整的正文。AI 标记每面板一次，最终回答上方显示分割线。移动端 803 项测试、生产构建、iOS 资源复制和 pcremote 测试通过。用户确认测试清单全部验证通过。
-
-- **12 月 11 日 Harmony 真机安装**：当前源码隔离构建 Debug HAP 1000058，完整性、签名及 Profile 校验通过；使用 HDC 保留数据覆盖安装并成功启动。真机界面及 PC 联调待用户复测。产物：`.local-tools/harmony-pc-parity/ccPocket-1000058-debug.hap`。
-
-- **12 月 11 日 Harmony 真机反馈**：已调整请求超时为 5 秒，后台保留 PC 页面，账号复核成功后重连。已同步 iOS 的详情缓存、按输入合并回复、压缩分隔和分页。Harmony 144 项测试、29 文件逻辑检查和 API 24 Debug HAP 编译及完整性校验通过。用户确认测试清单全部验证通过。
-
-- **iOS 1.2.2（28）TestFlight（2026-12-10）**：当前工作区隔离构建，移动端 800 项测试、lint（有警告）、生产构建、Xcode 归档及 App Store 签名校验通过。归档和 IPA 确认为 1.2.2（28）。Apple 于 21:24:38 确认上传成功并开始处理。按用户要求跳过 TestFlight 后台核对，处理完成及可安装状态未核对。产物与日志位于 `.local-tools/releases/20261210-ios-1.2.2-b28/`。[发包记录](docs/testing/2026-12-10-ios-1.2.2-testflight.md)。
-
-- **SDK 依赖基准**：本次发版按用户要求同步提交 go.mod 与 go.mod.base，两者均使用 claude-agent-sdk-go v0.1.9。go test -count=1 ./pcremote 通过。
-
-- **iOS 录屏复测**：详情首屏支持缓存预览与首批工具即时展示。普通上翻每次最多读两页，仍贴顶可再下拉一次或点按钮。移动端 800 项测试、生产构建和 iOS 资源复制通过；用户已完成 iPhone 复测：滚动加载正常，初始化白屏和加载缓慢均未再出现。
-
-- **iOS 问题6**：会话执行中，同一轮回复被拆成两块面板（执行过程+正文 / 只有执行过程）。原因是按 `requestId` 分组，而同一轮在历史与实时中的 `requestId` 不同。改为按用户输入划分一轮：两个输入或上下文压缩之间的所有 Claude 活动与正文属于同一块面板；同轮多段 `requestId` 使用摘要 + 分割线 + 正文布局，只保留一行摘要。工具活动记录自身轮次，抽屉加载详情不受合并影响。`tsc -b`、lint 和移动端 799 项测试通过，真机复测待用户。[测试记录](docs/testing/2026-12-09-pc-wide-ios-follow-up.md#12月10日-ios测试问题6-处理结果)。
-
-- **iOS 问题5**：会话详情贴顶补历史重做为 InfiniteScroll 的哨兵可见性模型——滚动区顶部 1px 哨兵，用 `IntersectionObserver` 观察，只有哨兵真正进入可视区才补一页；补页后锚点把哨兵顶出可视区，需再次进入才继续。取消滚动距离和手势轮次阈值，向下滚动或补位滚动不会触发。未直接使用 antd-mobile `InfiniteScroll`（其几何判定只覆盖列表末尾，顶部哨兵恒为真会连发）。加载指示器悬浮在顶部不占位，加载期间手动按钮禁用；`setupTests.ts` 提供可驱动 IO 替身。`tsc -b` 和移动端 797 项测试通过，真机复测待用户。[测试记录](docs/testing/2026-12-09-pc-wide-ios-follow-up.md#12月10日-ios测试问题5-处理结果)。
-
-- **iOS 问题4**：已安装 WhaleTerm 使用 SDK v0.1.8。相同会话使用该版本读取仅返回 3 行、0 条助手正文且无前页；改用修复 SDK 后最近页返回 8 行，含助手正文及前页游标，逐页核对共 2 个压缩边界。iOS 在边界显示“上下文已压缩”，支持离线缓存。一次到顶只取一页，离开顶部区域再返回才重新触发。SDK session、pcremote、移动端 796 项测试、生产构建及 iOS 资源复制通过。已使用本地依赖构建并验签独立 WhaleTerm 联调包（.local-tools/ios-compact-follow-up/WhaleTerm.app）。正式依赖发布、iOS 真机验收待完成。
-
-- **iOS 问题3**：指定会话跨越压缩边界，SDK 原先沿 parentUuid 回溯时丢失早期历史。SDK 工作区已修复 compact_boundary 的 logicalParentUuid 回溯。实测返回 1123 条 assistant 记录、595 条 user 记录，PC 历史最新 8 条含 1 条助手正文并带前页游标。顶部增加可见性监听，历史分页独立于操作锁；断网冷启动保留执行过程入口，工具输入输出和思考正文不落盘。SDK session、共享 pcremote 和移动端 794 项测试通过，生产构建及 iOS 资源复制通过。本地 go.mod 使用 SDK 工作区，正式 SDK 版本、WhaleTerm 重建及 iOS 真机联调待完成。
-
-- **iOS 问题2**：历史正文与工具按用户输入归入同一轮次；PC 目录发现通过 SDK 在工作目录及祖先目录定位历史所属项目；原生端按 PC、目录、会话保存已加载的问答文本，在线重读并更新，目录刷新、会话移除及删除 PC 时清理。离线只保存文本和消息元信息。共享 pcremote 测试及移动端 794 项测试通过，生产构建和 iOS 资源复制通过。待使用包含本次共享服务的 WhaleTerm 和更新后的 iOS 包真机联调。
-
-- **12 月 10 日 iOS 执行过程展示（2026-12-10）**：会话详情按 PC 单气泡结构重排 Claude 回复：同一轮次的文本、工具、思考和结果收进一块面板，折叠条件与 PC 一致（执行中超长过程、完成后有工具且有最终回答、未完成且长过程）；仅完成且成功时显示“最终回答”和分割线，摘要行点击仍打开原步骤抽屉。已完成轮次的结构不随会话是否正在执行变化。`tsc -b` 和移动端 793 项测试通过，真机与 Harmony 同步待处理。[测试记录](docs/testing/2026-12-09-pc-wide-ios-follow-up.md#12月10日-ios-问题处理)。
-
-- **设备授权文件移除（2026-12-10）**：PC 配对改为无状态 HMAC 令牌，只保留与 `pc-id` 同目录的 `pairing-key`，删除 `devices.json`、设备名和撤销接口；`devices.json` 在服务首次启动时删除。三端协议不变，升级后已配对手机需重新配对一次，之后永久有效。其他 GUI 宿主仍传旧设备库路径时会被识别并原地替换为密钥；共用 `hostinfo.PCID()` 与 `pcremote.DefaultPairingKeyPath()` 才能跨宿主复用配对。WhaleTerm「连接管理」只显示服务运行状态和在线连接数，独立 CLI 改为 `status` 命令。共享 `pcremote`、`hostinfo`、CLI Go 测试及 WhaleTerm `backend/pcremote` 测试通过；移动端与 ArkUI 未构建，真机复测待用户。[测试记录](docs/testing/2026-12-09-pc-wide-harmony-follow-up.md#设备授权文件移除2026-12-10)。
-
-- **1.2.1 三端测试发包（2026-12-09）**：iOS 27 已获 Apple 接收并开始处理；HarmonyOS 1000057 邀请测试 APP 和 Android 15 华为推送 APK 已签名验签并归档。共享移动端 791 项测试、Harmony 140 项测试及 29 文件逻辑检查、三包版本和完整性核验通过。更新列表、产物及 SHA256SUMS 位于 `.local-tools/releases/20261209-v1.2.1-test/run/`。TestFlight 测试组、两端后台分发和真机验收待确认。[发包记录](docs/testing/2026-12-09-mobile-1.2.1-test-release.md)。
-
-- **SDK v0.1.7（2026-12-09）**：`claude-agent-sdk-go` 已发布 v0.1.7，包含逐条消息 `timestamp` 与 `TranscriptTimestamp()`。本仓库 `go.mod` / `go.mod.base` 已升级到 v0.1.7，PC 历史时间读取使用 SDK 新接口。SDK 仓库 `main` 提交 `db20330`，tag 由用户完成发布；共享 `pcremote`、`hostinfo` 及 CLI 包测试通过。
-
-- **12 月 9 日 Harmony 真机问题 1–4（2026-12-09）**：设备授权改为永久有效并存入与 PC 身份同级的稳定目录，独立 CLI 与 WhaleTerm 共用，宿主启动时合并旧 WhaleTerm/QShell/`pc-devices.json` 中同一 PC 身份的设备授权；需重新构建 WhaleTerm 后生效，已丢失的授权仍需重新配对一次。Harmony 授权保存 `pcOS`，断开或冷启动仍显示原系统图标。详情距顶部 48vp 即自动加载更早历史，加载动画移到顶部居中。重命名会话弹窗“取消”改为描边次要按钮。Harmony 140 项测试、29 个文件检查、共享 `pcremote`/`hostinfo` Go 测试、CLI 包测试及 WhaleTerm 主程序编译通过；本机无 DevEco 工具链，ArkUI 编译与 HAP 未执行。设备授权部分已被 2026-12-10 的无状态方案取代。[问题记录](docs/testing/2026-12-09-pc-wide-harmony-follow-up.md#12-月-9-日-harmonyos-真机问题)。
-
-- **Harmony 真机安装（2026-12-09）**：当前源码隔离构建调试包 1000056，包完整性、签名和 Profile 校验通过；HDC 保留数据覆盖安装并启动成功。界面及 PC 联调待用户真机验收。
-
-- **12 月 9 日 iOS 问题同步 Harmony（2026-12-09）**：已同步目录尾段优先截断（含 Windows 路径）、PC 目录左滑内层圆角、首屏纯步骤页继续向前查询与居中补加载按钮、消息时间与回复厂商/模型/时间置底、移除步骤抽屉调试按钮，以及模型服务能力位、通知、读取/切换请求与输入栏单层面板。已读取认证 `modelServices` 能力位，收到 `model_services_changed` 时刷新面板。Harmony 逻辑测试 140 项和 29 个协议/状态文件检查通过；本机无 DevEco 工具链，ArkUI 编译与 HAP 构建未执行，真机与 PC 联调待用户验证。[同步记录](docs/testing/2026-12-09-pc-wide-harmony-follow-up.md)。
-
-- **12 月 9 日 iOS 测试问题2**：历史补加载按钮改为居中描边按钮；模型服务入口改为输入栏麦克风左侧的 choose-model 图标，抽屉改为单层列表，保留刷新、切换和桌面配置变化通知；消息时间统一为 yyyy-MM-dd HH:mm:ss，回复的厂商、模型和时间移到正文下方。缺少厂商的历史只显示模型和时间，未按当前配置回填。移动端 791 项测试、生产构建和 iOS 资源复制通过；真机样式与交互待复测。[测试记录](docs/testing/2026-12-09-pc-wide-ios-follow-up.md#测试问题2-处理)。
-
-- **12 月 9 日 iOS 跟进**：已接入项目配置优先、全局兜底的桌面模型服务切换、配置变化通知和手机单面板刷新。共享服务 Go 竞态、WhaleTerm 宿主包、SDK 历史测试、项目/全局配置模拟、移动端 786 项测试及生产构建通过，已复制 iOS 资源。指定会话全部 157 条记录有时间、81 条有模型、无提供商字段，无法追溯实际提供商。本地构建使用工作区依赖。待真机验证桌面与手机互切后的实际调用、目录和历史交互。[测试记录](docs/testing/2026-12-09-pc-wide-ios-follow-up.md)。
-
-- **iOS / Android 改名（2026-12-09）**：统一应用显示名为 ccPocket，核对极光和 TestFlight 的现有应用记录。本地名称和 Android 发包校验已更新，Web 构建及双端 cap copy 通过。用户已在 App Store Connect 将名称改为 ccPocket。edo 推送标题源码及测试已更新，push 和 notify-server 测试通过。已通过 SSH 6443 部署 edo，保留旧程序备份，服务及桥接 active，healthz 204。名称检查覆盖三端源码、原生资源及发包脚本，应用可见位置未发现旧名称；开发脚本、签名证书名称和历史资料保留旧文字。iOS TestFlight 构建与上传已增加归档和 IPA 名称校验，旧名称归档会被拒绝，6 项脚本测试通过。历史签名归档保留原样，改名需重新构建签名包。桌面名称和实际推送标题待真机验收，尚未发包。
-
-- **1.2.0 三端测试发包（2026-12-08）**：iOS 26 已获 Apple 接收并开始处理；HarmonyOS 1000055 邀请测试 APP、Android 14 华为推送 APK 已签名验签并归档。共享端 784 项测试、Harmony 135 项及 27 文件逻辑检查、三包完整性核验通过；修正一个已移除状态占位图标的旧测试断言。更新列表、产物和校验值位于 `.local-tools/releases/20261208-v1.2.0-test/run/`；TestFlight 测试组、两端后台分发及真机验收待完成。[发包记录](docs/testing/2026-12-08-mobile-1.2.0-test-release.md)。
-
-- **Harmony 真机安装（2026-12-08）**：当前源码隔离构建调试包 1.0.0（1000054），包完整性、签名及 Profile 校验通过；HDC 覆盖安装和启动成功，未卸载应用。登录及前后台行为待用户真机验收。
-
-- **Harmony 问题5**：恢复 PC 会话列表、详情和目录页的 Account Kit 拦截，后台时退出 PC 页面并在回到前台重新核验。135 项测试、27 个逻辑文件检查和 1000053 调试包构建验签通过；用户确认真机验证通过。
-
-- **Harmony 第一阶段验收（2026-12-08）**：用户确认同步第一阶段功能验证通过。
-
-- **Harmony 真机安装（2026-12-08）**：当前源码隔离构建调试包 1.0.0（1000052），包完整性、签名及 Profile 校验通过；HDC 覆盖安装和启动成功，未卸载应用。界面及 PC 联调待用户验收。
-
-- **Harmony 问题4**：Harmony PC 会话列表、详情、工作目录和子目录之间改用与 WireGuard 示例一致的原生栈式导航。展开目录按最新摘要重绘，反映标题、状态、删除和活动时间顺序。选择目录页调整导航栏、工具行、复选框及列表外圆角。待处理图标已与 iOS 逐字节核对。134 项测试、27 个逻辑文件检查、API 24 调试包 1000051 构建及验签通过。真机体验和 WhaleTerm 双端同步待用户安装验收。
-
-- **Harmony 真机安装（2026-12-08）**：当前源码隔离构建调试包 1.0.0（1000050），包完整性、签名和 Profile 校验通过；HDC 覆盖安装及启动成功，未卸载应用。界面和 PC 联调待用户验收。
-
-- **Harmony 问题3复修**：恢复内容左右留白，滚动区域延伸到屏幕边缘。工作目录页保留圆角，子目录使用直角分隔行。主机和会话侧滑改为图标操作并裁剪外侧圆角。133 项测试、27 文件检查和 1000049 调试包构建验签通过，真机视觉待用户复测。
-
-- **Harmony 真机安装（2026-12-08）**：当前源码隔离构建调试包 1.0.0（1000048），包完整性、签名和 Profile 校验通过；HDC 覆盖安装及启动成功，未卸载应用。界面及 PC 联调待用户验收。
-
-- **HarmonyOS 12 月 8 日问题3**：调整列表间距、状态图标、侧滑与重命名弹窗，目录页面样式和转场；移除定时轮询并保留列表状态，手输配对请求六位码。133 项测试、27 文件逻辑检查、API 24 Debug 构建及签名/Profile 校验通过；1000047 测试包待用户自行安装，视觉、前后台及双端联调待真机验收。
-
-- **问题23**：移除 PC 会话列表状态未同步时的时钟占位字符，保留图标对齐空间；真实状态到达后显示相应图标。列表 18 项测试、生产构建和 iOS 资源复制通过；待 iPhone 真机验证刷新过程。
-
-- **Harmony 真机重新安装（2026-12-08）**：当前源码隔离构建调试包 1.0.0（1000046），签名、Profile 和包完整性校验通过；HDC 覆盖安装及启动成功，未卸载应用。界面和 PC 联调待用户验收。
-
-- **HarmonyOS 12 月 8 日问题2**：按最新 iOS 截图调整三个页面，同步问题12–22涉及的配对、列表刷新、历史与改名交互。133 项测试和 27 个逻辑文件检查通过，API 24 Debug 包 1000045 已构建并通过签名和 Profile 校验。用户自行安装，待三页视觉、前后台及 WhaleTerm 双端联调。
-
-- **问题22**：手机改名后通知 WhaleTerm 更新列表和已打开会话标题；PC 目录会话按最新活动重新排序。移动列表 17 项测试、生产构建与 iOS 资源复制、WhaleTerm 适配包测试及 Vue 组件编译通过；services 包关闭 vet 编译通过，常规 vet 因既有格式错误失败，桌面 ESLint 缺少配置文件。待更新两端并在 iPhone 与 WhaleTerm 联调验收。
-
-- **宿主标题总结**：WhaleTerm 已接入翻译模型总结本地会话，失败回退 suggestTitle，结果通过 title_suggested 事件发送给请求手机。共享服务竞态、WhaleTerm 适配及移动协议测试通过，iOS 资源已同步，PC 测试包已验签。真实模型及 iPhone 联调待验收。
-
-- **问题21**：已核实标题来自近期消息的句子摘取。机器人按下时保留输入焦点，等待中可继续编辑。恢复主机名下方脱敏 Token，缩小主机标题下方间距。30 项页面测试、生产构建及 iOS 资源复制通过，待 iPhone 验证键盘与布局。
-
-- **问题20**：PC 本地从近期对话提取最多 40 字的候选标题，空会话返回“新会话”。已移除额外 Claude 查询。主机图标改为透明背景 44px，右侧地址和状态标签上下对齐。PC 竞态测试、移动端 14 项页面测试、生产构建、iOS 资源同步及 WhaleTerm 测试包验签通过。待 iPhone 联调。 PC 包位于 /private/tmp/whaleterm-issue20.HErWah/WhaleTerm.app。
-
-- **问题19**：本机 8766 端口运行的 WhaleTerm 构建早于标题功能。已独立构建并验签新版 PC 测试包。未知系统显示通用电脑图标，主机标题与状态顶部对齐，生成失败按原因提示。33 项移动端测试、PC 竞态测试、生产构建与 iOS 资源同步通过。合成对话调用真实 Claude 收到企业客户端限制 403，待获授权环境与 iPhone 联调。
-
-- **问题18 标题建议**：已实现机器人按钮，PC 使用最近 16 条历史提炼候选，空会话返回“新会话”，保存沿用原改名流程。PC 包测试、移动端 30 项测试、生产构建与 iOS 资源复制通过。待更新 PC 服务和手机后验证实际 Claude 输出与保存。
-
-- **问题18**：已调整列表导航标题、主机标题字号与系统图标，配对或重连后获取系统类型。33 项移动端测试、PC 服务竞态测试和生产构建通过，已同步 iOS 资源。待两端更新后真机验收。AI 标题按要求先分析，建议 PC 返回候选标题，空会话直接使用预制标题。
-
-- **Harmony 真机安装（2026-12-08）**：当前源码隔离构建调试包 1.0.0（1000044），签名和 Profile 校验通过；HDC 覆盖安装及 EntryAbility 启动成功，未卸载数据。签名时需设置 JDK ZIP64 兼容选项；实际界面及 PC 联调待用户验收。
-
-- **问题17**：手机输入 IP 后主动请求 WhaleTerm 弹出六位验证码，验证后沿用扫码的 PC 授权与目录同步。已验证扫码后再次签发手输码、一次性使用及二维码独立性。21 项移动端测试、PC 服务竞态测试、WhaleTerm 后端测试与弹窗组件编译通过，已构建并同步 iOS 资源。待更新两端后由 iPhone 真机复测。
-
-- **HarmonyOS 12 月 8 日问题1**：本机 WhaleTerm 握手实测：目标 IP 来源省略端口或有两个 Origin 时返回 403。Harmony 改用系统默认握手，PC 服务增加目标 IP 无端口来源兼容。PC 竞态测试、Harmony 131 项测试及 27 文件逻辑检查通过。API 24 调试包 1000043 构建、签名和校验通过。HDC 未发现设备，待更新 WhaleTerm 及手机后扫码验证；原失败请求头尚未取得。
-
-- **问题16**：HTTP 查询失败时，手机通过扫码所用的 PC WebSocket 获取电脑标识，再用八位码配对并读取目录。35 项移动端测试、PC 服务与 CLI 竞态测试、生产构建及 iOS 资源复制通过。待使用包含此次服务更新的 WhaleTerm 和 iPhone 真机复测。
-
-- **iOS 功能验收（2026-12-08）**：用户确认功能验证完毕。问题 12–15 的真机验收已完成。
-
-- **问题15**：首次进入会话列表及停留在列表回到前台时显示刷新。连接正常时，详情和目录选择页回到前台保留当前连接。列表按本次 PC 页面保存目录展开状态及滚动位置。30 项定向测试、生产构建和 iOS 资源复制通过，用户已确认 iOS 功能验证完毕。
-
-- **问题14**：已清除会话卡片间的阴影并移除详情页“刷新历史”。目录浏览调整了滚动区域、箭头、路径输入框、底部按钮与加载指示，重连期间保留目录页面及浏览路径。14 项 PCRemotePage 测试、生产构建及 iOS 资源复制通过。用户已确认 iOS 功能验证完毕。
-
-- **问题12/13 联动**：已移除移动端目录定时轮询。WhaleTerm 在执行开始、结束、审批变化及会话改名、删除后通知已认证的订阅设备；列表合并通知后读取目录，在详情期间收到变化则返回列表时刷新。首次连接、重连与恢复前台仍同步。共享服务 WebSocket 和竞态测试、WhaleTerm 的 claude 与 pcremote 包测试、移动端 17 项定向测试及生产构建通过，已同步 iOS 资源。用户已确认 iOS 功能验证完毕。
-
-- **iOS 问题13**：已修复目录选择转场、路径省略和卡片圆角，增加隐藏目录筛选，调整在线目录轮询与超时。14 项页面测试、生产构建及 iOS 资源复制通过，用户已确认 iOS 功能验证完毕。
-
-- **12月8日 iOS 问题12**：修复扫码导航、列表布局和状态更新、详情顶部加载及工具密集历史分页。13 项页面测试与生产构建通过，已同步 iOS 资源，用户已确认 iOS 功能验证完毕。
-
-- **iOS 1.1.9 TestFlight（2026-12-07）**：用户确认后台最新构建号为 24；779 项移动端测试、lint（有警告）、生产构建、Release 归档、App Store 导出及 1.1.9（25）签名和资源校验通过。17:27 Apple 确认上传成功并开始处理；处理完成、测试组关联及可安装状态尚未验证。[发包记录](docs/testing/2026-12-07-ios-1.1.9-testflight.md)。
-
-- **非 Harmony 改动提交（2026-12-07）**：PC 目录浏览、iOS／Android 共享界面及相关决策已提交 `56f8612`；移动端定向 15 项测试、生产构建和 PC 服务及 CLI Go 测试通过。修正目录浏览决策编号为 D149；Harmony 代码和涉及 Harmony 的历史发包记录删除保留工作区。`docs/` 本地资料继续沿用忽略规则，Harmony 真机复测见下条。
-
-- **Harmony 问题 2（2026-12-07）**：用户指出旧版已有 Origin 兼容问题；回查 [11 月交接归档](docs/HANDOFF-archive-2026-11-25.md) 后，为 PC 扫码配对、目录重连和改址认证统一显式设置服务已接受的 Origin，并补错误码与日志横向滚动。131 项测试、27 文件逻辑检查、API 24 Debug 构建和验签通过；1000042 已覆盖安装。真实扫码、Origin 是否为本次失败原因及横向滚动待手机复测。今后排查 Harmony 连接先回查归档中的 Origin 与切网经验；[问题记录](docs/testing/2026-12-07-pc-wide-harmony-follow-up.md)。
-
-- **Harmony 扫码连接与日志问题（2026-12-07）**：扫码后先认证并保存授权，失败留在配对页；补齐 PC 连接诊断并默认显示 INFO。131 项测试、27 个逻辑文件检查、API 24 Debug 编译、签名及 Profile 校验通过；1000040 已覆盖安装到手机并核对版本。扫码及真实目录加载待用户复测，原连接失败的具体原因尚未确认。[问题记录](docs/testing/2026-12-07-pc-wide-harmony-follow-up.md)。
-
-- **Harmony 问题清单关联**：已建立 Harmony 与 iOS 测试问题记录的相互链接，并在交接页提供 Harmony 入口；仅修改文档。
-
-- **Harmony 测试包安装（2026-12-07）**：手机连接后，通过 HDC 覆盖安装已编译签名的 1000039 测试包成功，设备包信息确认版本 1.0.0（1000039）；未进行界面操作或 PC 联调，待用户真机验收。
-
-- **Harmony 对齐 iOS 问题 1–11 和全目录选择**：已复核原生入口，修复复扫授权、改址校验、目录上下级浏览与新目录空会话、列表状态、历史定位、缓存清理和诊断。130 项测试、27 个逻辑文件检查、API 24 Debug 编译、1000039 测试包验签通过。HDC 未发现设备，本轮未安装；下一步使用签名包与当前 WhaleTerm 联调。[逐项验收与测试包记录](docs/testing/2026-12-07-harmony-pc-parity.md)。用户已确认 iOS 目录选择通过。
-
-- **iOS 目录选择验收修复**：用户反馈旧弹窗仅列历史目录。已改为全页导航，WhaleTerm 实际宿主已启用浏览，本机 go.mod 指向当前 remote-cli。移动页面 13 项测试（含返回父目录再选子目录）、WhaleTerm 适配包测试、生产与 iOS 模拟器构建通过。用户已确认功能通过。
-
-- **纠正 WhaleTerm 错误包路径（2026-12-07）**：三个导入已改回已有 `pcremote`，共享包补齐成功配对和认证重连计数及测试。共享包测试、WhaleTerm 适配包编译和使用临时 modfile 的 `go mod tidy` 通过；真机未验证。WhaleTerm 本地仍有 `backend/pcremote/protocolserver` 副本和注释掉的 replace，未再作为依赖使用，暂予保留以免删除现有文件。
-
-- **Standalone PC 目录浏览（2026-12-07）**：已实现已配对 Standalone 的按权限浏览、路径跳转及无历史目录新建，沿用 cc-haha 的最近目录和逐级浏览交互。Go 全量测试（临时 modfile 使用本地 SDK）、移动端 779 项测试、生产构建和 iOS 模拟器构建通过。待 iPhone 联调操作与实际 Claude cwd，Android 共享界面待设备验证，HarmonyOS 待接入。见[验证记录](docs/testing/2026-12-07-standalone-directory-browsing.md)。
-
-- **修正 WhaleTerm PC 服务接入（2026-12-07）**：已恢复直接引用 remote-cli 的 `pcremote`，移除多余嵌套模块配置，将配对计数、认证后更新设备名和旧名称存储兼容合入共享包。共享包与 WhaleTerm 定向 Go 测试通过，WhaleTerm 使用其现有本地替换的临时 modfile 执行 `go mod tidy` 通过，两仓库 `git diff --check` 通过。原副本备份在 `/private/tmp/whale-protocolserver-backup.TgK7rB/protocolserver`；真实设备联调未验证。
-
-- **PC 配对设备名称（2026-12-07）**：配对请求可选传设备名称，公共服务兼容旧授权文件并向宿主提供 `Devices()`；iOS 取系统名称、Android 和 Harmony 取型号，浏览器使用通用名称。PC 服务配对、重启及旧存储测试，WhaleTerm 使用临时本地依赖的 pcremote 测试，移动端定向测试与生产构建、iOS 模拟器构建、Android Java 编译、Harmony 126 项测试及逻辑检查通过。Harmony SDK 构建因工具链当前未挂载未完成，三端真机配对未验证。WhaleTerm 当前依赖发布版 remote-cli，正式联调需更新依赖或配置本地替换；旧授权不会自动补名称，需重新配对。
-
-- **远程会话权限修复（2026-12-07）**：WhaleTerm 远程适配区分本次与本会话允许，SDK 回调复制建议并限定为 session，缺少建议时拒绝；三端协议不变。定向回归测试及 WhaleTerm `git diff --check` 通过。相关包全量测试有 3 项失败：两个队列同步测试报 `session unavailable`，`TestRespondPermissionBroadcastsResolution` 报 `sink got []`，单独重跑仍失败，原因待查；真实手机与 Claude 联调尚未验证。下一步更新 WhaleTerm 后用手机验证本次与本会话审批效果，并排查上述测试失败。
-
-- **Harmony 真机安装（2026-12-07）**：T7 上 6.1.1 / API 24 工具链检查通过；修复 `PCCatalogPage` 的 ArkTS 初始化和组件方法命名错误后，当前源码 Debug HAP 构建通过。126 项测试、27 个逻辑文件检查及 `git diff --check` 通过。隔离副本使用 1.0.0（1000038）构建并以既有 team-debug-1028 材料签名，ZIP、华为验签和 Profile 比对通过；手机 `hdc install -r` 返回安装成功，查询版本为 1000038，EntryAbility 启动成功。测试包位于 `/private/tmp/cmr-harmony-device-20261207/device-signed.hap`，SHA-256 为 `0c10a1e12d42b4efbe27952d19b1de92e298ab0f6efb9eccd40890700b9951fa`。源工程版本未改，未卸载数据。实际界面和 PC 联动尚待真机验收，不能据此认定 iOS 问题 1–11 已全部验收完成。
-
-- **Harmony PC 功能移植进行中**：已接入 PC 扫码和验证码配对、HUKS 授权保存、电脑探测及编辑、目录缓存与刷新、会话新建/改名/删除、历史分页和实时订阅，并复用原生会话页的附件、录音、审批、队列和工具详情。新增首次历史与订阅排序、历史/实时去重、前后台重连、草稿缓存及旧缓存迁移等处理。Harmony 自动测试 124 项及 26 个逻辑文件检查通过；这些检查不覆盖 ArkUI 编译或设备操作。
-
-- **未完成及下一步**：已补齐目录及会话按最近活动排序、纯工具执行时的停止和队列干预目标、PC 页面边缘返回，以及删除缓存清理；新建空会话不再先查询尚不可用的历史。仍须按 iOS 问题 1–11 逐项复核，重点验证历史滚动与定位、导航手势、刷新交互、原生媒体及 PC 双向同步；工具链及真机安装结果见上条，目前不能认定移植全部验收完成。
-
-- **Android 与 HarmonyOS 第一阶段同步进行中**：Android 已开放共享的 PC 配对、目录和会话功能，首次启动清理旧缓存；移动端 777 项测试、Android/iOS 导航定向测试、生产构建和 Android debug 编译通过，尚未真机联调。HarmonyOS 已开始移植，当前覆盖范围见上条；旧功能 119 项测试及逻辑检查通过，不代表新版已完成。本机未发现原记录的 Harmony 工具链路径。下一步实现 HarmonyOS PC 级功能并完成 SDK 构建及两端真机验收。
-
-- **iOS 1.1.8（24）TestFlight**：777 项移动端测试、lint（有警告）、生产构建、Release 归档、分发签名及版本与资源核对通过。2026-12-04 17:03 Apple 确认上传成功并开始处理；后台处理完成、测试组关联和可安装状态尚未核实。详见[发包记录](docs/testing/2026-12-04-ios-1.1.8-testflight.md)。
-
-- **第一阶段 iOS 功能测试**：用户确认测试已结束。各轮修复和自动验证见下方记录，设备端逐项复测结果以测试记录为准。
-
-- **iOS 测试问题11**：已修复 PC 历史工具调用和结果被丢弃的问题。Go 测试、移动端相关 37 项测试和生产构建通过，已同步 iOS 资源。待更新 WhaleTerm 和 iPhone 后，重新进入已有会话复测步骤及详情。
-
-- **iOS 测试问题10**：已修复图片预览和历史恢复、桌面删除刷新、步骤抽屉与工具详情、取消后的子任务计时及列表时间。776 项移动端测试、生产构建及两端相关 Go 测试通过，已同步 iOS 资源。待新版 WhaleTerm 与 iOS 真机联调。
-
-- **iOS 测试问题9**：已按 PC 目录清理失效缓存，恢复图片、发送状态及队列操作，WhaleTerm 接入桌面激活和后台任务审批归属。776 项移动端测试及共享服务、WhaleTerm 相关 Go 测试通过，移动端生产构建、iOS 资源复制和 WhaleTerm 编译成功。待两端使用本轮代码真机联调。
-
-- **iOS 测试问题8**：已说明缓存会话来源并修正在线状态，补齐 HTTP 服务查询、PC WebSocket 请求和宿主诊断日志。776 项移动端测试与生产构建通过，已同步 iOS 资源，待真机复测。
-
-- **iOS 测试问题7**：两个入口均在创建成功时更新列表；PC 服务按创建时间返回空会话，WhaleTerm 支持删除未发消息的草稿。776 项移动测试、生产构建和两端相关 Go 包测试通过，已同步 iOS 资源。待真机与更新后的桌面端联调。
-
-- **iOS 测试问题6**：已修复详情边界重复定位，移除列表标题箭头，并统一刷新指示器位置。776 项移动测试与生产构建通过，已复制 iOS 资源，待真机复测。
-
-- **iOS 测试问题5**：已修复详情滚动、前台重连和目录交互，改名与删除接入 WhaleTerm。移动端 776 项测试、iOS 模拟器构建及两端 Go 测试通过，真机复测待验。
-
-- **iOS 测试问题4**：已修复详情首屏定位、历史分页阅读位置及列表状态缺失。775 项移动测试、生产构建和 iOS 模拟器构建通过；真机滚动手感与桌面状态对照待验。
-
-- **开发规则调整**：已移除日常开发逐环节确认、任务复述及固定进展说明的约束，明确自主推进与用户决策边界。本次仅改文档，差异检查通过。
-
-- **iOS 1.1.7（23）TestFlight**：已上传，Apple 确认收到并开始处理。包含当前 PC 级服务客户端及三轮 iOS 修复。774 项移动测试、lint（有警告）、生产构建、Release 归档、分发签名及包内版本校验通过。待后台处理完成后在真实 iPhone 安装并与 WhaleTerm 联调。见[发包记录](docs/testing/2026-12-03-ios-1.1.7-testflight.md)。
-
-- **iOS 测试问题3**：8 项已修复。774 项移动测试、生产及 iOS 模拟器构建、安装、启动通过。模拟器用测试数据测得六个转场的中间位置，45 条会话滚到底时新建按钮位置稳定。下一步在真实 iPhone 和 WhaleTerm 上验收刷新期间左滑与进入详情、编辑保存及固定按钮。见[第三轮记录](docs/testing/2026-12-03-pc-wide-ios-follow-up.md#第三轮修复与验证)。
-
-- **下一步验收**：在实际 WhaleTerm 点击「PC 远程」，检查自动启动和出码、双标签切换、关闭后重开、连接管理，再用 iPhone 扫码完成 iOS 第二、三轮复测。
-- **WhaleTerm 配对弹窗**：复用旧版布局和「扫码配对」「连接管理」。连接管理可刷新、撤销、停止，并在停止后指定地址启动。Vue 编译与模拟 Wails 流程通过，桌面和手机扫码待验。改动在 WhaleTerm 工作区，尚未提交。
-- **iOS 测试问题2**：PC 卡片恢复刷新、测试和左滑删除本机配对，显示 IP 与按活动排序的目录。会话页使用 ccPocket 标题、单行状态、下拉重连及原导航手势。移动端 770 项、生产构建和 iOS 模拟器构建、安装、启动通过。remote-cli 已本地提交 `e027d32`。详见[测试清单](docs/testing/2026-12-03-pc-wide-ios-follow-up.md#测试问题2)。
-- **文档整理**：启动必读缩为 AGENTS 与本页。历史交接完整保存在本地归档，新增按任务查阅入口。本轮仅验证文档。
-
-## 待验收与依赖
-
-- **新版 PC 服务**：检查换 IP 保持原授权、自动或下拉重连、目录省略号、返回手势、真实 Claude 原 ID 持久化、活跃轮次历史重叠、原生媒体和桌面双向状态。按[测试清单](docs/testing/2026-12-03-pc-wide-ios-follow-up.md)逐项记录；Android 待真机验收，HarmonyOS 待移植。
-- **第 2.5 项**：测试问题5已接入宿主改名和删除方法，待使用测试会话验收。
-- **SDK 依赖**：已升级到 `claude-agent-sdk-go v0.1.7`，`go.mod.base` 同步；本机 `go.mod` 不含本地替换。下载依赖时若 `sum.golang.org` 超时，使用 `GOPROXY=direct GOSUMDB=off`。
-- **旧协议兼容**：继续跟踪移动端重连消息顺序问题。v17 改造曾暂停并回退，恢复前重新确认方案。旧端真机复测涉及离线冷启动、锁屏续答、工具详情、旧 PC 降级和 VPN 门禁，详见归档与对应测试记录。
-- **分发**：Android 13 和 HarmonyOS 1000037 测试包已签名归档，待后台分发和设备验收。HarmonyOS 正式包、隐私入口和设备类型的验收按[正式发包手册](docs/harmony-release.md)及归档跟踪。[1.1.6 发包记录](docs/testing/2026-12-02-mobile-1.1.6-test-release.md)
+- **P4 iOS 列表4 真机验收通过**（[12-16 问题清单](docs/testing/2026-12-16-mobile-test-result.md) · [验收记录](docs/testing/2026-12-16-ios-list4-check.md)）。用户已确认 iPhone 真机复测通过：首页/列表/详情/目录按 D160 保持 1.5s 网络与唤醒预算、前台状态延续、只要失败必弹 Toast、每次回前台失败均弹一次、半开连接 0ms 接力无闪烁。
+- **P4 Android 共享端同步**：代码已与 iOS 列表 4 对齐（共用 `apps/mobile/src/`），下一步打包验证。
+- **P4 HarmonyOS 同步待启动**：下一步按 [DECISIONS.md](DECISIONS.md) D160（含列表 2–4 补充：1.5s 预算、前台状态延续、失败必弹、每次回前台失败均弹 Toast）同步至 `apps/harmony/`。
+
+## 依赖与发版现状
+
+- **SDK 依赖**：`go.mod` / `go.mod.base` 均使用 `claude-agent-sdk-go v0.1.9`；拉取依赖若 `sum.golang.org` 超时使用 `GOPROXY=direct GOSUMDB=off`。
+- **最近发包**：iOS `1.2.4 (31)` TestFlight 已上传（[记录](docs/testing/2026-12-15-ios-1.2.4-testflight.md)）；Harmony 最近真机 Debug 包为 `1000069`（`.local-tools/harmony-pc-parity/`）；Android 最近 Debug 包为 `apps/mobile/android/app/build/outputs/apk/debug/ClaudeMobileRemote.apk`（`1.1.1 (8)`，不含列表 1–4 改动）。
+- **未解决旧项**：WhaleTerm 侧 `backend/pcremote` 权限测试有 3 项历史失败待查（详见 12-16 归档）。
 
 ## 按任务回查
 
 | 需要了解 | 查阅 |
 | --- | --- |
-| PC 配对、目录、历史、续聊 | [PC 级设计](docs/specs/2026-12-03-pc-wide-remote-service-design.md)、[实施计划](docs/plans/2026-12-03-pc-wide-remote-service-plan.md)、D144–D147 |
-| iOS 当前问题和复测步骤 | [iOS 第二轮测试清单](docs/testing/2026-12-03-pc-wide-ios-follow-up.md) |
-| HarmonyOS 当前问题和复测步骤 | [HarmonyOS 测试问题清单](docs/testing/2026-12-07-pc-wide-harmony-follow-up.md)、[功能复核与真机验收](docs/testing/2026-12-07-harmony-pc-parity.md)、[12 月 9 日 iOS 问题同步](docs/testing/2026-12-09-pc-wide-harmony-follow-up.md) |
-| 旧版与发布的详细执行记录 | [2026-12-03 快照](docs/HANDOFF-archive-2026-12-03.md)、[2026-11-25 快照](docs/HANDOFF-archive-2026-11-25.md)、[早期归档](docs/HANDOFF-archive.md) |
-| 旧版遗留事项 | 快照内搜索「待验收与后续」「重连」「HarmonyOS」或对应阶段、版本。包括图片重启恢复、SDK 超限、Intel Mac、旧版 PC 标识和断线 replay。 |
+| 当前 12-16 测试问题与验收 | [12-16 问题清单](docs/testing/2026-12-16-mobile-test-result.md)、[列表4验收](docs/testing/2026-12-16-ios-list4-check.md)、[列表3记录](docs/testing/2026-12-16-ios-list3-check.md) |
+| 新版 PC 级设计与有效决策 | [PC 级设计](docs/specs/2026-12-03-pc-wide-remote-service-design.md)、[DECISIONS.md](DECISIONS.md)（D144–D160） |
+| 详情状态展示规范 | [三端统一标准](docs/specs/2026-12-14-session-detail-status.md)、[UED 简版](docs/specs/SessionDetail-UED.md) |
+| 历史交接归档（按需 grep，勿通读） | [2026-12-16](docs/HANDOFF-archive-2026-12-16.md)、[2026-12-03](docs/HANDOFF-archive-2026-12-03.md)、[2026-11-25](docs/HANDOFF-archive-2026-11-25.md)、[早期归档](docs/HANDOFF-archive.md) |
+| D1–D143 历史决策归档 | [DECISIONS-archive-D1-D143.md](docs/DECISIONS-archive-D1-D143.md) |
 
-`docs/` 沿用本地忽略规则。新克隆按需从已有工作区取得相关资料。快照保留原文，内部相对路径按仓库根目录解释。
+`docs/` 沿用本地忽略规则。归档文件保留原文，按需用关键词搜索定位，不要整文件读入上下文。

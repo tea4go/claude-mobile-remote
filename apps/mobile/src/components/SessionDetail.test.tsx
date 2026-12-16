@@ -147,7 +147,7 @@ describe('SessionDetail：基本渲染', () => {
     expect(screen.queryByRole('button', { name: '到底部' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '到顶部' })).toBeNull()
   })
-  test('状态和重连固定在标题栏，消息使用全宽滚动区，输入栏固定在滚动区外', () => {
+  test('状态和重新连接固定在标题栏，消息使用全宽滚动区，输入栏固定在滚动区外', () => {
     render(
       <SessionDetail
         record={record()}
@@ -196,6 +196,7 @@ describe('SessionDetail：基本渲染', () => {
     )
 
     expect(screen.getByText('会话 session-')).toBeInTheDocument()
+    expect(screen.queryByPlaceholderText('设备离线，无法继续对话')).toBeNull()
     expect(screen.getByText('已连接')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '发送' })).toBeInTheDocument()
   })
@@ -326,8 +327,8 @@ describe('SessionDetail：交互', () => {
   })
 })
 
-describe('SessionDetail：错误与重连', () => {
-  test('断开时显示重连按钮并回调', () => {
+describe('SessionDetail：错误与重新连接', () => {
+  test('断开时显示重新连接按钮并回调', () => {
     const onReconnect = vi.fn()
     render(
       <SessionDetail
@@ -351,7 +352,7 @@ describe('SessionDetail：错误与重连', () => {
     expect(onReconnect).toHaveBeenCalledOnce()
   })
 
-  test('配对失效时提示更换配对并隐藏重连', () => {
+  test('配对失效时提示更换配对并隐藏重新连接', () => {
     render(
       <SessionDetail
         record={record()}
@@ -443,7 +444,7 @@ describe('SessionDetail：错误与重连', () => {
   })
 })
 
-test('PC 详情断线隐藏过期轮次并提供重连，恢复后显示实时状态', () => {
+test('PC 详情断线隐藏过期轮次并提供重新连接，恢复后显示实时状态', () => {
   const props = {
     record: record(), state: connectedState({ turnStatus: 'running' }), turnStatus: 'running',
     pairingInvalid: false, cancelTarget: null, onResolveAction: noop, onCancelTurn: noop,
@@ -451,17 +452,24 @@ test('PC 详情断线隐藏过期轮次并提供重连，恢复后显示实时�
   }
   const pc = { address: 'localhost', directory: '/project', name: '开发机', readOnly: false }
   const view = render(<SessionDetail {...props} pc={{ ...pc, connection: '已断开' }} />)
+  expect(screen.getByPlaceholderText('设备离线，无法继续对话')).toBeDisabled()
+  const attachment = screen.getByTestId('attachment-toggle')
+  expect(attachment).toBeDisabled()
+  expect(attachment.closest('.composer-shell')).toHaveAttribute('data-disabled', 'true')
   const settings = screen.getByRole('button', { name: '开发机' })
   expect(settings.textContent).toBe('开发机')
   fireEvent.click(settings)
   expect(screen.getByText('已断开')).toBeInTheDocument()
-  expect(screen.getByText('待同步')).toBeInTheDocument()
-  expect(screen.getByText('计划')).toBeDisabled()
-  fireEvent.click(screen.getByRole('button', { name: '重连' }))
+  expect(screen.getByText('已中断')).toBeInTheDocument()
+  expect(screen.queryByText('权限模式')).toBeNull()
+  fireEvent.click(screen.getByText('会话设置').parentElement!.querySelector('button')!)
   expect(props.onReconnect).toHaveBeenCalledOnce()
   view.rerender(<SessionDetail {...props} pc={{ ...pc, connection: '已连接' }} />)
+  expect(attachment).toBeEnabled()
+  expect(attachment.closest('.composer-shell')).toHaveAttribute('data-disabled', 'false')
   expect(settings.textContent).toBe('开发机')
+  expect(screen.queryByPlaceholderText('设备离线，无法继续对话')).toBeNull()
   expect(screen.getByText('已连接')).toBeInTheDocument()
   expect(screen.getByText('运行中')).toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: '重连' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '重新连接' })).toBeNull()
 })

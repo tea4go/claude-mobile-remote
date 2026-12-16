@@ -45,7 +45,7 @@ function toggleMultiSelect(values: Array<string>, label: string): Array<string> 
 }
 
 function optionBackground(selected: boolean): Resource {
-  return selected ? $r('app.color.surface_selected') : $r('app.color.surface')
+  return selected ? $r('app.color.surface_blue') : $r('app.color.page_bg')
 }
 
 @Component
@@ -63,6 +63,7 @@ export struct PendingSummary {
   onSubmitAnswers: () => void = () => {}
   onCancelTurn: (requestId: string) => void = () => {}
 
+  @State private current: number = 0
   private toolApprovalAction(): ToolApprovalPendingAction | null {
     if (this.pendingAction !== null && this.pendingAction.kind === 'tool_approval') {
       return this.pendingAction
@@ -103,40 +104,32 @@ export struct PendingSummary {
   @Builder
   private buildToolApproval(action: ToolApprovalPendingAction): void {
     Column({ space: 10 }) {
-      Text('Claude 请求使用工具')
-        .fontSize(14)
-        .width('100%')
-
-      Text(action.toolName)
-        .fontSize(16)
-        .fontWeight(FontWeight.Medium)
-        .width('100%')
-
+      Text('Claude 请求使用工具：' + action.toolName).fontSize(15).fontWeight(FontWeight.Medium).width('100%')
       if (action.preview.length > 0) {
         Text(action.preview)
           .fontSize(13)
           .width('100%')
           .padding(10)
-          .backgroundColor($r('app.color.surface_subtle'))
-          .borderRadius(8)
+          .backgroundColor($r('app.color.surface'))
+          .borderRadius(12)
       }
 
       Column({ space: 8 }) {
-        Button('本次允许', { type: ButtonType.Normal }).width('100%').height(44).fontSize(14).fontColor($r('app.color.primary')).backgroundColor($r('app.color.surface_blue')).borderRadius(8)
+        Button('本次允许', { type: ButtonType.Normal }).width('100%').height(46).fontSize(16).fontColor(Color.White).backgroundColor($r('app.color.primary_fill')).borderRadius(12)
           .enabled(this.actionEnabled)
           .onClick(() => {
             this.onAllowOnce()
           })
 
         if (action.allowSessionAvailable) {
-          Button('本会话允许', { type: ButtonType.Normal }).width('100%').height(44).fontSize(14).fontColor($r('app.color.primary')).backgroundColor($r('app.color.surface_blue')).borderRadius(8)
+          Button('本会话允许', { type: ButtonType.Normal }).width('100%').height(46).fontSize(16).fontColor($r('app.color.primary')).backgroundColor(Color.Transparent).border({ width: 1, color: $r('app.color.primary'), radius: 12 })
             .enabled(this.actionEnabled)
             .onClick(() => {
               this.onAllowSession()
             })
         }
 
-        Button('拒绝', { type: ButtonType.Normal }).width('100%').height(44).fontSize(14).fontColor($r('app.color.danger')).backgroundColor($r('app.color.surface_danger')).borderRadius(8)
+        Button('拒绝', { type: ButtonType.Normal }).width('100%').height(46).fontSize(16).fontColor($r('app.color.danger')).backgroundColor(Color.Transparent).border({ width: 1, color: $r('app.color.danger'), radius: 12 })
           .enabled(this.actionEnabled)
           .onClick(() => {
             this.onDeny()
@@ -149,14 +142,9 @@ export struct PendingSummary {
 
   @Builder
   private buildQuestion(question: Question): void {
-    Column({ space: 8 }) {
-      Text(question.header).copyOption(CopyOptions.LocalDevice)
-        .fontSize(12)
-        .fontColor($r('app.color.primary'))
-        .width('100%')
-
+    Column({ space: 0 }) {
       Text(question.question).copyOption(CopyOptions.LocalDevice)
-        .fontSize(16).fontWeight(FontWeight.Medium)
+        .fontSize(15).fontWeight(FontWeight.Medium).padding({ bottom: 8 })
         .width('100%')
 
       if (question.inputType === 'text') {
@@ -170,20 +158,25 @@ export struct PendingSummary {
           })
           .width('100%')
       } else {
-        ForEach(question.options, (option: QuestionOption) => {
+        ForEach(question.options, (option: QuestionOption, index: number) => {
           Row({ space: 10 }) {
-            Stack() { if (this.optionSelected(question.questionId, option.label)) { Text(question.multiSelect ? '✓' : '●').fontSize(question.multiSelect ? 15 : 12).fontColor(question.multiSelect ? Color.White : $r('app.color.primary')) } }.width(22).height(22).backgroundColor(question.multiSelect && this.optionSelected(question.questionId, option.label) ? $r('app.color.primary_fill') : $r('app.color.surface')).border({ width: 1, color: this.optionSelected(question.questionId, option.label) ? $r('app.color.primary_fill') : $r('app.color.border') }).borderRadius(question.multiSelect ? 5 : 11)
+            Text(question.multiSelect ? (this.optionSelected(question.questionId, option.label) ? '✓' : '') : String(index + 1))
+              .fontSize(15).width(24).height(24).textAlign(TextAlign.Center).margin({ top: 7 })
+              .fontColor(this.optionSelected(question.questionId, option.label) ? Color.White : $r('app.color.text'))
+              .backgroundColor(this.optionSelected(question.questionId, option.label) ? $r('app.color.primary_fill') : question.multiSelect ? $r('app.color.surface') : $r('app.color.surface_subtle'))
+              .border({ width: question.multiSelect ? 1 : 0, color: $r('app.color.border'), radius: 6 })
             Column({ space: 4 }) {
-              Text(option.label).fontSize(14).fontWeight(this.optionSelected(question.questionId, option.label) ? FontWeight.Medium : FontWeight.Regular).width('100%')
+              Text(option.label).fontSize(15).lineHeight(26).fontWeight(FontWeight.Medium).width('100%')
               if (option.description.length > 0) { Text(option.description).fontSize(12).opacity(0.7).width('100%') }
             }.layoutWeight(1).alignItems(HorizontalAlign.Start)
           }
           .padding(10)
           .width('100%')
-          .alignItems(VerticalAlign.Center)
+          .alignItems(VerticalAlign.Top)
           .backgroundColor(optionBackground(this.optionSelected(question.questionId, option.label)))
-          .borderRadius(10)
-          .border({ width: 1, color: this.optionSelected(question.questionId, option.label) ? $r('app.color.border') : $r('app.color.surface') })
+          .border({ width: this.optionSelected(question.questionId, option.label) ? 1 : { bottom: 1 },
+            radius: this.optionSelected(question.questionId, option.label) ? 10 : 0,
+            color: this.optionSelected(question.questionId, option.label) ? $r('app.color.primary') : $r('app.color.border') })
           .onClick(() => {
             if (!this.actionEnabled) {
               return
@@ -207,20 +200,25 @@ export struct PendingSummary {
   build() {
     Column({ space: 12 }) {
       if (this.pendingAction !== null) {
-        Text(this.hasToolApprovalAction() ? '取消将结束当前任务。' : '取消将跳过本次提问。')
-          .fontSize(12)
-          .opacity(0.7)
-          .width('100%')
-
         if (this.hasToolApprovalAction()) {
           this.buildToolApproval(this.toolApprovalAction() as ToolApprovalPendingAction)
         } else {
-          ForEach((this.questionAction() as AskUserQuestionPendingAction).questions, (question: Question) => {
-            this.buildQuestion(question)
+          Scroll() {
+            Row({ space: 14 }) {
+              ForEach((this.questionAction() as AskUserQuestionPendingAction).questions, (question: Question, index: number) => {
+                Text(question.header || String(index + 1)).fontSize(16).padding(8).fontWeight(FontWeight.Bold)
+                  .fontColor(this.current === index ? $r('app.color.primary') : $r('app.color.text_secondary'))
+                  .border({ width: { bottom: 2 }, color: this.current === index ? $r('app.color.primary') : Color.Transparent })
+                  .onClick(() => { this.current = index })
+              }, (question: Question) => question.questionId)
+            }
+          }.scrollable(ScrollDirection.Horizontal).width('100%').align(Alignment.Start)
+          ForEach((this.questionAction() as AskUserQuestionPendingAction).questions, (question: Question, index: number) => {
+            if (index === this.current) { this.buildQuestion(question) }
           }, (question: Question) => question.questionId)
 
           if (this.showSubmit) {
-          Button('提交回答', { type: ButtonType.Normal }).width('100%').height(44).fontSize(14).fontColor($r('app.color.primary')).backgroundColor($r('app.color.surface_blue')).borderRadius(8)
+          Button('提交回答', { type: ButtonType.Normal }).width('100%').height(46).fontSize(16).fontColor($r('app.color.primary')).backgroundColor(Color.Transparent).border({ width: 1, color: $r('app.color.primary'), radius: 12 })
             .enabled(this.actionEnabled && this.answersReady)
             .onClick(() => {
               this.onSubmitAnswers()
@@ -233,7 +231,7 @@ export struct PendingSummary {
     .padding(0)
     .width('100%')
     .alignItems(HorizontalAlign.Start)
-    .backgroundColor($r('app.color.surface'))
+    .backgroundColor($r('app.color.page_bg'))
     .borderRadius(12)
   }
 }

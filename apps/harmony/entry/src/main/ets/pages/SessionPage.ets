@@ -1,3 +1,5 @@
+import { networkReason } from '../protocol/networkTimeout'
+import { promptAction } from '@kit.ArkUI'
 import { HomeButton } from '../components/HomeButton'
 import { PAGE_BACKGROUND, PRIMARY, SECONDARY } from '../ui/styles'
 import { ActionMenu, type ActionMenuItem } from '../components/ActionMenu'
@@ -58,11 +60,16 @@ function hasAnswer(questionAnswers: Array<QuestionAnswer>, question: Question): 
 
 @Component
 export struct SessionPage {
+  @Prop syncFailed: boolean = false
+  @Prop readOnlyDetail: boolean = false
   @Prop pcTurns: boolean = false
   @Prop textOnly: boolean = false
   @State private previewImage: string = ''
   @State private now: number = Date.now()
   private clock: number = -1
+  @Prop pcName: string = ''
+  @Prop pcAddress: string = ''
+  @Prop workingDirectory: string = ''
   @Prop title: string | Resource = $r('app.string.app_name')
   @Prop @Watch('stateChanged') state: HarmonySessionState
   @Prop draft: ComposerDraft = emptyDraft()
@@ -152,7 +159,25 @@ export struct SessionPage {
     }
   }
 
+  private settingsNotice(): string {
+    if (!this.pcTurns) return this.state.connection === ConnectionStage.READY ? '' :
+      this.managementFeedback || this.state.lastError?.message || this.state.sessionError?.message || '连接已断开，请重新连接电脑'
+    const stage = this.state.connection
+    if (stage === ConnectionStage.PAIRING_INVALID) return '电脑授权已失效，请重新配对'
+    if (stage === ConnectionStage.PROTOCOL_ERROR) return '会话状态异常，请重新连接'
+    if (this.readOnlyDetail || this.syncFailed) return this.managementFeedback
+    if (stage === ConnectionStage.DISCONNECTED || stage === ConnectionStage.CONNECTING || stage === ConnectionStage.AUTHENTICATING) {
+      return this.state.messages.length ? '离线 · 当前显示已缓存的消息' : '连接电脑后可查看会话详情'
+    }
+    if (stage === ConnectionStage.READY && this.state.sessionStatus === 'stopped') return '会话已停止，无法继续发送消息'
+    if (stage === ConnectionStage.READY && this.state.sessionStatus === 'failed') return '会话已失败，无法继续发送消息'
+    return this.managementFeedback
+  }
+
   private showReconnect(): boolean {
+    if (this.readOnlyDetail) return false
+    if (this.pcTurns && (this.state.connection === ConnectionStage.PAIRING_INVALID ||
+      (this.state.connection === ConnectionStage.READY && (this.state.sessionStatus === 'failed' || this.state.sessionStatus === 'stopped')))) return true
     return this.state.connection === ConnectionStage.DISCONNECTED ||
       this.state.connection === ConnectionStage.PROTOCOL_ERROR ||
       (this.state.connection === ConnectionStage.PAIRING_INVALID && this.state.pairing !== null &&
@@ -161,6 +186,13 @@ export struct SessionPage {
 
   private cancelTarget(): string {
     return sessionCancelTarget(this.state)
+  }
+
+  private pendingLabel(): string {
+    const progress = this.state.progress
+    if (!progress) return '等待审批或回答'
+    const tokens = progress.tokensKnown || progress.outputTokens > 0 ? ' · ↓ ' + (progress.tokensEstimated ? '约 ' : '') + progress.outputTokens + ' tokens' : ''
+    return '等待审批或回答（' + formatTurnElapsed(this.now, progress.startedAt) + tokens + '）'
   }
 
   private commandReady(): boolean {
@@ -208,14 +240,14 @@ export struct SessionPage {
     if (nativeLifecycle.detailBack === this.backHandler) nativeLifecycle.detailBack = null
   }
   private stateChanged(): void {
-    if (this.state.progress !== undefined && this.clock < 0) {
+    if (this.state.progress !== undefined && this.state.connection === ConnectionStage.READY && this.clock < 0) {
       this.now = Date.now()
       this.clock = setInterval(() => { this.now = Date.now() }, 1000)
-    } else if (this.state.progress === undefined && this.clock >= 0) {
+    } else if ((this.state.progress === undefined || this.state.connection !== ConnectionStage.READY) && this.clock >= 0) {
       clearInterval(this.clock)
       this.clock = -1
     }
-    const id = this.state.pendingAction?.actionId ?? ''
+    const id = this.state.connection === ConnectionStage.READY ? this.state.pendingAction?.actionId ?? '' : ''
     if (id.length > 0 && id !== this.trackedAction) this.sheet = 'action'
     if (id.length === 0 && this.sheet === 'action') this.sheet = ''
     if (this.sheet === 'queue' && this.state.queuedRequests.length === 0) this.sheet = ''
@@ -234,7 +266,10 @@ export struct SessionPage {
     this.modelsLoading = true
     this.modelsError = ''
     try { this.modelServices = await this.onLoadModelServices() }
-    catch (_) { this.modelsError = '读取模型服务失败' }
+    catch (cause) {
+      this.modelsError = '读取模型服务失败'
+      promptAction.showToast({ message: this.modelsError + '：' + networkReason((cause as Error).message) })
+    }
     finally { this.modelsLoading = false }
   }
   private modelRevisionChanged(): void {
@@ -247,7 +282,10 @@ export struct SessionPage {
     try {
       this.modelServices = await this.onSelectModelService(serviceId)
       this.modelsOpen = false
-    } catch (_) { this.modelsError = '切换失败，请刷新后重试' }
+    } catch (cause) {
+      this.modelsError = '切换失败，请刷新后重试'
+      promptAction.showToast({ message: this.modelsError + '：' + networkReason((cause as Error).message) })
+    }
     finally { this.modelsSaving = false }
   }
   private cancelAction(): void {
@@ -261,14 +299,56 @@ export struct SessionPage {
     this.sheet = ''
   }
   @Builder
+  private mode(mode: PermissionMode, label: string) {
+    Row() {
+      Text(label).fontSize(15).fontColor(this.state.permissionMode === mode ? PRIMARY : $r('app.color.text')).layoutWeight(1)
+      if (this.state.permissionMode === mode) { Text('✓').fontColor(PRIMARY) }
+    }.width('100%').height(46).padding({ left: 12, right: 12 }).borderRadius(10)
+      .backgroundColor(this.state.permissionMode === mode ? $r('app.color.surface_blue') : Color.Transparent)
+      .enabled(this.commandReady() && this.state.canSend && this.state.pendingAction === null && (this.state.sessionStatus === 'ready' || this.state.sessionStatus === 'starting'))
+      .onClick(() => { this.onPermissionMode(mode); this.closeSheet() })
+  }
+  @Builder
+  private settingsDrawer() {
+    Scroll() {
+      Column({ space: 10 }) {
+        Text('会话设置').fontSize(17).fontWeight(FontWeight.Bold).width('100%')
+        Column({ space: 5 }) {
+          Text(this.pcName + (this.pcAddress ? ' · ' + this.pcAddress : '')).fontSize(15).fontWeight(FontWeight.Medium)
+          if (this.workingDirectory) { Text(this.workingDirectory).fontSize(13).fontColor(SECONDARY) }
+        }.alignItems(HorizontalAlign.Start).width('100%').padding(14).backgroundColor($r('app.color.surface')).borderRadius(14)
+        StatusBar({ state: this.state, readOnlyDetail: this.readOnlyDetail, pcTurns: this.pcTurns })
+        if (!this.pcTurns && !this.textOnly) {
+          Button('会话操作').width('100%').backgroundColor($r('app.color.surface')).fontColor($r('app.color.text'))
+            .onClick(() => { this.closeSheet(); this.menuController.open() })
+        }
+        if (this.settingsNotice()) {
+          Text(this.settingsNotice()).fontSize(14).width('100%')
+          if (this.showReconnect()) {
+            Button('重新连接').width('100%').fontColor($r('app.color.text')).backgroundColor($r('app.color.surface'))
+              .onClick(() => { this.closeSheet(); this.onReconnect() })
+          }
+        } else if (this.state.sessionStatus === 'failed' || this.state.sessionStatus === 'stopped') {
+          Text(this.state.sessionError?.message || '当前会话不可用').width('100%')
+        } else if (!this.textOnly && this.state.connection === ConnectionStage.READY) {
+          Column() {
+            Text('权限模式').fontSize(14).fontWeight(FontWeight.Bold).padding(10).width('100%')
+            this.mode('default', '默认')
+            this.mode('acceptEdits', '自动接受编辑')
+            this.mode('plan', '计划')
+            this.mode('bypassPermissions', '绕过权限')
+          }.width('100%').padding(8).backgroundColor($r('app.color.surface')).borderRadius(14)
+        }
+      }.width('100%').padding(20)
+    }.width('100%').constraintSize({ maxHeight: this.pageHeight * 0.8 }).backgroundColor(PAGE_BACKGROUND)
+      .borderRadius({ topLeft: 26, topRight: 26 }).clip(true)
+  }
+  @Builder
   private drawer() {
     Column() {
-      Blank().width(36).height(5).backgroundColor($r('app.color.border')).borderRadius(3).margin({ top: 10, bottom: 4 })
-      Row() {
-          Text(this.sheet === 'action' ? (this.state.pendingAction?.kind === 'ask_user_question' ? '需要你的回答' : '待处理事项') : `排队队列（${this.state.queuedRequests.length}）`).fontSize(18).layoutWeight(1)
-        Button(this.sheet === 'action' ? '收起' : '关闭', { type: ButtonType.Normal }).height(44).fontSize(14).fontColor(PRIMARY).backgroundColor(Color.Transparent).borderRadius(8).hoverEffect(HoverEffect.Highlight).clip(true)
-          .onClick(() => this.closeSheet())
-      }.padding(12)
+      if (this.sheet === 'queue') {
+        Text('排队队列（' + this.state.queuedRequests.length + '）').fontSize(17).padding(12)
+      }
       Scroll() {
         Column() {
           if (this.sheet === 'action' && this.state.pendingAction !== null) {
@@ -289,35 +369,33 @@ export struct SessionPage {
         (this.sheet === 'action' && this.state.pendingAction?.kind === 'ask_user_question' ? 136 : 68)) }).width('100%').align(Alignment.TopStart)
       if (this.sheet === 'action' && this.state.pendingAction?.kind === 'ask_user_question') {
         Row({ space: 8 }) {
-          Button('取消提问', { type: ButtonType.Normal }).height(52).layoutWeight(1)
+          Button('收起', { type: ButtonType.Normal }).height(48).layoutWeight(1).fontSize(15)
+            .fontColor($r('app.color.text')).backgroundColor($r('app.color.surface')).borderRadius(14).onClick(() => this.closeSheet())
+          Button('取消提问', { type: ButtonType.Normal }).height(48).layoutWeight(1)
             .fontSize(16).fontColor($r('app.color.text')).backgroundColor($r('app.color.surface'))
             .border({ width: 1, color: $r('app.color.border'), radius: 16 }).enabled(this.commandReady()).onClick(() => this.cancelAction())
-          Button('提交', { type: ButtonType.Normal }).height(52).layoutWeight(1).fontSize(16).fontColor('#ffffff').backgroundColor($r('app.color.primary_fill')).borderRadius(16)
+          Button('提交', { type: ButtonType.Normal }).height(48).layoutWeight(1).fontSize(16).fontColor('#ffffff').backgroundColor($r('app.color.primary_fill')).borderRadius(16)
             .enabled(this.state.canResolveAction && this.answersReady()).onClick(() => this.onSubmitAnswers())
         }.width('100%').padding({ left: 16, right: 16, top: 8, bottom: 12 })
       } else if (this.sheet === 'action' && this.state.pendingAction !== null) {
         Row() {
-          Button('取消本轮', { type: ButtonType.Normal }).height(48).width('100%')
+          Button('收起', { type: ButtonType.Normal }).height(46).width('100%')
             .fontSize(16).fontColor($r('app.color.text')).backgroundColor($r('app.color.surface'))
             .border({ width: 1, color: $r('app.color.border'), radius: 16 })
-            .enabled(this.commandReady()).onClick(() => this.cancelAction())
+            .onClick(() => this.closeSheet())
         }.width('100%').padding({ left: 16, right: 16, top: 8, bottom: 12 })
       }
-    }.width('100%').backgroundColor($r('app.color.surface')).borderRadius({ topLeft: 20, topRight: 20 }).transition(pageFade())
+    }.width('100%').backgroundColor(PAGE_BACKGROUND).borderRadius({ topLeft: 26, topRight: 26 }).transition(pageFade())
   }
   @Builder
   private modelsDrawer() {
     Column() {
-      Blank().width(36).height(5).backgroundColor($r('app.color.border')).borderRadius(3).margin({ top: 10, bottom: 4 })
       Row({ space: 8 }) {
         Text('模型服务').fontSize(18).fontWeight(FontWeight.Medium).layoutWeight(1)
         Button(this.modelsLoading ? '刷新中' : '刷新', { type: ButtonType.Normal }).height(40).fontSize(14)
           .fontColor(PRIMARY).backgroundColor(Color.Transparent).borderRadius(8).hoverEffect(HoverEffect.Highlight).clip(true)
           .accessibilityText('刷新模型服务').enabled(!this.modelsLoading && !this.modelsSaving)
           .onClick(() => { void this.loadModels() })
-        Button('关闭', { type: ButtonType.Normal }).height(40).fontSize(14).fontColor(SECONDARY)
-          .backgroundColor(Color.Transparent).borderRadius(8).hoverEffect(HoverEffect.Highlight).clip(true)
-          .onClick(() => { this.modelsOpen = false })
       }.width('100%').padding({ left: 16, right: 16, top: 4, bottom: 8 })
       if (this.modelsError.length > 0) {
         Text(this.modelsError).fontSize(12).fontColor($r('app.color.danger')).width('100%').padding({ left: 16, right: 16, bottom: 8 })
@@ -335,10 +413,10 @@ export struct SessionPage {
                 Row({ space: 10 }) {
                   Column({ space: 2 }) {
                     Text(item.name).fontSize(15).fontWeight(FontWeight.Medium).width('100%')
-                      .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                      .maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis })
                     if (item.model.length > 0) {
                       Text(item.model).fontSize(12).fontColor(SECONDARY).width('100%')
-                        .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis })
                     }
                   }.layoutWeight(1).alignItems(HorizontalAlign.Start)
                   if (item.id === this.modelServices.selectedId) {
@@ -356,46 +434,46 @@ export struct SessionPage {
           }.width('100%').padding({ left: 8, right: 8, bottom: 12 })
         }.width('100%').constraintSize({ maxHeight: this.pageHeight * 0.6 }).align(Alignment.TopStart)
       }
-    }.width('100%').backgroundColor($r('app.color.surface')).borderRadius({ topLeft: 20, topRight: 20 }).transition(pageFade())
+    }.width('100%').backgroundColor(PAGE_BACKGROUND).borderRadius({ topLeft: 26, topRight: 26 }).transition(pageFade())
   }
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
       Column() {
         Row({ space: 8 }) {
-          Button({ type: ButtonType.Normal }) { Image($r('app.media.nav_back')).width(24).height(24) }.width(44).height(44).padding(0).fontSize(30).fontColor(SECONDARY).backgroundColor($r('app.color.surface')).borderRadius(22).hoverEffect(HoverEffect.Highlight).clip(true).accessibilityText('返回会话列表').onClick(() => this.onBack())
+          Button({ type: ButtonType.Normal }) { Image($r('app.media.nav_back')).width(20).height(20) }.width(36).height(36).padding(0).backgroundColor($r('app.color.surface')).borderRadius(18).hoverEffect(HoverEffect.Highlight).clip(true).accessibilityText('返回会话列表').onClick(() => this.onBack())
           Column({ space: 3 }) {
-            Text(this.title).onClick(() => this.onRefreshHistory()).fontSize(17).fontWeight(FontWeight.Medium).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%').textAlign(TextAlign.Center)
-            StatusBar({ state: this.state })
-          }.layoutWeight(1)
-          if (this.showReconnect()) { Button('重连', { type: ButtonType.Normal }).height(44).padding(4).fontSize(12).fontColor(PRIMARY).backgroundColor(Color.Transparent).borderRadius(8).hoverEffect(HoverEffect.Highlight).clip(true).onClick(() => this.onReconnect()) }
-          HomeButton({ onOpen: this.onHome })
-          if (!this.textOnly) {
-          Button('⋯', { type: ButtonType.Normal }).width(44).height(44).padding(0).fontSize(24).fontColor(SECONDARY).backgroundColor(Color.Transparent).borderRadius(8).hoverEffect(HoverEffect.Highlight).clip(true).accessibilityText('更多会话操作').onClick(() => {
-            this.menuController.open()
-          })
+            Text(this.title).onClick(() => this.onRefreshHistory()).fontSize(18).fontWeight(FontWeight.Bold).maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+            Row({ space: 5 }) {
+              Stack({ alignContent: Alignment.TopEnd }) {
+                Image($r('app.media.session_status')).width(16).height(14)
+                Circle().width(6).height(6).fill((this.readOnlyDetail || this.state.connection === ConnectionStage.READY) ? '#34b46d' : this.showReconnect() ? '#de0d0d' : '#e39b21')
+              }
+              Text(this.pcName || '当前电脑').fontSize(13).fontColor(SECONDARY).maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
+              Text('›').fontSize(14).fontColor(SECONDARY)
+            }.width('100%').height(32).onClick(() => { this.sheet = 'settings' })
+          }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+          if (this.showReconnect()) {
+            Text('重新连接').height(44).padding(4).fontSize(14).fontColor($r('app.color.text')).onClick(() => this.onReconnect())
           }
-        }.padding({ left: 12, right: 12, top: 8, bottom: 8 }).width('100%').backgroundColor(PAGE_BACKGROUND)
-        if (this.state.connection !== ConnectionStage.READY && this.state.messages.length > 0) {
-          Text('本机已收到的消息 · 当前状态待同步').fontSize(12).padding(6)
-        }
-        if (this.managementFeedback.length > 0) { Text(this.managementFeedback).fontSize(12).padding(6) }
-        if (this.state.pendingAction !== null && this.sheet !== 'action') {
-          Button({ type: ButtonType.Normal }) {
-            Row({ space: 8 }) {
-              Text('●').fontSize(12).fontColor(PRIMARY)
-              Text('查看待处理事项').fontSize(14).fontColor(PRIMARY).layoutWeight(1).textAlign(TextAlign.Start)
-              Text('›').fontSize(20).fontColor(PRIMARY)
-            }.width('100%')
-          }.width('100%').height(44).padding({ left: 12, right: 12 }).backgroundColor('#F1F6FF').borderRadius(12).onClick(() => { this.sheet = 'action' })
-        }
+        }.padding({ left: 20, right: 20, top: 8, bottom: 6 }).width('100%').backgroundColor(PAGE_BACKGROUND)
+        if (this.managementFeedback && this.state.connection === ConnectionStage.READY) { Text(this.managementFeedback).fontSize(12).padding(6) }
         MessageList({ pcTurns: this.pcTurns, loadingEarlier: this.loadingEarlier, earlierAvailable: this.earlierAvailable, onFirst: this.onFirst, onEarlier: this.onEarlier, selectedActivity: $selectedActivity, selectedStep: $selectedStep, messages: projectSubagentBlocks(this.state.messages, this.state.subagentTasks ?? []), connected: this.state.connection === ConnectionStage.READY, scroller: this.scroller, debugEnabled: this.debugEnabled, onDebugOpen: this.onDebugOpen,
           onAtBottom: (value: boolean) => { this.atBottom = value }, onPreviewImage: (value: string) => { this.previewImage = value } })
           .layoutWeight(1).width('100%')
         Column({ space: 4 }) {
-          if (hasRunningSubagents(this.state) && !this.hasCancelTarget()) {
+          if (this.state.connection === ConnectionStage.READY && hasRunningSubagents(this.state) && !this.hasCancelTarget()) {
             Row({ space: 8 }) { LoadingProgress().width(18).height(18); Text('正在执行子任务').fontSize(13).fontColor(SECONDARY) }.width('100%')
           }
-          if (this.state.progress !== undefined) {
+          if (this.state.connection === ConnectionStage.READY && this.state.pendingAction !== null && this.sheet !== 'action') {
+            Button({ type: ButtonType.Normal }) {
+              Row({ space: 8 }) {
+                Text('···').fontSize(18).fontColor(PRIMARY)
+                Text(this.pendingLabel()).fontSize(13).fontColor(PRIMARY).layoutWeight(1).maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis })
+                Text('›').fontSize(18).fontColor(PRIMARY)
+              }.width('100%')
+            }.width('100%').height(40).padding({ left: 12, right: 12 })
+              .fontColor(PRIMARY).backgroundColor($r('app.color.surface_blue')).borderRadius(12).onClick(() => { this.sheet = 'action' })
+          } else if (this.state.progress !== undefined && this.state.connection === ConnectionStage.READY) {
             Row({ space: 6 }) {
               LoadingProgress().width(14).height(14).color(PRIMARY)
               Text(`${progressLabel(this.state.progress.phase)}${this.state.progress.toolName ? ' · ' + this.state.progress.toolName : ''}（${formatTurnElapsed(this.now, this.state.progress.startedAt)}${this.state.progress.tokensKnown || this.state.progress.outputTokens > 0 ? ' · ↓ ' + (this.state.progress.tokensEstimated ? '约 ' : '') + this.state.progress.outputTokens + ' tokens' : ''}）`)
@@ -414,17 +492,14 @@ export struct SessionPage {
               }.width('100%')
             }.width('100%').constraintSize({ maxHeight: 120 }).padding({ left: 8, right: 8 })
           }
-          MessageComposer({ textOnly: this.textOnly, draft: this.draft, composerEnabled: this.state.canSend,
+          MessageComposer({ textOnly: this.textOnly, draft: this.draft, offline: this.state.connection !== ConnectionStage.READY, composerEnabled: this.state.canSend && this.state.connection === ConnectionStage.READY,
             modelServicesEnabled: this.modelServicesAvailable && this.state.connection === ConnectionStage.READY,
             onModelServices: () => this.openModels(),
             queueCount: this.state.canSteerQueue ? this.state.queuedRequests.length : 0,
             onQueue: () => { this.sheet = 'queue' },
             onPreviewImage: (value: string) => { this.previewImage = value },
-            permissionMode: this.state.permissionMode,
-            permissionEnabled: this.commandReady() && (this.state.sessionStatus === 'ready' || this.state.sessionStatus === 'starting'),
-            onPermissionMode: this.onPermissionMode,
             createSessionAvailable: false,
-            createSessionEnabled: false, running: this.hasCancelTarget(), cancelEnabled: this.commandReady(),
+            createSessionEnabled: false, running: this.state.connection === ConnectionStage.READY && this.hasCancelTarget(), cancelEnabled: this.commandReady(),
             speechActive: this.speechActive, speechFinishing: this.speechFinishing, selecting: this.selecting,
             onDraft: this.onDraft, onSelect: this.onSelect, onRemoveAttachment: this.onRemoveAttachment, onClearAttachments: this.onClearAttachments,
             onSpeech: this.onSpeech, onStopSpeech: this.onStopSpeech, onCancelSpeech: this.onCancelSpeech,
@@ -433,11 +508,11 @@ export struct SessionPage {
           .onAreaChange((_previous: Area, current: Area) => this.onDebugActionsTop(Number(current.globalPosition.y)))
       }.width('100%').height('100%').backgroundColor(PAGE_BACKGROUND)
       if (this.selectedActivity !== null) {
-        ActivityOverlay({ selectedActivity: $selectedActivity, selectedStep: $selectedStep, messages: projectSubagentBlocks(this.state.messages, this.state.subagentTasks ?? []), tasks: this.state.subagentTasks ?? [], load: this.loadToolDetail, pageHeight: this.pageHeight, debugEnabled: this.debugEnabled, onDebugOpen: this.onDebugOpen })
+        ActivityOverlay({ connected: this.state.connection === ConnectionStage.READY, selectedActivity: $selectedActivity, selectedStep: $selectedStep, messages: projectSubagentBlocks(this.state.messages, this.state.subagentTasks ?? []), tasks: this.state.subagentTasks ?? [], load: this.loadToolDetail, pageHeight: this.pageHeight, debugEnabled: this.debugEnabled, onDebugOpen: this.onDebugOpen })
       }
       if (this.sheet.length > 0) {
-        Column().width('100%').height('100%').backgroundColor('#66000000').onClick(() => { if (this.sheet !== 'action') this.closeSheet() }).transition(pageFade())
-        this.drawer()
+        Column().width('100%').height('100%').backgroundColor('#66000000').onClick(() => { this.closeSheet() }).transition(pageFade())
+        if (this.sheet === 'settings') { this.settingsDrawer() } else { this.drawer() }
       }
       if (this.modelsOpen) {
         Column().width('100%').height('100%').backgroundColor('#66000000').onClick(() => { this.modelsOpen = false }).transition(pageFade())
@@ -462,7 +537,7 @@ export struct SessionPage {
       .onAreaChange((_old: Area, area: Area) => { this.pageHeight = Number(area.height) })
       .parallelGesture(PanGesture({ direction: PanDirection.Right, distance: 12 })
         .onActionStart((event: GestureEvent) => {
-          this.beganAtEdge = this.selectedActivity === null && !this.sheet && !this.modelsOpen && !this.previewImage &&
+          this.beganAtEdge = (this.selectedActivity === null || this.selectedStep >= 0) && !this.sheet && !this.modelsOpen && !this.previewImage &&
             event.fingerList.length > 0 && event.fingerList[0].localX - event.offsetX <= 24
         }).onActionEnd((event: GestureEvent) => {
           if (this.beganAtEdge && event.offsetX >= 65 && !this.backHandler()) this.onBack()

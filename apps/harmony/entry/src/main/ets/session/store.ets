@@ -1,3 +1,4 @@
+import { NETWORK_TIMEOUT_MS } from '../protocol/networkTimeout'
 import type { ToolDetail } from '../protocol/types'
 import { debugLog } from '../debug/log'
 import {
@@ -509,7 +510,7 @@ class SessionStore implements HarmonySessionStore {
       this.dispatch(socketClosed(makeError('timeout', '结果未知，请核对电脑端后再发送；草稿已保留')))
       this.pendingAttachments = []
       this.sendListener?.(false)
-    }, 5000)
+    }, NETWORK_TIMEOUT_MS)
     return true
   }
 

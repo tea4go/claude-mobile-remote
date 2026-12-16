@@ -1,3 +1,7 @@
+import { Capacitor } from '@capacitor/core'
+import { Toast } from 'antd-mobile'
+import { pcGrants } from './native/pcGrants'
+import { PCRemoteConnection } from './protocol/pcRemote'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import type { ExperiencePort } from './native/experience'
@@ -448,4 +452,26 @@ test('编辑 IP 后同一 PC 全部会话使用新地址，其他 PC 保持原�
   mount()
   await waitFor(() => expect(FakeSocket.instances.filter(s => !s.closed).map(s => s.url)).toEqual(expect.arrayContaining(['ws://10.0.0.9:8765/a', 'ws://10.0.0.9:8765/b', pairing('c').wsUrl])))
   expect(screen.getByText('工作电脑')).toBeInTheDocument()
+})
+
+test('iOS 扫码失败保持同一个首页，只反馈一次', async () => {
+  vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('ios')
+  vi.spyOn(pcGrants, 'list').mockResolvedValue([])
+  vi.spyOn(pcGrants, 'get').mockResolvedValue(null)
+  const toast = vi.spyOn(Toast, 'show')
+  const { native } = bindings()
+  native.scanner.scan = async () => JSON.stringify({ scope: 'pc', version: 1, pcId: 'scan', wsUrl: 'ws://192.0.2.1/pc', code: 'fixture', expiresAt: '2099-01-01T00:00:00Z' })
+  let fail!: () => void
+  vi.spyOn(PCRemoteConnection, 'connect').mockImplementation(() => new Promise((_, reject) => { fail = () => reject(new Error('offline')) }))
+  try {
+    render(<App native={native} cache={null} experience={null} />)
+    const scan = await screen.findByText('扫描二维码')
+    fireEvent.click(scan)
+    await screen.findByLabelText('正在配对')
+    expect(screen.getByText('扫描二维码')).toBe(scan)
+    await act(async () => fail())
+    expect(screen.queryByLabelText('正在配对')).toBeNull()
+    expect(screen.getByText('扫描二维码')).toBe(scan)
+    expect(toast.mock.calls.filter(([value]) => typeof value === 'string')).toEqual([['配对失败，请检查网络或验证码']])
+  } finally { Toast.clear(); vi.restoreAllMocks() }
 })

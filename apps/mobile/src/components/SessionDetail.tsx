@@ -32,6 +32,7 @@ interface SessionDetailProps {
   historyIds?: ReadonlySet<string>
   modelServices?: ReactNode
   historyControls?: ReactNode
+  connectionNotice?: ReactNode
   pc?: PCInfo
   onLoadOlder?: () => void
   loadingOlder?: boolean
@@ -69,6 +70,7 @@ export default function SessionDetail({
   dynamicInputStatus,
   historyIds,
   historyControls,
+  connectionNotice,
   modelServices,
   onLoadOlder,
   loadingOlder = false,
@@ -98,8 +100,10 @@ export default function SessionDetail({
     pc ? pc.connection === '已断开' : (state.phase === 'disconnected' || state.phase === 'protocolError') && (!pairingInvalid || canRetryPairing)
   // 所有命令共用单在途门控（B2 §5）：取消类命令不依赖 canSend，
   // 因为等待待处理事项时自由文本被禁用但仍应可取消。
+  const online = !pairingInvalid && state.phase === 'connected' && state.connection === 'connected' && (!pc || pc.connection === '已连接')
+  const displayedTurn = !online && (turnStatus === 'running' || turnStatus === 'waiting') ? '已中断' : turnStatus
   const sessionUsable = state.sessionStatus !== 'stopped' && state.sessionStatus !== 'failed'
-  const backgroundRunning = !pairingInvalid && sessionUsable && state.connection === 'connected' &&
+  const backgroundRunning = online && sessionUsable &&
     state.subagentTasks?.some(task => task.status === 'running') === true
   const commandReady =
     !pairingInvalid && state.phase === 'connected' && state.pendingCommand === null && !managementBusy
@@ -191,7 +195,7 @@ export default function SessionDetail({
       Toast.show({ content: operation.kind === 'steer' && state.lastError.code === 'turn_not_cancellable' ? '当前回复无法引导，请等待执行或刷新队列' : state.lastError.message })
       queueOperation.current = null
     } else if (state.phase !== 'connected') {
-      Toast.show({ content: '连接已断开，队列操作结果待重连后确认' })
+      Toast.show({ content: '连接已断开，队列操作结果待重新连接后确认' })
       queueOperation.current = null
     } else if (state.pendingCommand === null) {
       queueOperation.current = null
@@ -229,9 +233,10 @@ export default function SessionDetail({
 
   return (
     <div
+      className={pc ? 'pc-session' : undefined}
       style={{
         height: '100%',
-        background: pc ? '#fff' : SESSION_BACKGROUND,
+        background: pc ? 'var(--detail-bg)' : SESSION_BACKGROUND,
         display: 'flex',
         flexDirection: 'column',
         overflow: 'hidden',
@@ -241,17 +246,17 @@ export default function SessionDetail({
       <div className={`${topSafeArea ? 'mobile-safe-area-header' : ''} session-detail-header${onHome ? ' session-detail-header--home' : ''}`} style={GLASS_SURFACE_STYLE}>
         <NavBar back="" backIcon={<LeftOutline aria-label="返回" fontSize={24} />} onBack={onBack} right={<div className="session-detail-header-actions">
           {showReconnect && (pc
-            ? <button type="button" className="pc-detail-reconnect" onClick={onReconnect}>重连</button>
+            ? <button type="button" className="pc-detail-reconnect" onClick={onReconnect}>重新连接</button>
             : <Button size="mini" color="primary" onClick={onReconnect}>重新连接</Button>)}
           {!pc && onHome && <HomeButton onClick={onHome} />}
         </div>}>
           <div className="session-detail-heading">
             <span className="session-detail-title">{record.name}</span>
-            {pc ? <PCDetailHeader pc={pc} state={state} onMode={onPermissionModeChange} /> : <SessionStatus
+            {pc ? <PCDetailHeader notice={connectionNotice} onReconnect={onReconnect} pc={pc} state={state} onMode={onPermissionModeChange} /> : <SessionStatus
               connection={pairingInvalid ? 'disconnected' : state.connection}
               sessionStatus={state.sessionStatus}
               sessionError={state.sessionError}
-              turnStatus={turnStatus}
+              turnStatus={displayedTurn}
               backgroundRunning={backgroundRunning}
               queueDepthHint={state.queueDepthHint}
               variant="compact"
@@ -274,7 +279,7 @@ export default function SessionDetail({
           connection={pairingInvalid ? 'disconnected' : state.connection}
           sessionStatus={state.sessionStatus}
           sessionError={state.sessionError}
-          turnStatus={turnStatus}
+          turnStatus={displayedTurn}
           queueDepthHint={state.queueDepthHint}
           variant="details"
         />
@@ -296,8 +301,8 @@ export default function SessionDetail({
           <div style={{ color: '#e00' }}>{state.lastError.message}</div>
         )}
       </div>}
-      <div style={{ padding: '0 16px' }}>
-        <MessageFeed liveProcessWindow={liveProcessWindow} dynamicInputStatus={dynamicInputStatus} historyIds={historyIds} messages={state.messages} subagentTasks={state.subagentTasks} scrollContainerRef={contentScrollRef} loadToolDetail={loadToolDetail} connected={state.connection === 'connected'} />
+      <div style={{ padding: pc ? '0 20px' : '0 16px' }}>
+        <MessageFeed liveProcessWindow={liveProcessWindow} dynamicInputStatus={dynamicInputStatus} historyIds={historyIds} messages={state.messages} subagentTasks={state.subagentTasks} scrollContainerRef={contentScrollRef} loadToolDetail={loadToolDetail} connected={online} />
       </div>
       </div>
       </div>
@@ -312,7 +317,7 @@ export default function SessionDetail({
           ...GLASS_SURFACE_STYLE,
           position: 'relative',
           zIndex: 1,
-          background: '#fff',
+          background: pc ? 'var(--detail-bg)' : '#fff',
           padding: '8px 16px calc(8px + env(safe-area-inset-bottom, 0px))',
           display: 'flex',
           flexDirection: 'column',
@@ -321,7 +326,7 @@ export default function SessionDetail({
         }}
       >
         {/* 事项出现即弹出；收起后可再次打开，事项仍待处理。 */}
-        {!hideComposer && state.pendingAction !== null && (
+        {!hideComposer && online && state.pendingAction !== null && (
           <PendingActionCard
             action={state.pendingAction}
             status={pc ? <TurnLoading waiting progress={state.progress} /> : undefined}
@@ -338,9 +343,9 @@ export default function SessionDetail({
         {!hideComposer && <MessageComposer
           pcDetail={!!pc}
           textOnly={textOnly}
-          placeholder={composerPlaceholder}
+          placeholder={showReconnect ? '设备离线，无法继续对话' : composerPlaceholder}
           experience={experience}
-          enabled={state.canSend}
+          enabled={online && state.canSend}
           disabledReason={disabledReason}
           onSend={text => {
             onSend(text)
@@ -356,8 +361,8 @@ export default function SessionDetail({
           queueOpen={queueOpen}
           onOpenQueue={() => setQueueOpen(true)}
           progress={state.progress}
-          turnWaiting={state.pendingAction !== null}
-          turnRunning={sessionUsable && state.connection === 'connected' && cancelTarget !== null}
+          turnWaiting={online && state.pendingAction !== null}
+          turnRunning={sessionUsable && online && cancelTarget !== null}
           backgroundRunning={backgroundRunning}
           cancelTarget={cancelTarget}
           cancelEnabled={sessionUsable && commandReady && !cancelRequested}

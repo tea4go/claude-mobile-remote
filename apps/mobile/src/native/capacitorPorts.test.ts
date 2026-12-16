@@ -6,6 +6,8 @@ const fake = vi.hoisted(() => ({
   secure: new Map<string, unknown>(),
   preferences: new Map<string, string>(),
   onState: null as ((state: { isActive: boolean }) => void) | null,
+  onResume: null as (() => void) | null,
+  onPause: null as (() => void) | null,
   scanResult: '#pair=invalid',
 }))
 
@@ -30,9 +32,15 @@ vi.mock('@capacitor/barcode-scanner', () => ({
   CapacitorBarcodeScannerTypeHint: { QR_CODE: 0 },
 }))
 vi.mock('@capacitor/app', () => ({
-  App: { addListener: async (_event: string, listener: (state: { isActive: boolean }) => void) => {
-    fake.onState = listener
-    return { remove: async () => { fake.onState = null } }
+  App: { addListener: async (event: string, listener: (...args: unknown[]) => void) => {
+    if (event === 'appStateChange') fake.onState = listener as (state: { isActive: boolean }) => void
+    if (event === 'resume') fake.onResume = listener as () => void
+    if (event === 'pause') fake.onPause = listener as () => void
+    return { remove: async () => {
+      if (event === 'appStateChange') fake.onState = null
+      if (event === 'resume') fake.onResume = null
+      if (event === 'pause') fake.onPause = null
+    } }
   } },
 }))
 
@@ -41,6 +49,8 @@ beforeEach(() => {
   fake.secure.clear()
   fake.preferences.clear()
   fake.onState = null
+  fake.onResume = null
+  fake.onPause = null
 })
 
 test('适配器在浏览器拒绝创建，避免 Web 插件的 localStorage 回退', () => {
@@ -67,18 +77,37 @@ test('完整凭证只写安全存储，Preferences 仅有白名单元数据并�
   expect(fake.preferences.size).toBe(0)
 })
 
-test('扫码与前台事件通过插件端口转发，注销后停止回调', async () => {
+test('扫码与前台事件通过插件端口转发，优先响应 resume 并与 appStateChange 去重', async () => {
   const { scanner, appState } = createCapacitorPairingPorts()
   fake.scanResult = '#pair=fixture'
   expect(await scanner.scan()).toBe('#pair=fixture')
   let count = 0
   const dispose = appState.onForeground(() => { count += 1 })
-  await vi.waitFor(() => expect(fake.onState).not.toBeNull())
+  await vi.waitFor(() => {
+    expect(fake.onState).not.toBeNull()
+    expect(fake.onResume).not.toBeNull()
+    expect(fake.onPause).not.toBeNull()
+  })
+  // iOS 顺序：退后台 -> willEnterForeground(resume) -> didBecomeActive(appStateChange)
   fake.onState?.({ isActive: false })
+  fake.onPause?.()
+  fake.onResume?.()
+  expect(count).toBe(1)
   fake.onState?.({ isActive: true })
   expect(count).toBe(1)
+  // Android 顺序：退后台 -> onStart(appStateChange) -> onResume(resume)
+  fake.onPause?.()
+  fake.onState?.({ isActive: false })
+  fake.onState?.({ isActive: true })
+  expect(count).toBe(2)
+  fake.onResume?.()
+  expect(count).toBe(2)
   dispose()
-  await vi.waitFor(() => expect(fake.onState).toBeNull())
+  await vi.waitFor(() => {
+    expect(fake.onState).toBeNull()
+    expect(fake.onResume).toBeNull()
+    expect(fake.onPause).toBeNull()
+  })
 })
 
 test('原生设置跨实例恢复，默认全部电脑且调试关闭', async () => {
