@@ -292,7 +292,7 @@ export default function ProjectSessionList({ expansion, onExpansionChange, sessi
           const busy = members.some((session) => managementBusy[session.sessionId])
           const canCreate = group.cwd !== null && sources.length > 0 && !busy && onCreate !== undefined
           const hasConnection = members.some((session) => session.status !== 'needsPairing' && session.runtimeState?.connection === 'connected')
-          return <section className="project-session-list__project" key={key}>
+          return <section className={`project-session-list__project${isCollapsed ? ' project-session-list__project--collapsed' : ''}`} key={key}>
             <div className="project-session-list__project-heading"><button className="project-session-list__project-toggle" aria-expanded={!isCollapsed} onClick={() => changeExpansion({ defaultCollapsed: collapseByDefault, overrides: { ...collapsed, [key]: !isCollapsed } })}><strong><SessionIcon name={revisedLayout ? (isCollapsed ? "collapse" : "expand") : (isCollapsed ? "folderClosed" : "folder")} size="0.95em" style={{ color: "#8e9cb0" }} /><span>{group.title}</span></strong>{revisedLayout && group.cwd ? <MiddleEllipsisPath path={group.cwd} /> : <span title={group.cwd ?? undefined}>{group.cwd ?? '工作目录未知'}</span>}</button>
               {(!compactPCHeader || revisedLayout) && <button type="button" className={revisedLayout ? "project-session-list__project-add mobile-icon-button" : "project-session-list__project-add"} aria-label={`在 ${group.title} 新建会话`} disabled={catalogPC ? !onCreateInDirectory : undefined} onClick={() => {
                 if (catalogPC && group.cwd !== null) { onCreateInDirectory?.(group.cwd); return }

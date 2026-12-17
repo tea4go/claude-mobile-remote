@@ -5,6 +5,7 @@ import SessionIcon from './SessionIcon'
 import { ActivityConnected } from './activityConnection'
 import { useContext, useCallback, useId, useState, type CSSProperties, type ReactNode } from 'react'
 import { Tag } from 'antd-mobile'
+import { CloseOutline } from 'antd-mobile-icons'
 import BottomDrawer from './BottomDrawer'
 import ToolDetailPage, { ToolDetailContent, type LoadToolDetail } from './ToolDetailPage'
 import type { ContentBlock, SubagentTask } from '../protocol/types'
@@ -257,9 +258,7 @@ function DrawerHeader({
 }) {
   return (
     <div className="activity-drawer-header" style={DRAWER_HEADER_STYLE}>
-      {onBack === undefined ? (
-        <span style={{ width: 4, flexShrink: 0 }} />
-      ) : (
+      {onBack !== undefined && (
         <button type="button" aria-label="返回" className="activity-back" style={ICON_BUTTON_STYLE} onClick={onBack}>
           <Chevron direction="left" size={18} color="currentColor" />
         </button>
@@ -285,7 +284,7 @@ function DrawerHeader({
         )}
       </span>
       <button type="button" aria-label="关闭" data-activity-drawer-close className="activity-drawer-action" style={ICON_BUTTON_STYLE} onClick={onClose}>
-        ✕
+        <CloseOutline aria-hidden="true" />
       </button>
     </div>
   )
@@ -496,16 +495,18 @@ export default function ActivityGroup({ process, activities, variant = 'inline',
                 position: 'relative',
                 display: 'flex',
                 flexDirection: 'column',
-                padding: '4px 12px 20px',
+                gap: revised ? 12 : 0,
+                padding: '12px 16px max(20px, env(safe-area-inset-bottom, 0px))',
                 overflowY: 'auto',
               }}
             >
               {processGroups(process ?? activities).map((group, index) => {
-                if (typeof group === 'string') return <div key={index} style={{ padding: 10, overflowWrap: 'anywhere' }}><MessageMarkdown text={group} /></div>
+                if (typeof group === 'string') return <div key={index} style={{ padding: '4px 4px', lineHeight: 1.6, overflowWrap: 'anywhere' }}><MessageMarkdown text={group} /></div>
                 const rows = group.map(activity => <ActivityRow key={activity.id} activity={activity} onOpen={openDetail} revised={revised} />)
-                return revised && group.length > 1
+                if (!revised) return rows
+                return group.length > 1
                   ? <details key={group[0].id} open><summary>{group.length} 次工具调用<Chevron direction="right" /></summary>{rows}</details>
-                  : rows
+                  : <div key={group[0].id} className="activity-single-card">{rows}</div>
               })}
             </div>
           </>

@@ -1040,10 +1040,14 @@ export function PCRemotePage({ foregroundEvents, invitation, savedGrant, native,
             {connection?.canBrowseDirectories
               ? <button className="pc-location__row" onClick={() => { setPickerDirection('forward'); setBrowsingDirectories(true) }}>浏览电脑上的目录 <RightOutline aria-hidden="true" /></button>
               : connection && <p role="status">当前电脑服务仅支持最近目录。更新电脑端并重新连接后可浏览其他目录。</p>}
-            {recent.length > 0 && <h3>最近目录</h3>}
-            {recent.map(({ path }) => <button key={path} aria-label={path} className="pc-location__row" onClick={() => choose(path)}>
-              <div><strong>{path.split(/[\\/]/).filter(Boolean).pop() || path}</strong><MiddleEllipsisPath path={path} /></div><RightOutline aria-hidden="true" />
-            </button>)}
+            {recent.length > 0 && <>
+              <h3>最近目录</h3>
+              <div className="pc-location__group">
+                {recent.map(({ path }) => <button key={path} aria-label={path} className="pc-location__row" onClick={() => choose(path)}>
+                  <div><strong>{path.split(/[\\/]/).filter(Boolean).pop() || path}</strong><MiddleEllipsisPath path={path} /></div><RightOutline aria-hidden="true" />
+                </button>)}
+              </div>
+            </>}
           </div>}
         {busy && <div className="pc-location__loading" role="status" aria-label="正在新建会话"><SpinLoading color="primary" /></div>}
       </div>

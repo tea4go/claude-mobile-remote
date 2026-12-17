@@ -464,7 +464,7 @@ test('PC 详情断线隐藏过期轮次并提供重新连接，恢复后显示�
   expect(screen.getByText('已断开')).toBeInTheDocument()
   expect(screen.getByText('已中断')).toBeInTheDocument()
   expect(screen.queryByText('权限模式')).toBeNull()
-  fireEvent.click(screen.getByText('会话设置').parentElement!.querySelector('button')!)
+  fireEvent.click(screen.getByText('会话设置').closest('.mobile-drawer-sheet')!.querySelector('.settings-retry')!)
   expect(props.onReconnect).toHaveBeenCalledOnce()
   view.rerender(<SessionDetail {...props} pc={{ ...pc, connection: '已连接' }} />)
   expect(attachment).toBeEnabled()

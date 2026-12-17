@@ -302,7 +302,7 @@ export default function SessionDetail({
           <div style={{ color: '#e00' }}>{state.lastError.message}</div>
         )}
       </div>}
-      <div style={{ padding: pc ? '0 20px' : '0 16px' }}>
+      <div style={{ padding: '0 var(--page-padding-x, 16px)' }}>
         <MessageFeed liveProcessWindow={liveProcessWindow} dynamicInputStatus={dynamicInputStatus} historyIds={historyIds} messages={state.messages} subagentTasks={state.subagentTasks} scrollContainerRef={contentScrollRef} loadToolDetail={loadToolDetail} connected={online} />
       </div>
       </div>
@@ -372,7 +372,7 @@ export default function SessionDetail({
           modelServices={modelServices}
         />}
       </div>
-      <Popup visible={queueOpen && showQueue} onMaskClick={() => setQueueOpen(false)} onClose={() => setQueueOpen(false)} showCloseButton bodyStyle={{ borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: '70dvh', display: 'flex', flexDirection: 'column', padding: '20px 16px max(24px, env(safe-area-inset-bottom, 0px))' }}>
+      <Popup visible={queueOpen && showQueue} onMaskClick={() => setQueueOpen(false)} onClose={() => setQueueOpen(false)} showCloseButton bodyStyle={{ borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: '70dvh', display: 'flex', flexDirection: 'column', padding: '16px 16px max(20px, env(safe-area-inset-bottom, 0px))' }}>
         <div style={{ fontSize: FONT_SIZE_H1, fontWeight: 600, paddingRight: 32, marginBottom: 16 }}>排队队列（{state.queuedRequests.length}）</div>
         {state.phase !== 'connected' && <div role="status" style={{ marginBottom: 12, color: '#888' }}>连接已断开，显示上次队列；重新连接后更新</div>}
         <div style={{ overflowY: 'auto', minHeight: 0 }}>

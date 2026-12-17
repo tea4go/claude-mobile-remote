@@ -176,19 +176,21 @@ export default function QuickPairForm({ heading, onPCPair, onPair, disabled = fa
   const [enabled, setEnabled] = useState(false)
   const refresh = useMemo(() => ({ action, setEnabled }), [])
   const body = <>
-    {revisedHome && heading}
-    <div className="quick-pair-ios__address">
-    <div className="quick-pair-ios__input" onPaste={event => { event.preventDefault(); acceptInput(event.clipboardData.getData('text')) }}>
-      <input className="quick-pair-ios__ip" aria-label="PC IP" placeholder="请输入IP" type="text" inputMode="url" autoCapitalize="none" autoCorrect="off" autoComplete="off" spellCheck={false} value={ip} onInput={event => editAddress(event.currentTarget.value)} onChange={event => { if (event.currentTarget.value !== ip) editAddress(event.currentTarget.value) }} onCompositionEnd={event => editAddress(event.currentTarget.value)} onFocus={() => { clearTimeout(blurTimer.current); setFocused(true) }} onBlur={event => { rememberAddress(event.currentTarget.value); blurTimer.current = setTimeout(() => { if (!touchingSuggestions.current) setFocused(false) }, 300) }} disabled={phase !== 'idle' || disabled}/>
-      <button type="button" aria-label="粘贴配对信息" onClick={() => void paste()} disabled={phase !== 'idle' || disabled}><img src={pasteIcon} alt="" /></button>
+    <div className="quick-pair-ios__main">
+      {revisedHome && heading}
+      <div className="quick-pair-ios__address">
+      <div className="quick-pair-ios__input" onPaste={event => { event.preventDefault(); acceptInput(event.clipboardData.getData('text')) }}>
+        <input className="quick-pair-ios__ip" aria-label="PC IP" placeholder="请输入IP" type="text" inputMode="url" autoCapitalize="none" autoCorrect="off" autoComplete="off" spellCheck={false} value={ip} onInput={event => editAddress(event.currentTarget.value)} onChange={event => { if (event.currentTarget.value !== ip) editAddress(event.currentTarget.value) }} onCompositionEnd={event => editAddress(event.currentTarget.value)} onFocus={() => { clearTimeout(blurTimer.current); setFocused(true) }} onBlur={event => { rememberAddress(event.currentTarget.value); blurTimer.current = setTimeout(() => { if (!touchingSuggestions.current) setFocused(false) }, 300) }} disabled={phase !== 'idle' || disabled}/>
+        <button type="button" aria-label="粘贴配对信息" onClick={() => void paste()} disabled={phase !== 'idle' || disabled}><img src={pasteIcon} alt="" /></button>
+      </div>
+      {focused && phase === 'idle' && !disabled && matchingAddresses.length > 0 && <div className="quick-pair-ios__suggestions" role="listbox" aria-label="最近连接地址" onTouchStart={() => { touchingSuggestions.current = true }} onTouchEnd={() => { touchingSuggestions.current = false; clearTimeout(blurTimer.current); blurTimer.current = setTimeout(() => setFocused(false), 300) }} onTouchCancel={() => { touchingSuggestions.current = false; setFocused(false) }}>
+        <div className="quick-pair-ios__history-header"><span>历史记录</span><button type="button" aria-label="清空历史记录" onMouseDown={event => event.preventDefault()} onClick={() => { suppressRemember.current = true; void clearRecentPairingAddresses().then(() => setRecent([])).catch(() => setError('清空历史记录失败，请重试')) }}>清空</button></div>
+        {matchingAddresses.map((address) => <button type="button" role="option" aria-selected="false" key={address} onMouseDown={(event) => event.preventDefault()} onClick={() => { clearTimeout(blurTimer.current); suppressRemember.current = false; legacy.current = null; setIP(address); setError(''); setToast(''); setFocused(false) }}>{address}</button>)}
+      </div>}
+      </div>
+      <p>请与 PC 配对窗口核对；手机所在网络需要能访问此地址。不同路由器共用宽带不代表设备能够互通。</p>
+      {revisedHome && actions}
     </div>
-    {focused && phase === 'idle' && !disabled && matchingAddresses.length > 0 && <div className="quick-pair-ios__suggestions" role="listbox" aria-label="最近连接地址" onTouchStart={() => { touchingSuggestions.current = true }} onTouchEnd={() => { touchingSuggestions.current = false; clearTimeout(blurTimer.current); blurTimer.current = setTimeout(() => setFocused(false), 300) }} onTouchCancel={() => { touchingSuggestions.current = false; setFocused(false) }}>
-      <div className="quick-pair-ios__history-header"><span>历史记录</span><button type="button" aria-label="清空历史记录" onMouseDown={event => event.preventDefault()} onClick={() => { suppressRemember.current = true; void clearRecentPairingAddresses().then(() => setRecent([])).catch(() => setError('清空历史记录失败，请重试')) }}>清空</button></div>
-      {matchingAddresses.map((address) => <button type="button" role="option" aria-selected="false" key={address} onMouseDown={(event) => event.preventDefault()} onClick={() => { clearTimeout(blurTimer.current); suppressRemember.current = false; legacy.current = null; setIP(address); setError(''); setToast(''); setFocused(false) }}>{address}</button>)}
-    </div>}
-    </div>
-    <p>请与 PC 配对窗口核对；手机所在网络需要能访问此地址。不同路由器共用宽带不代表设备能够互通。</p>
-    {revisedHome && actions}
     <div className="quick-pair-ios__pc-scroll">{pcList}</div>
   </>
   if (iosDesign) return <>{!revisedHome && heading}<div className="quick-pair-ios">

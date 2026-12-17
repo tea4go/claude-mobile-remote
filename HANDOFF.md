@@ -3,9 +3,11 @@
 更新于 2026-12-17。新会话阅读规则见 [AGENTS.md](AGENTS.md)。本页严格控制在 60 行以内，旧记录已归档。
 
 ## 当前执行
-- **已完成：布局规范分享版**。[PDF](docs/ued/ccPocket_界面间距与布局规范.pdf) 共 6 页，含 6 张局部截图，已渲染核对分页与文字。设计方案仍待评审。
 
-- **待评审：移动端 UED 界面间距、行高与布局规范设计**（[规范文档](docs/ued/ccPocket_界面间距与布局规范.md) · [需求](docs/specs/2026-12-17-mobile-ued-upgrade.md)）：已基于 19 张 iOS 全场景截图与 4 张 WorkBuddy 参考截图完成诊断与规范撰写，覆盖 4px 栅格 Token（含三端 CSS/ArkUI 映射）、行高/6 档圆角/控件比例、统一抽屉骨架与双列表范式、对话 Markdown 排版韵律、11 场景逐页整改蓝图与 3 阶段落地计划；下一步待用户评审确认后按 Phase 1–3 iOS 优先改造。
+- **待同步（iOS 真机验收通过）：移动端 UED 界面间距、行高与布局改造**（[规范文档](docs/ued/ccPocket_界面间距与布局规范.md) · [PDF](docs/ued/ccPocket_界面间距与布局规范.pdf) · [需求](docs/specs/2026-12-17-mobile-ued-upgrade.md)）。
+  - **改动**：1）`app.css` / `ui.ts` 引入 4px 栅格 `--space-*`、6 档圆角 `--radius-*`、6 档行高 `--line-height-*` 与控件高度 Token，全站页边距与顶栏首块缓冲统一 `16px`（极窄屏 `12px`），按钮收敛至 `46px`/`44px`、输入框 `48px`、列表行 `48~50px`；2）首页配对区自然靠顶，下方“全部电脑”保持无圆角扁平分隔列表、收起贴底，标题行固定 `36px` 零抖动、列表项 `padding: 8px` 与上方 `12px` 配对区节奏一致；设置/目录/编辑连接页统一为纯白分组卡；3）`ProjectSessionList` “当前主机”与主机卡间距 `12px`，展开态会话合并为 Inset Grouped 分组白卡、收起态目录保持无背景/无阴影零抖动并补足底栏留白；4）`BottomDrawer` 内置 `36×4px` Grabber，5 类抽屉右上角关闭钮统一 `36×36px` 圆形 `var(--detail-control)` 背景 + `CloseOutline`，AskUserQuestion 选项间距 `8px`，执行过程单条工具项包裹 `.activity-single-card`；5）`MessageFeed`/`MessageMarkdown`/`ToolDetailPage` 落地杂志级段前段后韵律。
+  - **验证**：定向 `vitest` 8 套件（215/215）+ 回归套件（119/119、57/57）、`tsc -b --noEmit`、`git diff --check` 全通过；**iOS 真机验收通过**（含布局问题测试 1–3）。
+  - **下一步**：将本次间距与布局改造，连同问题4/问题5一并同步至 Android（含 `build + cap copy android`）与 HarmonyOS（`ui/spacing.ets` + 各页面组件）。
 - **待验收：移动端 UED 升级 · 后续测试问题5（iOS 优先已完成）**（[需求](docs/specs/2026-12-17-mobile-ued-upgrade.md)）。
   - **改动**：1）`MiddleEllipsisPath` 新增 `fitContent` 模式（监听父容器宽度并扣除兄弟元素与 `gap` 后调用与 `sessionList` 一致的 `fitPath` 截断），`PCDetailHeader` 改用显式 `.pc-detail-status__arrow` 与 `flex: 0 1 auto`，短路径箭头紧跟目录文本、长路径单行中间省略不换行；2）`ActivityGroup.css` 将 `.activity-list--compact .activity-row` 由 4 列 grid 改为 `flex` 并固定非标题子项不收缩，回复区与抽屉内右侧箭头垂直对齐；3）抽屉列表增加 `.activity-list--drawer`，独立 `.activity-entry` 加 `margin-inline: 6px`、`<details> summary` 水平 padding 收敛至 `4px`、时间轴连线改为 `:has(+ .activity-entry)`；4）`ProjectSessionList` PC 卡片首行（及首页电脑列表同模式）由 `align-items: baseline` 改为 `center`（消除 `overflow: hidden` 导致名称上漂错位），收紧两行 `gap: 4px` 与 `line-height: 1.35`。
   - **验证**：定向 `vitest` 5 套件 **104/104 通过**、`tsc -b apps/mobile --noEmit` 通过、`git diff --check` 通过；未跑全量测试及原生构建（待用户 iOS 真机编译验收）。

@@ -283,5 +283,5 @@ test('新版执行过程抽屉标记抽屉对齐容器，并保持独立工具�
   const list = screen.getByTestId('activity-list')
   expect(list).toHaveClass('activity-list--compact', 'activity-list--drawer')
   expect(list.querySelectorAll('details')).toHaveLength(1)
-  expect(list.querySelectorAll(':scope > .activity-entry')).toHaveLength(1)
+  expect(list.querySelectorAll(':scope > .activity-single-card > .activity-entry')).toHaveLength(1)
 })

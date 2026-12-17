@@ -219,7 +219,7 @@ function InputText({ text }: { text: string }) {
 }
 
 function ClaudeReply({ text }: { text: string }) {
-  return <div style={{ padding: '6px 0', color: 'var(--detail-text, #253148)', wordBreak: 'break-word' }}>
+  return <div style={{ padding: '4px 0', color: 'var(--detail-text, #253148)', wordBreak: 'break-word' }}>
     <SelectableMessage><MessageMarkdown text={text} /></SelectableMessage>
   </div>
 }
@@ -389,7 +389,7 @@ export default function MessageFeed({ liveProcessWindow, messages, historyIds, s
               if (entry?.kind !== 'message' || entry.message.kind !== 'claude' || entry.message.text === '') return null
               const final = textIndex === view.finalIndex
               return <div key={`text-${textIndex}`}>
-                {final && <div style={{ borderTop: '1px solid #e8eef6', paddingTop: 10, fontSize: FONT_SIZE_COMPACT, color: '#8c8c8c' }}>最终回答</div>}
+                {final && <div style={{ borderTop: '1px solid var(--divider-color, #eceff4)', paddingTop: 10, marginBottom: 6, fontSize: FONT_SIZE_COMPACT, color: '#8c8c8c' }}>最终回答</div>}
                 <ClaudeReply text={entry.message.text} />
               </div>
             })}
@@ -425,7 +425,7 @@ export default function MessageFeed({ liveProcessWindow, messages, historyIds, s
         nearBottomRef.current =
           feed.scrollHeight - feed.scrollTop - feed.clientHeight <= 48
       }}
-      style={{ display: 'flex', flexDirection: 'column', gap: 12, height: scrollContainerRef === undefined ? '100%' : undefined, overflowY: scrollContainerRef === undefined ? 'auto' : undefined, padding: '8px 0' }}
+      style={{ display: 'flex', flexDirection: 'column', gap: 20, height: scrollContainerRef === undefined ? '100%' : undefined, overflowY: scrollContainerRef === undefined ? 'auto' : undefined, padding: '16px 0' }}
     >
       {displayItems.map((item, index) => {
         const turnId = itemTurn.get(index)
@@ -460,8 +460,8 @@ export default function MessageFeed({ liveProcessWindow, messages, historyIds, s
               : connected && message.status === 'accepted' && !message.processingStarted ? '等待处理' : ''
             : sourceLabel + statusLabel
           return (
-            <div key={historyId ? `history-${historyId}` : index} data-history-id={historyId} style={{ alignSelf: 'flex-end', maxWidth: '86%' }}>
-              <SelectableMessage style={{ width: 'fit-content', marginLeft: 'auto', maxWidth: '100%', boxSizing: 'border-box', background: 'var(--detail-bubble, #f2f3f5)', color: 'var(--detail-text, #20242b)', overflowWrap: 'anywhere', borderRadius: '28px 28px 0 28px', padding: '10px 16px' }}>
+            <div key={historyId ? `history-${historyId}` : index} data-history-id={historyId} style={{ alignSelf: 'flex-end', maxWidth: '82%' }}>
+              <SelectableMessage style={{ width: 'fit-content', marginLeft: 'auto', maxWidth: '100%', boxSizing: 'border-box', background: 'var(--detail-bubble, #f2f3f5)', color: 'var(--detail-text, #20242b)', overflowWrap: 'anywhere', borderRadius: '16px 16px 4px 16px', padding: '10px 14px' }}>
                 <InputText text={inputDisplayText(message.text)} />
                 {message.attachments?.map((attachment, i) => !hasPreview(attachment) &&
                   <div key={i} style={{ marginTop: 6, fontSize: FONT_SIZE_COMPACT }}>{attachment.name}</div>)}
@@ -475,7 +475,7 @@ export default function MessageFeed({ liveProcessWindow, messages, historyIds, s
                   </div>
                 })}
               </SelectableMessage>
-              <div className="reply-meta" style={{ justifyContent: 'flex-end' }}>
+              <div className="reply-meta reply-meta--user" style={{ justifyContent: 'flex-end' }}>
                 <MessageTime at={message.messageAt} align="right" />
                 {message.text && <CopyTextButton icon label="复制消息" text={inputDisplayText(message.text)} />}
               </div>

@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { CloseOutline } from 'antd-mobile-icons'
 import type { MobileState } from '../session/reducer'
 import type { PermissionMode } from '../protocol/types'
 import BottomDrawer from './BottomDrawer'
@@ -56,8 +57,11 @@ export default function PCDetailHeader({ pc, state, onMode, notice, onReconnect 
       <span className="pc-detail-status__arrow" aria-hidden="true" />
     </button>
     <BottomDrawer visible={open} compact onMaskClick={close}>
+      <div className="mobile-sheet-header">
+        <h3 className="mobile-sheet-title">会话设置</h3>
+        <button type="button" className="mobile-sheet-close" aria-label="关闭" onClick={close}><CloseOutline aria-hidden="true" /></button>
+      </div>
       <section className="pc-detail-info">
-        <h3>会话设置</h3>
         <div><strong>{pc.name}</strong> · {pc.address}
         <p>{pc.directory}</p></div>
         <dl>
@@ -68,7 +72,7 @@ export default function PCDetailHeader({ pc, state, onMode, notice, onReconnect 
           {notice || state.sessionError?.message || state.lastError?.message || '连接已断开，请重新连接电脑'}
           {failed && <button className="settings-retry" onClick={onReconnect}>重新连接</button>}
         </div> : null}
-        {!failed && !notice && !pc.readOnly && pc.connection === '已连接' && <div><h4>权限模式</h4>
+        {!failed && !notice && !pc.readOnly && pc.connection === '已连接' && <div className="pc-detail-info__modes"><h4>权限模式</h4>
         {PERMISSION_OPTIONS.map(({ value, label }) => <button key={value}
           disabled={!state.canSend || !onMode || !!state.pendingAction}
           aria-pressed={state.permissionMode === value}

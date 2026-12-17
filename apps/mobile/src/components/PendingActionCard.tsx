@@ -1,5 +1,6 @@
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import { Button, Checkbox, Radio, Space, TextArea } from 'antd-mobile'
+import { CloseOutline } from 'antd-mobile-icons'
 import BottomDrawer from './BottomDrawer'
 import './PendingActionCard.css'
 import {
@@ -22,8 +23,8 @@ interface PendingActionCardProps {
 const BODY_STYLE: CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
-  gap: 10,
-  padding: '10px 12px 8px',
+  gap: 12,
+  padding: '8px 16px 12px',
   overflowY: 'auto',
   minHeight: 0,
   flex: '1 1 auto',
@@ -124,12 +125,15 @@ export default function PendingActionCard({
         </div>
       }>
         {submitError && <SubmitError />}
-        <div style={{ margin: '16px 12px 0', fontSize: FONT_SIZE_H2, fontWeight: 600, overflowWrap: 'anywhere' }}>Claude 请求使用工具：{action.toolName}</div>
+        <div className="pending-approval-header">
+          <h3 className="mobile-sheet-title" style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>Claude 请求使用工具：{action.toolName}</h3>
+          <button type="button" className="mobile-sheet-close" aria-label="关闭" onClick={close}><CloseOutline aria-hidden="true" /></button>
+        </div>
         {/* 预览仅使用服务端下发的内容。 */}
         {action.preview !== '' && (
           <div data-testid="action-preview" style={{
-            margin: '0 12px', fontSize: FONT_SIZE_COMPACT, lineHeight: 1.5,
-            color: 'var(--detail-text)', background: 'var(--detail-control)', borderRadius: 12, padding: 12,
+            margin: 0, fontSize: FONT_SIZE_COMPACT, lineHeight: 1.55,
+            color: 'var(--detail-text)', background: 'var(--detail-control)', borderRadius: 12, padding: '12px 14px',
             whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontFamily: 'monospace',
           }}>{action.preview}</div>
         )}
@@ -180,7 +184,7 @@ export default function PendingActionCard({
       </div>
       {action.questions.slice(tab, tab + 1).map((question) => (
         <div key={question.questionId} className="pending-question">
-          <div style={{ fontSize: FONT_SIZE_H2, fontWeight: 600, wordBreak: 'break-word' }}>{question.question}</div>
+          <div style={{ fontSize: FONT_SIZE_H2, fontWeight: 600, lineHeight: 1.4, wordBreak: 'break-word' }}>{question.question}</div>
           {question.inputType === 'text' ? (
             <TextArea
               data-testid={`question-text-${question.questionId}`}
@@ -200,7 +204,7 @@ export default function PendingActionCard({
                   <Checkbox className={valuesOf(question).includes(option.label) ? "pending-option pending-option--selected" : "pending-option"} key={option.label} value={option.label} disabled={!active}>
                     <strong>{option.label}</strong>
                     {option.description !== '' && (
-                      <div style={{ fontSize: FONT_SIZE_SUB, color: '#888' }}>{option.description}</div>
+                      <div className="pending-option__desc" style={{ fontSize: FONT_SIZE_SUB, color: '#888' }}>{option.description}</div>
                     )}
                   </Checkbox>
                 ))}
@@ -220,7 +224,7 @@ export default function PendingActionCard({
                     className={valuesOf(question).includes(option.label) ? "pending-option pending-option--selected" : "pending-option"} key={option.label} value={option.label} disabled={!active}>
                     <strong>{option.label}</strong>
                     {option.description !== '' && (
-                      <div style={{ fontSize: FONT_SIZE_SUB, color: '#888' }}>{option.description}</div>
+                      <div className="pending-option__desc" style={{ fontSize: FONT_SIZE_SUB, color: '#888' }}>{option.description}</div>
                     )}
                   </Radio>
                 ))}

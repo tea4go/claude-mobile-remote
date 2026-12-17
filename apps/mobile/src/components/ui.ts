@@ -41,9 +41,9 @@ export const GLASS_SURFACE_STYLE: CSSProperties = {
 // 抽屉内的分区容器跟随控件配色。
 export const GLASS_PANEL_STYLE: CSSProperties = {
   background: 'var(--detail-control)',
-  border: '1px solid var(--page-border)',
-  borderRadius: 10,
-  padding: '10px 12px',
+  border: '1px solid var(--card-border)',
+  borderRadius: 12,
+  padding: '12px 14px',
 }
 
 // 抽屉遮罩：必须比 antd-mobile 默认档淡得多。抽屉自身开了
@@ -60,28 +60,27 @@ export const DRAWER_SHEET_STYLE: CSSProperties = {
   background: PAGE_BACKGROUND, color: 'var(--detail-text)',
   borderTop: '1px solid rgba(255, 255, 255, 0.75)',
   boxShadow: '0 -12px 40px rgba(15, 23, 42, 0.12)',
-  borderTopLeftRadius: 28,
-  borderTopRightRadius: 28,
+  borderTopLeftRadius: 20,
+  borderTopRightRadius: 20,
   maxHeight: 'min(86dvh, calc(100dvh - 48px))',
   minHeight: 'min(42dvh, 320px)',
   display: 'flex',
   flexDirection: 'column',
 } as CSSProperties
 
-// 抽屉标题行：左右各留一个图标位，标题居中。分隔线取极淡的冷灰，
-// 在透亮玻璃上不留脏边。
+// 抽屉标题行：与全站 16px 单轨对齐，右侧极简关闭按钮。
 export const DRAWER_HEADER_STYLE: CSSProperties = {
   display: 'flex',
   alignItems: 'center',
   gap: 8,
-  padding: '12px 12px 8px',
+  padding: '8px 16px 12px',
   borderBottom: '1px solid rgba(15, 23, 42, 0.06)',
 }
 
-// 抽屉标题行上的返回/关闭按钮：点按区域 32px，视觉只有一个符号。
+// 抽屉标题行上的返回/关闭按钮：极简无框图标，触控热区 36px。
 export const ICON_BUTTON_STYLE: CSSProperties = {
-  width: 44,
-  height: 44,
+  width: 36,
+  height: 36,
   flexShrink: 0,
   display: 'flex',
   alignItems: 'center',
@@ -89,7 +88,7 @@ export const ICON_BUTTON_STYLE: CSSProperties = {
   border: 'none',
   background: 'none',
   color: 'var(--detail-text)',
-  fontSize: 24,
+  fontSize: 18,
   fontFamily: 'inherit',
   lineHeight: 1,
   cursor: 'pointer',

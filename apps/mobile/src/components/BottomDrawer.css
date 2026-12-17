@@ -39,3 +39,64 @@
 
 .mobile-drawer-sheet > :first-child { flex-shrink: 0; }
 .mobile-drawer-sheet > :last-child { min-height: 0; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+
+.mobile-sheet-grabber {
+  width: 36px;
+  height: 4px;
+  border-radius: var(--radius-pill, 999px);
+  background: #d5deeb;
+  margin: 8px auto 4px;
+  flex-shrink: 0;
+}
+
+.mobile-sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px var(--page-padding-x, 16px) 12px;
+  flex-shrink: 0;
+}
+
+.mobile-sheet-header--bordered {
+  border-bottom: 1px solid var(--divider-color, #eceff4);
+}
+
+.mobile-sheet-title {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+  font-size: var(--font-size-h1);
+  font-weight: 600;
+  line-height: var(--line-height-heading, 1.4);
+  color: var(--detail-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mobile-sheet-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--detail-control);
+  color: var(--detail-text);
+  font-size: var(--font-size-h1);
+  line-height: 1;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.mobile-sheet-close svg {
+  display: block;
+  font-size: var(--font-size-h1);
+}
+
+.mobile-sheet-close:active {
+  background: var(--page-highlight);
+}

@@ -34,6 +34,9 @@ export default function BottomDrawer({ visible, onMaskClick, children, compact =
   if (!visible && !mounted) return null
   return createPortal(<div className={`mobile-drawer${entered ? ' mobile-drawer--entered' : ''}`} inert={covered || undefined} aria-hidden={covered || undefined}>
     <div className="mobile-drawer-mask" style={DRAWER_MASK_STYLE} onClick={onMaskClick} />
-    <div className="mobile-drawer-sheet" style={{ ...DRAWER_SHEET_STYLE, ...(compact ? { minHeight: 0 } : {}) }}>{children}</div>
+    <div className="mobile-drawer-sheet" style={{ ...DRAWER_SHEET_STYLE, ...(compact ? { minHeight: 0 } : {}) }}>
+      <div className="mobile-sheet-grabber" aria-hidden="true" />
+      {children}
+    </div>
   </div>, document.body)
 }
