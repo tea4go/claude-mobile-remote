@@ -323,7 +323,7 @@ describe('PendingActionCard：AskUserQuestion（B2 §6）', () => {
     })
   })
 
-  test('多问题必须全部回答后才能提交', () => {
+  test('多问题单选选中后自动跳到下一个 tab，且必须全部回答后才能提交', () => {
     const onResolve = vi.fn()
     const second = question({
       questionId: 'q-2',
@@ -338,9 +338,10 @@ describe('PendingActionCard：AskUserQuestion（B2 §6）', () => {
 
     fireEvent.click(screen.getByText('深色'))
     expect(screen.getByRole('button', { name: '提交' })).toBeDisabled()
-    expect(screen.queryByText('大号')).toBeNull()
-    fireEvent.click(screen.getByRole('tab', { name: '字号' }))
+    expect(screen.getByRole('tab', { name: '字号' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByText('大号')).toBeInTheDocument()
     fireEvent.click(screen.getByText('大号'))
+    expect(screen.getByRole('tab', { name: '字号' })).toHaveAttribute('aria-selected', 'true')
     fireEvent.click(screen.getByRole('button', { name: '提交' }))
     expect(onResolve).toHaveBeenCalledWith({
       actionId: 'act-2',
@@ -349,6 +350,23 @@ describe('PendingActionCard：AskUserQuestion（B2 §6）', () => {
         { questionId: 'q-2', values: ['大号'] },
       ],
     })
+  })
+
+  test('多选选中后停留在当前 tab，不自动跳转', () => {
+    const second = question({
+      questionId: 'q-2',
+      header: '字号',
+      question: '默认字号用多大？',
+      options: [
+        { label: '标准', description: '' },
+        { label: '大号', description: '' },
+      ],
+    })
+    render(<Card action={ask([question({ multiSelect: true }), second])} enabled onResolve={vi.fn()} />)
+
+    fireEvent.click(screen.getByText('深色'))
+    expect(screen.getByRole('tab', { name: '主题色' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.queryByText('大号')).toBeNull()
   })
 
   test('选项描述可见但不作为答案值回传', () => {

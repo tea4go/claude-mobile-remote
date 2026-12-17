@@ -26,7 +26,7 @@ import SessionDetail from './components/SessionDetail'
 import ProjectSessionList, { type SessionListItem } from './components/ProjectSessionList'
 import { PCList, PCEditor, PCConnectionFeedback, type PCFeedback, type TestPC } from './components/PCManagement'
 import { readPCProfiles, writePCProfiles, replacePCIP, type PCProfiles } from './native/pcProfiles'
-import { testPCConnection } from './session/pcConnectionTest'
+import { pingPCService, testPCConnection } from './session/pcConnectionTest'
 import { listRefreshMessage, listRefreshSummary, waitForListRefresh } from './session/listRefresh'
 import { type PCProbeResults, groupPCs, pcIP } from './components/pcGroups'
 import { LeftOutline, RightOutline } from 'antd-mobile-icons'
@@ -874,6 +874,7 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
           directories: pcDirectories[grant.pcId] ?? [],
           open: () => setPCRemote(grant),
           test: signal => probeComputer(grant, signal),
+          ping: signal => pingPCService(grant.wsUrl, grant.pcId, signal).then(result => [result]),
           edit: isNativeMobile ? () => setEditingPCGrant(grant) : undefined,
           remove: isNativeMobile ? async () => {
             try {

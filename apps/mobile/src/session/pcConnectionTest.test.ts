@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { testPCConnection } from './pcConnectionTest'
+import { pingPCService, testPCConnection } from './pcConnectionTest'
 import { Capacitor, CapacitorHttp } from '@capacitor/core'
 vi.mock('@capacitor/core', async (original) => ({ ...await original<typeof import('@capacitor/core')>(), CapacitorHttp: { get: vi.fn() } }))
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers() })
@@ -47,4 +47,16 @@ test.each(['ios', 'android'])('%s 原生 HTTP 卡住时 1.5 秒结束探测', as
   const task = testPCConnection('192.0.2.1', new AbortController().signal)
   await vi.advanceTimersByTimeAsync(1500)
   expect(await task).toMatchObject({ reason: 'timeout', message: '连接超时，请检查网络、VPN 或电脑服务' })
+})
+
+test('pingPCService 通过 HTTP GET /pc 校验 pcId 与版本，服务关闭或 pcId 不匹配返回失败', async () => {
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce({ status: 200, json: async () => ({ pcId: 'pc-1', version: 1 }) })
+    .mockResolvedValueOnce({ status: 200, json: async () => ({ pcId: 'other-pc', version: 1 }) })
+    .mockResolvedValueOnce({ status: 503 })
+  vi.stubGlobal('fetch', fetcher)
+  expect(await pingPCService('ws://10.0.0.2:8766/pc', 'pc-1', new AbortController().signal)).toMatchObject({ ok: true, port: '8766' })
+  expect(fetcher).toHaveBeenCalledWith('http://10.0.0.2:8766/pc', expect.objectContaining({ cache: 'no-store' }))
+  expect(await pingPCService('ws://10.0.0.2:8766/pc', 'pc-1', new AbortController().signal)).toMatchObject({ ok: false, reason: 'invalid_response' })
+  expect(await pingPCService('ws://10.0.0.2:8766/pc', 'pc-1', new AbortController().signal)).toMatchObject({ ok: false, reason: 'http_status', httpStatus: 503 })
 })

@@ -85,6 +85,7 @@ interface CatalogComputer {
   edit?(): void
   remove?(): Promise<void>
   test(signal: AbortSignal): Promise<PCConnectionResult[]>
+  ping?(signal: AbortSignal): Promise<PCConnectionResult[]>
 }
 
 interface ProbeTarget {
@@ -92,7 +93,10 @@ interface ProbeTarget {
   label: string
   ip: string
   test(signal: AbortSignal): Promise<PCConnectionResult[]>
+  ping?(signal: AbortSignal): Promise<PCConnectionResult[]>
 }
+
+const HOME_PROBE_INTERVAL_MS = 5000
 
 export function PCList({ foregroundEvents, catalogComputers = [], claimInitialRefresh, allowInitialRefresh = true, revisedHome, pairingHome, pressOnly = false, selectedPC, sessions, disabled, refreshOnEntry, onSelect, onEdit, onRemove, onTest, onFeedback, probeResults, onProbeResultsChange }: { foregroundEvents?: EventTarget; catalogComputers?: CatalogComputer[]; claimInitialRefresh?: () => boolean; allowInitialRefresh?: boolean; revisedHome?: boolean; pairingHome?: boolean; pressOnly?: boolean; selectedPC?: string | null; sessions: SessionListItem[]; disabled?: boolean; refreshOnEntry?: boolean; onSelect: (key: string | null) => void; onEdit: (key: string) => void; onRemove: (pc: PCGroup<SessionListItem>) => Promise<void>; onTest: TestPC; onFeedback?: (feedback: PCFeedback | null) => void; probeResults?: PCProbeResults; onProbeResultsChange?: React.Dispatch<React.SetStateAction<PCProbeResults>> }) {
   const [collapsed, setCollapsed] = useState(false)
@@ -117,15 +121,17 @@ export function PCList({ foregroundEvents, catalogComputers = [], claimInitialRe
     key: pc.key, label: pc.label, ip: pcIP(pc), test: (signal: AbortSignal) => onTest(pc, pcIP(pc), signal),
   }))
   const catalogProbes = catalogComputers.map(computer => ({
-    key: `catalog:${computer.id}`, label: computer.name || computer.address, ip: computer.address, test: computer.test,
+    key: `catalog:${computer.id}`, label: computer.name || computer.address, ip: computer.address, test: computer.test, ping: computer.ping,
   }))
   const probes = [...legacyProbes, ...catalogProbes]
+  const probesRef = useRef(probes)
+  probesRef.current = probes
 
   const recordProbe = useCallback((target: ProbeTarget, results: PCConnectionResult[]) => {
     setProbeResults(previous => ({ ...previous, [target.key]: { ip: target.ip, ok: results.length > 0 && results.every(result => result.ok) } }))
   }, [setProbeResults])
 
-  const refresh = useCallback(async (targets: ProbeTarget[], silent = false) => {
+  const refresh = useCallback(async (targets: ProbeTarget[], silent = false, notify = true, lightweight = false) => {
     const current = new AbortController()
     controller.current?.abort()
     controller.current = current
@@ -133,7 +139,8 @@ export function PCList({ foregroundEvents, catalogComputers = [], claimInitialRe
     try {
       const failures = await Promise.all(targets.map(async target => {
         try {
-          const task = target.test(current.signal)
+          const probe = lightweight && target.ping ? target.ping : target.test
+          const task = probe(current.signal)
           const results = await (isMobilePlatform() ? bounded(task, networkTimeoutMs) : task)
           if (!current.signal.aborted) recordProbe(target, results)
           return results.length ? results.find(item => !item.ok)?.message : '电脑未响应'
@@ -142,7 +149,7 @@ export function PCList({ foregroundEvents, catalogComputers = [], claimInitialRe
           return networkReason(cause)
         }
       }))
-      if (isMobilePlatform() && !current.signal.aborted && !list.current?.closest('[inert]')) {
+      if (notify && isMobilePlatform() && !current.signal.aborted && !list.current?.closest('[inert]')) {
         const errors = failures.filter(Boolean)
         if (targets.length > 0 && errors.length === targets.length) {
           Toast.show(isNetworkOffline() ? offlineMessage
@@ -234,6 +241,16 @@ export function PCList({ foregroundEvents, catalogComputers = [], claimInitialRe
     document.addEventListener('visibilitychange', visibility)
     return () => { cleanup(); document.removeEventListener('visibilitychange', visibility) }
   }, [foregroundEvents, refreshOnEntry, disabled, testing, refreshing, probes, refresh, recordProbe])
+  useEffect(() => {
+    if (!refreshOnEntry || disabled || testing !== null || refreshing) return
+    const timer = setInterval(() => {
+      if (document.visibilityState !== 'visible' || isNetworkOffline()) return
+      if (list.current?.closest('[inert]') || !probesRef.current.length) return
+      if (controller.current && !controller.current.signal.aborted) return
+      void refresh(probesRef.current, true, false, true)
+    }, HOME_PROBE_INTERVAL_MS)
+    return () => clearInterval(timer)
+  }, [refreshOnEntry, disabled, testing, refreshing, refresh])
   const pairingRefresh = useContext(PairingRefresh)
   const canRefresh = !!revisedHome && probes.length > 0 && !disabled && !refreshing && testing === null
   useImperativeHandle(pairingRefresh?.action, () => async () => {

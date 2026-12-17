@@ -1,5 +1,5 @@
 import { networkToast, isMobilePlatform, networkReason } from '../protocol/networkBudget'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button, Toast } from 'antd-mobile'
 import type { PCRemoteConnection } from '../protocol/pcRemote'
 import BottomDrawer from './BottomDrawer'
@@ -17,6 +17,8 @@ export default function PCModelServices({ connection, directory, sessionId }: {
   connection: PCRemoteConnection; directory: string; sessionId: string
 }) {
   const [open, setOpen] = useState(false)
+  const openRef = useRef(false)
+  openRef.current = open
   const [revision, refresh] = useState(0)
   const [result, setResult] = useState<ServiceList>()
   const [loading, setLoading] = useState(false)
@@ -35,7 +37,8 @@ export default function PCModelServices({ connection, directory, sessionId }: {
     }).catch(cause => {
       if (!active) return
       setError('读取模型服务失败')
-      if (isMobilePlatform()) Toast.show(networkToast('读取模型服务失败：' + networkReason(cause)))
+      // 未打开模型抽屉时的后台静默预加载失败不弹全局 Toast，避免重连成功后误报。
+      if (openRef.current && isMobilePlatform()) Toast.show(networkToast('读取模型服务失败：' + networkReason(cause)))
     })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
@@ -62,7 +65,10 @@ export default function PCModelServices({ connection, directory, sessionId }: {
       data-testid="model-services-toggle"
       fill="none"
       style={ICON_BUTTON_STYLE}
-      onClick={() => setOpen(true)}
+      onClick={() => {
+        setOpen(true)
+        if (error !== '' && !loading) refresh(n => n + 1)
+      }}
     >
       <SessionIcon name="chooseModel" size={20} />
     </Button>

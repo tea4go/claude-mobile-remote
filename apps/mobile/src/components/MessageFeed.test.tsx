@@ -706,3 +706,20 @@ test('长提问按实测高度展开和收起', () => {
     height.mockRestore()
   }
 })
+
+test('AI 生成提示不再展示在消息流顶部，而是放在每条 Claude 回复下方元数据行最右侧', () => {
+  render(<MessageFeed messages={[
+    input({ requestId: 't1', text: '第一问' }),
+    claude({ requestId: 't1', text: '第一答', model: 'claude-sonnet-4', messageAt: '2026-12-17T02:00:00Z' }),
+    input({ requestId: 't2', text: '第二问' }),
+    claude({ requestId: 't2', text: '第二答', model: 'claude-opus-4', messageAt: '2026-12-17T02:05:00Z' }),
+  ]} />)
+  expect(document.querySelector('.ai-notice')).toBeNull()
+  const metas = Array.from(document.querySelectorAll('.reply-meta--claude'))
+  expect(metas).toHaveLength(2)
+  for (const meta of metas) {
+    const ai = meta.lastElementChild as HTMLElement
+    expect(ai).toHaveClass('reply-meta-ai')
+    expect(ai.textContent).toBe('内容均由AI生成，仅供参考')
+  }
+})

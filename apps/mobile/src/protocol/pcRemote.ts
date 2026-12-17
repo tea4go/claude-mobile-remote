@@ -175,7 +175,7 @@ export class PCRemoteConnection {
     onAuthenticating?: () => void,
     deadline?: number,
   ): Promise<{ connection: PCRemoteConnection; grant: PCGrant }> {
-    const wait = remaining(deadline, pcProbeLimit())
+    const wait = deadline === undefined ? pcProbeLimit() : remaining(deadline, 3000)
     const { pcId, wsUrl } = credential
     const connectionId = registerPCConnection(`pc:${pcId}`)
     const started = Date.now()
@@ -225,14 +225,14 @@ export class PCRemoteConnection {
           connection.log('socket_open', 'socket', '已连接电脑，正在验证', started, { readyState: socket.readyState, online: !isNetworkOffline() })
           const auth = async () => {
             if ('token' in credential) {
-              const reply = object(await connection.send({ type: 'auth', pcId, watchCatalog: onCatalogChanged ? true : undefined, deviceId: credential.deviceId, token: credential.token }, 'auth', remaining(deadline, pcProbeLimit())))
+              const reply = object(await connection.send({ type: 'auth', pcId, watchCatalog: onCatalogChanged ? true : undefined, deviceId: credential.deviceId, token: credential.token }, 'auth', deadline === undefined ? pcProbeLimit() : remaining(deadline, 3000)))
               connection.modelServices = reply?.modelServices === true
               connection.directoryBrowsing = reply?.directoryBrowsing === true
               const pcName = readPCName(reply?.pcName)
               return { ...credential, ...(pcName ? { pcName } : {}), ...(typeof reply?.pcOS === "string" ? { pcOS: reply.pcOS } : {}) }
             }
             const deviceName = nativeExperience ? (await nativeExperience.deviceName?.().then(value => value.name).catch(() => '') || '移动设备') : '浏览器'
-            const reply = object(await connection.send({ type: 'pair', pcId, watchCatalog: onCatalogChanged ? true : undefined, code: credential.code, deviceName }, 'pair', remaining(deadline, pcProbeLimit())))
+            const reply = object(await connection.send({ type: 'pair', pcId, watchCatalog: onCatalogChanged ? true : undefined, code: credential.code, deviceName }, 'pair', deadline === undefined ? pcProbeLimit() : remaining(deadline, 3000)))
             if (typeof reply?.deviceId !== 'string' || !reply.deviceId ||
                 typeof reply.token !== 'string' || !reply.token) throw new Error('电脑授权响应无效')
             connection.modelServices = reply.modelServices === true
@@ -253,8 +253,8 @@ export class PCRemoteConnection {
     }
   }
 
-  request(request: PCRequest, requestId = String(++this.nextRequest), timeoutMs = request.type === 'catalog' ? pcProbeLimit() : request.type === 'suggest_title' ? 50000 : 15000): Promise<unknown> {
-    return this.send(request, requestId, networkLimit(timeoutMs))
+  request(request: PCRequest, requestId = String(++this.nextRequest), timeoutMs = request.type === 'catalog' ? pcProbeLimit() : request.type === 'suggest_title' ? 50000 : 15000, exactTimeout = false): Promise<unknown> {
+    return this.send(request, requestId, exactTimeout ? timeoutMs : networkLimit(timeoutMs))
   }
 
   onDisconnect(callback: () => void): void {

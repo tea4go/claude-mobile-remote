@@ -1,3 +1,5 @@
+import { Capacitor } from '@capacitor/core'
+import { Toast } from 'antd-mobile'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import type { PCRemoteConnection } from '../protocol/pcRemote'
@@ -26,4 +28,27 @@ it('opens from the composer icon, refreshes desktop choices and switches within 
   await waitFor(() => expect(screen.queryByRole('button', { name: /Second/ })).not.toBeInTheDocument())
   fireEvent.click(screen.getByRole('button', { name: '模型服务' }))
   expect(await screen.findByRole('button', { name: /Second/ })).toHaveAttribute('aria-pressed', 'true')
+})
+
+it('未打开模型抽屉时后台预加载失败不弹 Toast，打开抽屉时自动重试', async () => {
+  const platform = vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('ios')
+  const toast = vi.spyOn(Toast, 'show')
+  const services = [{ id: 'a', name: 'First', model: 'one' }]
+  const request = vi.fn()
+    .mockRejectedValueOnce(new Error('电脑请求结果未知'))
+    .mockResolvedValueOnce({ services, selectedId: 'a' })
+  const connection = { request } as unknown as PCRemoteConnection
+  try {
+    render(<PCModelServices connection={connection} directory="/project" sessionId="session" />)
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(1))
+    expect(toast).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '模型服务' }))
+    expect(await screen.findByRole('button', { name: /First/ })).toBeInTheDocument()
+    expect(request).toHaveBeenCalledTimes(2)
+    expect(toast).not.toHaveBeenCalled()
+  } finally {
+    Toast.clear()
+    toast.mockRestore()
+    platform.mockRestore()
+  }
 })

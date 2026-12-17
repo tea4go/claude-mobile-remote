@@ -1,4 +1,4 @@
-import { describeNetworkError, isNetworkOffline, offlineMessage, timeoutMessage, networkToast, isMobilePlatform, networkDeadline, networkReason, remaining } from '../protocol/networkBudget'
+import { describeNetworkError, isNetworkOffline, offlineMessage, timeoutMessage, networkToast, isMobilePlatform, networkDeadline, wakeDeadline, wakeProbeTimeoutMs, networkReason, remaining } from '../protocol/networkBudget'
 import { RightOutline } from 'antd-mobile-icons'
 import MiddleEllipsisPath from './MiddleEllipsisPath'
 import { recordConnection, recordDomainDiagnostic } from '../debug/log'
@@ -42,8 +42,9 @@ function pageHasReadingContent(page: HistoryPage) {
 
 const historyPageSize = 8
 
-function requestBudget(deadline?: number): [requestId?: string, timeoutMs?: number] {
-  return deadline === undefined ? [] : [undefined, remaining(deadline, 15000)]
+function requestBudget(deadline?: number | null): [requestId?: string, timeoutMs?: number, exactTimeout?: boolean] {
+  if (deadline === null) return [undefined, 8000, true]
+  return deadline === undefined ? [] : [undefined, remaining(deadline, 15000), true]
 }
 
 interface Target {
@@ -208,6 +209,14 @@ export function PCRemotePage({ foregroundEvents, invitation, savedGrant, native,
       clearTimeout(retry)
       if (open) suppressedDisconnect.current = open
       open?.close()
+      if (document.visibilityState !== 'visible') {
+        watch.current = null
+        setConnection(undefined)
+        setOnlineDirectories([])
+        setRefreshing(false)
+        dispatch(connectionFailed({ kind: 'disconnected' }))
+        return
+      }
       failAttempt('手机网络已断开，电脑连接中断')
       recordConnection('手机网络已断开，电脑连接中断', invitation.wsUrl, Date.now() - started, {
         code: 'network_offline', stage: phase, online: false, reason: '系统通知网络离线（offline）',
@@ -308,8 +317,16 @@ export function PCRemotePage({ foregroundEvents, invitation, savedGrant, native,
             activeCheck.current = null
             autoRetryUsed.current = false
             check.onHandoff?.()
+            lastAttemptStarted.current = Date.now()
             setRefreshing(true)
             setAttempt({ silent: true, deadline: check.deadline })
+            return
+          }
+          if (document.visibilityState === 'visible' && isMobilePlatform() && !autoRetryUsed.current) {
+            autoRetryUsed.current = true
+            lastAttemptStarted.current = Date.now()
+            setRefreshing(true)
+            setAttempt({ silent: true, deadline: wakeDeadline() })
             return
           }
           watch.current = null
@@ -322,10 +339,9 @@ export function PCRemotePage({ foregroundEvents, invitation, savedGrant, native,
             autoRetryUsed.current = true
             retry = setTimeout(() => {
               if (document.visibilityState !== 'visible') return
-              const silent = isMobilePlatform()
-              if (!silent) setError('')
+              setError('')
               setRefreshing(true)
-              setAttempt({ silent })
+              setAttempt({ silent: false })
             }, 1000)
           }
         })
@@ -384,9 +400,9 @@ export function PCRemotePage({ foregroundEvents, invitation, savedGrant, native,
             setRefreshing(false)
             if (session && !session.draft && currentTarget.current === session) {
               try {
-                await read(connection, session, undefined, true, networkDeadline())
-              } catch (cause) {
-                if (!disposed && !disconnected && currentTarget.current === session) Toast.show(networkToast('读取会话历史失败：' + networkReason(cause)))
+                await read(connection, session, undefined, true, null)
+              } catch {
+                // 静默重连已成功恢复实时连接；后台增量历史刷新失败不弹全局错误 Toast 误导用户。
               }
             }
             return
@@ -398,7 +414,7 @@ export function PCRemotePage({ foregroundEvents, invitation, savedGrant, native,
           const session = currentTarget.current
           if (session && session === restoreTarget) {
             try {
-              await openSession(connection, session, true, deadline)
+              await openSession(connection, session, deadline)
             } catch (cause) {
               if (!disposed && !disconnected && currentTarget.current === session) reportError(isMobilePlatform() ? '无法恢复会话连接：' + networkReason(cause) : '无法恢复会话连接')
             }
@@ -452,8 +468,9 @@ export function PCRemotePage({ foregroundEvents, invitation, savedGrant, native,
   function checkConnection(socket: PCRemoteConnection, waitForHandoff = false) {
     if (activeCheck.current && activeCheck.current.socket === socket) return activeCheck.current.task
     const session = currentTarget.current
-    const deadline = networkDeadline()
+    const deadline = wakeDeadline()
     const checkStarted = Date.now()
+    const probeDeadline = deadline === undefined ? undefined : Math.min(deadline, checkStarted + wakeProbeTimeoutMs)
     lastAttemptStarted.current = checkStarted
     let finishHandoff: (() => void) | undefined
     const handoff = waitForHandoff ? new Promise<void>(resolve => { finishHandoff = resolve }) : undefined
@@ -470,21 +487,31 @@ export function PCRemotePage({ foregroundEvents, invitation, savedGrant, native,
         }
       } : undefined,
     }
-    const task = fetchCatalog(socket, deadline).then(async result => {
+    const task = fetchCatalog(socket, probeDeadline).then(async result => {
       if (activeCheck.current !== entry || entry.handedOff) return
       await applyCatalog(result)
       if (session && !session.draft && currentTarget.current === session && !pagingTarget.current) {
         try {
-          await read(socket, session, undefined, true, networkDeadline())
-        } catch (cause) {
-          if (activeCheck.current === entry && !entry.handedOff && currentTarget.current === session) {
-            Toast.show(networkToast('读取会话历史失败：' + networkReason(cause)))
-          }
+          await read(socket, session, undefined, true, null)
+        } catch {
+          // 探活已确认连接在线；后台增量历史刷新失败不弹全局错误 Toast 误导用户。
         }
       }
     }).catch(cause => {
       if (entry.handedOff) return handoff
       if (activeCheck.current !== entry) return
+      if (isMobilePlatform() && !isNetworkOffline()) {
+        entry.handedOff = true
+        activeCheck.current = null
+        autoRetryUsed.current = false
+        suppressedDisconnect.current = socket
+        entry.onHandoff?.()
+        lastAttemptStarted.current = Date.now()
+        socket.close()
+        setRefreshing(true)
+        setAttempt({ silent: true, deadline })
+        return handoff
+      }
       autoRetryUsed.current = true
       suppressedDisconnect.current = socket
       watch.current = null
@@ -517,8 +544,9 @@ export function PCRemotePage({ foregroundEvents, invitation, savedGrant, native,
     if (connection && isMobilePlatform() && !refreshing) void checkConnection(connection)
     else if (isMobilePlatform()) {
       autoRetryUsed.current = false
+      lastAttemptStarted.current = Date.now()
       setRefreshing(true)
-      setAttempt({ silent: true, deadline: networkDeadline() })
+      setAttempt({ silent: true, deadline: wakeDeadline() })
     } else reconnect()
   })
   useEffect(() => {
@@ -551,9 +579,12 @@ export function PCRemotePage({ foregroundEvents, invitation, savedGrant, native,
         if (active && !currentTarget.current && !operationInFlight.current) await applyCatalog(result)
         reported = false
       } catch (cause) {
-        if (active && !currentTarget.current && !activeCheck.current) {
+        if (active && !currentTarget.current && !activeCheck.current && !refreshing) {
           setOnlineDirectories([])
-          if (isMobilePlatform() && !reported && document.visibilityState === 'visible') Toast.show(networkToast('目录同步失败：' + networkReason(cause)))
+          if (isMobilePlatform() && !reported && document.visibilityState === 'visible' &&
+              !(cause instanceof Error && (cause.message === '电脑连接已断开' || cause.message === '电脑请求无法发送'))) {
+            Toast.show(networkToast('目录同步失败：' + networkReason(cause)))
+          }
           reported = true
         }
       }
@@ -580,7 +611,9 @@ export function PCRemotePage({ foregroundEvents, invitation, savedGrant, native,
   }, [connection, target, refreshing, busy])
 
   async function fetchCatalog(socket: PCRemoteConnection, deadline?: number): Promise<PCCatalog> {
-    const result = decodePCCatalog(await socket.request({ type: 'catalog', created: cache.current.created }, undefined, remaining(deadline, 15000)))
+    const result = decodePCCatalog(await (deadline === undefined
+      ? socket.request({ type: 'catalog', created: cache.current.created }, undefined, 15000)
+      : socket.request({ type: 'catalog', created: cache.current.created }, undefined, remaining(deadline, 15000), true)))
     if (!result) throw new Error('Invalid catalog response')
     return result
   }
@@ -617,7 +650,7 @@ export function PCRemotePage({ foregroundEvents, invitation, savedGrant, native,
     return JSON.stringify([grant.pcId, 'deviceId' in grant ? grant.deviceId : null, session.directory, session.sessionId])
   }
 
-  async function read(socket: PCRemoteConnection, next: Target, before?: string, preserveLoaded = false, deadline = networkDeadline()) {
+  async function read(socket: PCRemoteConnection, next: Target, before?: string, preserveLoaded = false, deadline: number | null | undefined = networkDeadline()) {
     const key = historyKey(next)
     let cursor = before
     const seen = new Set<string>()
@@ -653,7 +686,7 @@ export function PCRemotePage({ foregroundEvents, invitation, savedGrant, native,
     return result
   }
 
-  async function openSession(socket: PCRemoteConnection, next: Target, restore = false, deadline = networkDeadline()) {
+  async function openSession(socket: PCRemoteConnection, next: Target, deadline = networkDeadline()) {
     currentTarget.current = next
     setTarget(next)
     setPreviewMessages([])
@@ -669,30 +702,31 @@ export function PCRemotePage({ foregroundEvents, invitation, savedGrant, native,
         if (currentTarget.current === next) setPreviewMessages(previous => previous.length ? previous : rows.slice(-32))
       }).catch(() => { if (currentTarget.current === next) Toast.show('读取离线消息失败') })
     }
-    let baseline = cached?.history
-    if (!next.draft && !baseline) {
-      try { baseline = await read(socket, next, undefined, false, deadline) } catch { /* Retry after subscribing. */ }
-    }
-    if (currentTarget.current !== next) return
-    if (!cached?.baseline && (baseline || next.draft)) {
-      const ids = new Set(baseline?.messages?.map(message => message.id))
-      setHistoryBaseline(ids)
-      updateDetailCache(key, { baseline: ids })
-    }
     try {
       await subscribe(socket, next, deadline)
     } catch (cause) {
       if (!(cause instanceof PCRemoteRequestError) || cause.code !== 'session_read_only') throw cause
       if (currentTarget.current === next) setReadOnly(true)
-      if (baseline && !cached?.history && !restore) return
     }
-    if (!next.draft && currentTarget.current === next) {
-      try {
-        await read(socket, next, undefined, true, deadline)
-      } catch {
-        if (!baseline && currentTarget.current === next) reportError('无法读取会话历史')
+    if (currentTarget.current !== next) return
+    if (next.draft) {
+      if (!cached?.baseline) {
+        const ids = new Set<string>()
+        setHistoryBaseline(ids)
+        updateDetailCache(key, { baseline: ids })
       }
+      return
     }
+    void read(socket, next, undefined, !!cached?.history, deadline).then(loaded => {
+      if (currentTarget.current !== next) return
+      if (!cached?.baseline) {
+        const ids = new Set(loaded.messages.map(message => message.id))
+        setHistoryBaseline(ids)
+        updateDetailCache(key, { baseline: ids })
+      }
+    }).catch(() => {
+      if (!cached?.history && currentTarget.current === next) reportError('无法读取会话历史')
+    })
   }
 
   async function loadOlder() {
@@ -770,7 +804,7 @@ export function PCRemotePage({ foregroundEvents, invitation, savedGrant, native,
     setCatalog(cache.current.catalog)
     if (isMobilePlatform()) void saveCache()
     else await saveCache()
-    await openSession(socket, { ...result, title: '新会话', draft: true }, false, deadline)
+    await openSession(socket, { ...result, title: '新会话', draft: true }, deadline)
     if (isMobilePlatform()) { catalogDirty.current = true; return }
     try {
       await applyCatalog(await fetchCatalog(socket))

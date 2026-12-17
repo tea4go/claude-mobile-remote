@@ -3,7 +3,6 @@ import CopyTextButton from './CopyTextButton'
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { ImageViewer, Tag, Toast } from 'antd-mobile'
 import MessageMarkdown from './MessageMarkdown'
-import AiNotice from './AiNotice'
 import { ActivityConnected } from './activityConnection'
 import ActivityGroup, { ActivitySummary, type Activity } from './ActivityGroup'
 import type { LoadToolDetail } from './ToolDetailPage'
@@ -183,13 +182,14 @@ function ClaudeMeta({ text, model, provider, at }: { text: string; model?: strin
   const time = formatMessageTime(at)
   const details = [provider, model].filter(Boolean).join(' · ')
   if (!text && details === '' && time === '') return null
-  return <div className="reply-meta">
+  return <div className="reply-meta reply-meta--claude">
     {text && <CopyTextButton icon label="复制回复" text={text} />}
-    <span className="reply-meta-details" style={{ fontSize: FONT_SIZE_COMPACT }}>
+    {(details || time) && <span className="reply-meta-details" style={{ fontSize: FONT_SIZE_COMPACT }}>
       {details && <span title={details}>{details}</span>}
       {details && time && ' · '}
       {time && <time dateTime={at}>{time}</time>}
-    </span>
+    </span>}
+    <span className="reply-meta-ai">内容均由AI生成，仅供参考</span>
   </div>
 }
 
@@ -427,7 +427,6 @@ export default function MessageFeed({ liveProcessWindow, messages, historyIds, s
       }}
       style={{ display: 'flex', flexDirection: 'column', gap: 12, height: scrollContainerRef === undefined ? '100%' : undefined, overflowY: scrollContainerRef === undefined ? 'auto' : undefined, padding: '8px 0' }}
     >
-      {displayItems.length > 0 && <AiNotice />}
       {displayItems.map((item, index) => {
         const turnId = itemTurn.get(index)
         const view = turnId === undefined ? undefined : turnViews.get(turnId)

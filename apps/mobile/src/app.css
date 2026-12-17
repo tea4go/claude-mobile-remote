@@ -454,7 +454,7 @@ body {
 .pc-session .pc-detail-status { font-size: 13px; min-height: 32px; min-width: 0; }
 .pc-session .pc-detail-reconnect { font-size: 14px; }
 .pc-session .selectable-message-content { font-size: 15px; line-height: 1.6; overflow-wrap: anywhere; }
-.pc-session .reply-meta-details, .pc-session .reply-meta time { color: #92969e; font-size: 11px !important; }
+.pc-session .reply-meta-details, .pc-session .reply-meta time, .pc-session .reply-meta-ai { color: #92969e; font-size: 11px !important; }
 .pc-session .reply-meta time { flex: none; }
 .pc-session .composer-editor textarea { font-size: 16px !important; }
 .activity-list--compact details { flex: none; padding: 6px; background: var(--detail-control); border-radius: 12px; margin: 4px 0; }
@@ -476,9 +476,12 @@ body {
 .pc-detail-info button[aria-pressed=true]::after { content: '✓'; float: right; }
 .pc-detail-info button:disabled { opacity: .6; }
 .detail-notice { display: flex; gap: 6px; align-items: center; padding: 8px 16px; background: #f7f8fb; font-size: 13px; }
-.reply-meta { margin-top: 4px; display: flex; align-items: center; gap: 8px; color: #68748a; }
-.reply-meta-details { display: flex; min-width: 0; align-items: center; gap: 4px; white-space: nowrap; }
-.reply-meta-details > span { overflow: hidden; text-overflow: ellipsis; }
+.reply-meta { margin-top: 4px; display: flex; align-items: center; gap: 8px; color: #68748a; min-width: 0; }
+.reply-meta--claude { flex-wrap: nowrap; }
+.reply-meta-details { display: flex; flex: 1 1 auto; min-width: 0; align-items: center; gap: 4px; white-space: nowrap; overflow: hidden; }
+.reply-meta-details > span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.reply-meta-details > time { flex: none; }
+.reply-meta-ai { margin-left: auto; flex: 0 0 auto; white-space: nowrap; font-size: 11px; color: #90949a; }
 
 
 .input-more { border: 0; background: transparent; color: var(--adm-color-primary); font: inherit; padding: 5px 12px 0 0; }

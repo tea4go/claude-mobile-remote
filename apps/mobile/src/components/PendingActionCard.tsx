@@ -212,7 +212,10 @@ export default function PendingActionCard({
           ) : (
             <Radio.Group
               value={valuesOf(question)[0] ?? ''}
-              onChange={(value) => setChoice(question, [String(value)])}
+              onChange={(value) => {
+                setChoice(question, [String(value)])
+                if (tab < action.questions.length - 1) setTab(tab + 1)
+              }}
             >
               <Space direction="vertical">
                 {question.options.map((option, index) => (
