@@ -267,3 +267,21 @@ test('工具详情展示结果正文、截断提示并将 HTML 当作文本', ()
   expect(screen.getByText(/结果过长/)).toBeInTheDocument()
   expect(document.querySelector('script')).toBeNull()
 })
+
+test('新版执行过程抽屉标记抽屉对齐容器，并保持独立工具与折叠组共存', () => {
+  const first = tool({ ...builtinTool('Bash', 'ls'), toolUseId: 'tu-1' }, { id: 'r1', kind: 'tool_result', toolUseId: 'tu-1', isError: false })
+  const second = tool({ ...builtinTool('Bash', 'pwd'), toolUseId: 'tu-2' }, { id: 'r2', kind: 'tool_result', toolUseId: 'tu-2', isError: false })
+  const solo = tool({ ...builtinTool('Write', '/tmp/a.md'), toolUseId: 'tu-3' }, { id: 'r3', kind: 'tool_result', toolUseId: 'tu-3', isError: true })
+  render(
+    <ActivityGroup
+      activities={[first, second, solo]}
+      process={[first, second, '中间说明文本', solo]}
+      loadToolDetail={async () => ({})}
+    />,
+  )
+  fireEvent.click(screen.getByTestId('activity-group-summary'))
+  const list = screen.getByTestId('activity-list')
+  expect(list).toHaveClass('activity-list--compact', 'activity-list--drawer')
+  expect(list.querySelectorAll('details')).toHaveLength(1)
+  expect(list.querySelectorAll(':scope > .activity-entry')).toHaveLength(1)
+})

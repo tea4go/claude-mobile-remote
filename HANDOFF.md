@@ -3,11 +3,14 @@
 更新于 2026-12-17。新会话阅读规则见 [AGENTS.md](AGENTS.md)。本页严格控制在 60 行以内，旧记录已归档。
 
 ## 当前执行
+- **已完成：布局规范分享版**。[PDF](docs/ued/ccPocket_界面间距与布局规范.pdf) 共 6 页，含 6 张局部截图，已渲染核对分页与文字。设计方案仍待评审。
 
-- **待验收：移动端 UED 升级 · 后续测试问题4（iOS 优先已完成）**（[需求](docs/specs/2026-12-17-mobile-ued-upgrade.md)）。
-  - **改动**：1）标题规范补齐：`html` 增加 `text-size-adjust: 100%` 防 WebKit 选择性放大、`.adm-nav-bar .adm-nav-bar-title` 全局强制 `n+4`、补齐 `.pc-detail-info h3`（`n+4`）/ `h4`（`n+2`）与 `.subtool-list > h2`（`n+2`）；同时核查发现 `12.png` 对应旧版 Dec 15 Android `assets/public` 包，需在后续同步阶段重新 `build + cap copy android`；2）`PCDetailHeader` 标题第二行改为单行 `MiddleEllipsisPath` 展示当前工作目录 `cwd`（空值回退主机名）；3）收紧首页顶栏下方留白（`clamp(18px,7vh,56px)` → `24px`）及抽屉按钮上下间距（`PendingActionCard` 上方 `46px → 24px`、底部 `max(24px, safe-area)` 去重叠加，同步收敛 `.pc-detail-info`/`.pc-test-sheet`/排队队列弹窗）；4）`ProjectSessionList` 顶部 PC 卡片改为双行 Flex 布局，确保 `Token` 与右侧 `● 已连接` 水平居中对齐。
-  - **验证**：`vitest` 定向 5 套件 **111/111 通过**、`tsc -b apps/mobile --noEmit` 通过、`git diff --check` 通过；未跑全量测试及原生构建（待用户 iOS 真机编译验收）。
-  - **下一步**：待用户 iOS 真机验收通过后，将问题4（含 `cwd` 第二行、间距与 PC 卡片对齐）统一同步到 Android（含重新 `cap copy android`）和 HarmonyOS。
+- **待评审：移动端 UED 界面间距、行高与布局规范设计**（[规范文档](docs/ued/ccPocket_界面间距与布局规范.md) · [需求](docs/specs/2026-12-17-mobile-ued-upgrade.md)）：已基于 19 张 iOS 全场景截图与 4 张 WorkBuddy 参考截图完成诊断与规范撰写，覆盖 4px 栅格 Token（含三端 CSS/ArkUI 映射）、行高/6 档圆角/控件比例、统一抽屉骨架与双列表范式、对话 Markdown 排版韵律、11 场景逐页整改蓝图与 3 阶段落地计划；下一步待用户评审确认后按 Phase 1–3 iOS 优先改造。
+- **待验收：移动端 UED 升级 · 后续测试问题5（iOS 优先已完成）**（[需求](docs/specs/2026-12-17-mobile-ued-upgrade.md)）。
+  - **改动**：1）`MiddleEllipsisPath` 新增 `fitContent` 模式（监听父容器宽度并扣除兄弟元素与 `gap` 后调用与 `sessionList` 一致的 `fitPath` 截断），`PCDetailHeader` 改用显式 `.pc-detail-status__arrow` 与 `flex: 0 1 auto`，短路径箭头紧跟目录文本、长路径单行中间省略不换行；2）`ActivityGroup.css` 将 `.activity-list--compact .activity-row` 由 4 列 grid 改为 `flex` 并固定非标题子项不收缩，回复区与抽屉内右侧箭头垂直对齐；3）抽屉列表增加 `.activity-list--drawer`，独立 `.activity-entry` 加 `margin-inline: 6px`、`<details> summary` 水平 padding 收敛至 `4px`、时间轴连线改为 `:has(+ .activity-entry)`；4）`ProjectSessionList` PC 卡片首行（及首页电脑列表同模式）由 `align-items: baseline` 改为 `center`（消除 `overflow: hidden` 导致名称上漂错位），收紧两行 `gap: 4px` 与 `line-height: 1.35`。
+  - **验证**：定向 `vitest` 5 套件 **104/104 通过**、`tsc -b apps/mobile --noEmit` 通过、`git diff --check` 通过；未跑全量测试及原生构建（待用户 iOS 真机编译验收）。
+  - **下一步**：待用户 iOS 真机验收通过后，将问题4 与问题5 统一同步到 Android（含 `build + cap copy android`）和 HarmonyOS。
+- **待同步（iOS 已提交 `fe08791`）：移动端 UED 升级 · 后续测试问题4**（[需求](docs/specs/2026-12-17-mobile-ued-upgrade.md)）：标题层级规范补齐、详情顶栏第二行 `cwd`、顶部与抽屉间距收敛、PC 卡片 `Token`/`● 已连接` 对齐；待问题5 iOS 验收后一并同步至 Android（含重新 `cap copy android`）与 HarmonyOS。
 - **已完成（前序阶段）：移动端 UED 界面字号规范三端同步**（[字号规范](docs/ued/ccPocket_界面字号规范.md)）：iOS 真机验收通过；Android（`MainActivity.java` / `AndroidManifest.xml` / `SessionExperiencePlugin.java`）与 HarmonyOS（`ui/typography.ets` + `EntryAbility.ets` + 24 页面组件）同步改造并完成定向测试。
 - **已完成：HarmonyOS 测试问题列表 2 修复**（[12-17 问题清单](docs/testing/2026-12-17-mobile-test-result.md)）：1）`decode.ets` `decodePCSnapshot` 增加 PC 级宽容回退（对齐 iOS，兼容长 `sessionTitle`、含换行 `titleSummary`、非 Z 时区时间戳与扩展字段，解决 `1fa86192` 会话 `subscribe` 成功却被解码拒收误报断线），`PCCatalogPage.ets` 补充订阅失败诊断日志；2）`MessageList.ets` 拆分 `footer` 中 model（`flexShrink(1)` 截断）与时间（`flexShrink(0)` 不截断）及 AI 标识。验证：`check-logic.cjs`（30 文件）+ `parity.test.cjs`（119/119）+ `summary.test.cjs`（2/2）+ `native.test.cjs`（57/57）、`git diff --check` 全通过；待 HarmonyOS 真机验收。
 - **已完成：HarmonyOS 测试问题列表 1 UI 精修**（[12-17 问题清单](docs/testing/2026-12-17-mobile-test-result.md)）：目录头 `+` 对齐、copy 图标左右对齐、底部输入栏单行居中/点击非输入区失焦收起键盘/disabled 态对齐 iOS、AskUserQuestion 选项间距与多余底边修复（56/56 测试通过）。

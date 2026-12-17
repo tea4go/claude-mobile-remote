@@ -307,7 +307,7 @@ function ActivityStatusMark({ status }: { status: ActivityStatus }) {
       <SessionIcon name="processing" size={16} />
     </span>
   }
-  return <Tag style={{ fontSize: FONT_SIZE_COMPACT, fontWeight: 500, padding: '2px 10px', borderRadius: 999 }} color={STATUS_COLOR[status]}>
+  return <Tag style={{ fontSize: FONT_SIZE_COMPACT, fontWeight: 500, padding: '2px 10px', borderRadius: 999, flexShrink: 0, whiteSpace: 'nowrap' }} color={STATUS_COLOR[status]}>
     {STATUS_LABEL[status]}
   </Tag>
 }
@@ -324,7 +324,7 @@ function ActivityRow({ activity, onOpen, revised }: { activity: Activity; onOpen
       </span>
       {status !== null && (revised && isAgent(activity)
         ? <ActivityStatusMark status={status} />
-        : <Tag style={{ fontSize: FONT_SIZE_COMPACT, fontWeight: 500, padding: '2px 10px', borderRadius: 999 }} color={STATUS_COLOR[status]}>{revised && status === 'missing' ? '无结果' : STATUS_LABEL[status]}</Tag>)}
+        : <Tag style={{ fontSize: FONT_SIZE_COMPACT, fontWeight: 500, padding: '2px 10px', borderRadius: 999, flexShrink: 0, whiteSpace: 'nowrap' }} color={STATUS_COLOR[status]}>{revised && status === 'missing' ? '无结果' : STATUS_LABEL[status]}</Tag>)}
       <Chevron direction="right" />
     </button>
   )
@@ -378,7 +378,7 @@ export function ActivitySummary({ activities, variant = 'inline', onOpen }: {
     onClick={onOpen}
   >
     <SessionIcon name="steps" size="1.1em" style={{ color: '#3478f6' }} />
-    <span style={{ flexShrink: 0, color: 'var(--detail-text)', fontSize: FONT_SIZE_BODY, fontWeight: 500 }}>执行过程</span>
+    <span style={{ flex: stats === '' ? 1 : undefined, flexShrink: 0, color: 'var(--detail-text)', fontSize: FONT_SIZE_BODY, fontWeight: 500 }}>执行过程</span>
     {stats !== '' && <span aria-hidden="true" style={{ flexShrink: 0, fontSize: FONT_SIZE_COMPACT }}>·</span>}
     {stats !== '' && <span style={{ flex: 1, fontSize: FONT_SIZE_COMPACT, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{stats}</span>}
     <Chevron direction="right" />
@@ -491,7 +491,7 @@ export default function ActivityGroup({ process, activities, variant = 'inline',
             <DrawerHeader title={summary} onClose={close} />
             <div
               data-testid="activity-list"
-              className={revised ? 'activity-list--compact' : undefined}
+              className={revised ? 'activity-list--compact activity-list--drawer' : undefined}
               style={{
                 position: 'relative',
                 display: 'flex',

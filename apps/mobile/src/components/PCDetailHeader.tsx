@@ -52,7 +52,8 @@ export default function PCDetailHeader({ pc, state, onMode, notice, onReconnect 
   return <>
     <button className="pc-detail-status" aria-expanded={open} onClick={() => setOpen(true)}>
       <img alt="" width="18" height="18" src={pc.connection === '已连接' ? icons.online : pc.connection === '已断开' ? icons.offline : icons.pending} />
-      {pc.directory ? <MiddleEllipsisPath path={pc.directory} /> : <span>{pc.name}</span>}
+      {pc.directory ? <MiddleEllipsisPath path={pc.directory} fitContent /> : <span>{pc.name}</span>}
+      <span className="pc-detail-status__arrow" aria-hidden="true" />
     </button>
     <BottomDrawer visible={open} compact onMaskClick={close}>
       <section className="pc-detail-info">

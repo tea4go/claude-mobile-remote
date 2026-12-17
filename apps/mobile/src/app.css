@@ -366,7 +366,7 @@ body {
 .pairing-pc-list--home .pairing-pc-list__all { color: var(--detail-text); font-size: var(--font-size-h2); font-weight: 600; }
 .pairing-pc-list--home .pairing-pc-item__select { align-items: center; }
 .pairing-pc-list--home .pairing-pc-item__select > span:first-child { align-self: center; }
-.pairing-pc-list--home .pairing-pc-item__name { display: flex; gap: 6px; align-items: baseline; white-space: nowrap; }
+.pairing-pc-list--home .pairing-pc-item__name { display: flex; gap: 6px; align-items: center; white-space: nowrap; }
 .pairing-pc-list--home .pairing-pc-item__name strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--font-size-base); font-weight: 600; }
 .pairing-pc-list--home .pairing-pc-item__name small { flex: none; }
 
@@ -477,8 +477,9 @@ body {
 .session-detail-heading { text-align: left; }
 .pc-detail-status { background: none; border: none; padding: 0; width: 100%; max-width: 100%; min-width: 0; display: flex; align-items: center; gap: 4px; color: #717780; font-size: var(--font-size-caption); font-weight: 400; white-space: nowrap; }
 .pc-detail-status > img { flex: none; }
-.pc-detail-status > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pc-detail-status > .middle-ellipsis-path { flex: 1 1 0; min-width: 0; text-align: left; text-overflow: clip; }
+.pc-detail-status > span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-detail-status > .middle-ellipsis-path { flex: 0 1 auto; min-width: 0; text-align: left; text-overflow: clip; }
+.pc-detail-status > .pc-detail-status__arrow { width: 5px; height: 5px; flex: none; margin: 0 2px; overflow: visible; border: solid currentColor; border-width: 1px 1px 0 0; transform: rotate(45deg); }
 .pc-detail-info { padding: 12px 20px; overflow: auto; overflow-wrap: anywhere; font-size: var(--font-size-base); }
 .pc-detail-info h3 { margin: 0 0 8px; font-size: var(--font-size-h1); font-weight: 600; line-height: 1.35; }
 .pc-detail-info p { color: #68748a; margin: 4px 0 0; }
@@ -489,7 +490,6 @@ body {
 .pc-detail-info dl > div:last-child { justify-content: flex-end; }
 .pc-detail-info .detail-notice { flex-wrap: wrap; background: transparent; padding: 0; }
 .pc-detail-info button.settings-retry { text-align: center; color: inherit; padding-bottom: 0; }
-.pc-detail-status::after { content: ''; width: 5px; height: 5px; flex: none; border: solid currentColor; border-width: 1px 1px 0 0; transform: rotate(45deg); }
 :root { --detail-bg: #f8f8f8; --detail-bubble: #ebebeb; --detail-text: #242424; --detail-control: white; --page-highlight: #e3efff; --page-border: #dfe6f1; }
 .pc-session { color: var(--detail-text); }
 .pc-session .session-detail-header { background: var(--detail-bg) !important; color: inherit; }
@@ -508,7 +508,7 @@ body {
 .pc-session .reply-meta time { flex: none; }
 .pc-session .composer-editor textarea { font-size: var(--font-size-base) !important; }
 .activity-list--compact details { flex: none; padding: 6px; background: var(--detail-control); border-radius: 12px; margin: 4px 0; }
-.activity-list--compact summary { padding: 8px; font-size: var(--font-size-base); font-weight: 500; color: var(--detail-text); }
+.activity-list--compact summary { padding: 8px 4px; font-size: var(--font-size-base); font-weight: 500; color: var(--detail-text); }
 @media (prefers-color-scheme: dark) {
   :root { --detail-bg: #1b1b1b; --detail-bubble: #383838; --detail-text: #eee; --detail-control: #292929; --page-highlight: #26374d; --page-border: #444; }
   .pc-session .pc-detail-status, .pc-session .reply-meta { color: #aaa; }

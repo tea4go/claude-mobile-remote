@@ -41,7 +41,27 @@ export function fitPath(path: string, width: number, measure: (text: string) => 
   return result
 }
 
-export default function MiddleEllipsisPath({ path }: { path: string }) {
+function availableWidth(element: HTMLElement, fitContent: boolean): number {
+  if (!fitContent) return element.clientWidth
+  const parent = element.parentElement
+  if (!parent || parent.clientWidth === 0) return element.clientWidth
+  const parentStyle = getComputedStyle(parent)
+  const paddingX = (parseFloat(parentStyle.paddingLeft) || 0) + (parseFloat(parentStyle.paddingRight) || 0)
+  const gap = parseFloat(parentStyle.columnGap) || parseFloat(parentStyle.gap) || 0
+  let siblingsWidth = 0
+  let visibleSiblings = 0
+  for (const child of Array.from(parent.children)) {
+    if (child === element) continue
+    const childStyle = getComputedStyle(child)
+    if (childStyle.display === 'none' || childStyle.position === 'absolute' || childStyle.position === 'fixed') continue
+    const width = child.getBoundingClientRect().width || (child as HTMLElement).offsetWidth || 0
+    siblingsWidth += width + (parseFloat(childStyle.marginLeft) || 0) + (parseFloat(childStyle.marginRight) || 0)
+    visibleSiblings += 1
+  }
+  return Math.max(0, Math.floor(parent.clientWidth - paddingX - siblingsWidth - gap * visibleSiblings))
+}
+
+export default function MiddleEllipsisPath({ path, fitContent = false }: { path: string; fitContent?: boolean }) {
   const ref = useRef<HTMLSpanElement>(null)
   const [visiblePath, setVisiblePath] = useState(path)
 
@@ -49,7 +69,7 @@ export default function MiddleEllipsisPath({ path }: { path: string }) {
     const element = ref.current
     if (!element) return
     const resize = () => {
-      const width = element.clientWidth
+      const width = availableWidth(element, fitContent)
       if (width === 0) return
       const context = document.createElement('canvas').getContext('2d')
       if (!context) return
@@ -62,13 +82,14 @@ export default function MiddleEllipsisPath({ path }: { path: string }) {
     if (typeof ResizeObserver === 'undefined') {
       return () => window.removeEventListener(TYPOGRAPHY_CHANGE_EVENT, resize)
     }
+    const target = fitContent && element.parentElement ? element.parentElement : element
     const observer = new ResizeObserver(resize)
-    observer.observe(element)
+    observer.observe(target)
     return () => {
       window.removeEventListener(TYPOGRAPHY_CHANGE_EVENT, resize)
       observer.disconnect()
     }
-  }, [path])
+  }, [path, fitContent])
 
   return <span ref={ref} className="middle-ellipsis-path" title={path} aria-label={path}>
     <span aria-hidden="true">{visiblePath}</span>

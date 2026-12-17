@@ -8,13 +8,12 @@
 .project-session-list .project-session-list__pc-swipe.adm-swipe-action { border: 1px solid var(--page-border); border-radius: 18px; box-shadow: 0 8px 24px rgba(51, 76, 120, .06); }
 .project-session-list__pc-swipe .project-session-list__pc-card { border: 0; border-radius: 0; box-shadow: none; }
 .project-session-list__pc-icon { display: grid; place-items: center; width: 44px; height: 44px; align-self: center; flex-shrink: 0; border-radius: 10px; color: white; background: linear-gradient(145deg, #4854df, #126ded); font-size: 23px; }
-.project-session-list__pc-body { display: flex; flex: 1; flex-direction: column; justify-content: center; min-width: 0; gap: 6px; }
-.project-session-list__pc-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
-.project-session-list__pc-row--meta { align-items: center; }
-.project-session-list__pc-row strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-base); font-weight: 600; }
+.project-session-list__pc-body { display: flex; flex: 1; flex-direction: column; justify-content: center; min-width: 0; gap: 4px; }
+.project-session-list__pc-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.project-session-list__pc-row strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-base); font-weight: 600; line-height: 1.35; }
 .project-session-list__pc-row > small:last-child { flex: none; white-space: nowrap; }
 .project-session-list__pc-token { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.project-session-list__pc-card small { color: #8390a6; font-size: var(--font-size-caption); font-weight: 400; }
+.project-session-list__pc-card small { color: #8390a6; font-size: var(--font-size-caption); font-weight: 400; line-height: 1.35; }
 .project-session-list__filter, .project-session-list__sources { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px; background: var(--detail-control); border-radius: 12px; }
 .project-session-list__filter button, .project-session-list__sources button, .project-session-list__clear-filter { min-height: 44px; border: 0; background: transparent; color: #3376f6; font: inherit; }
 .project-session-list__project { display: flex; flex-direction: column; gap: 8px; min-width: 0; }

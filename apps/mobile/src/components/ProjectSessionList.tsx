@@ -275,7 +275,7 @@ export default function ProjectSessionList({ expansion, onExpansionChange, sessi
               <strong>{pc.label}</strong>
               <small>{catalogPC?.address ?? pcIP(homePC)}</small>
             </span>
-            <span className="project-session-list__pc-row project-session-list__pc-row--meta">
+            <span className="project-session-list__pc-row">
               <small className="project-session-list__pc-token">Token：{tokenLabel}</small>
               <span className={`project-session-list__pc-tag project-session-list__pc-tag--${pcStatus}`}>{pcStatus === 'connected' ? '已连接' : pcStatus === 'connecting' ? '连接中' : '暂未连接'}</span>
             </span>

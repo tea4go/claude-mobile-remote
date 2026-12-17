@@ -458,6 +458,8 @@ test('PC 详情断线隐藏过期轮次并提供重新连接，恢复后显示�
   expect(attachment.closest('.composer-shell')).toHaveAttribute('data-disabled', 'true')
   const settings = screen.getByRole('button', { name: '/project' })
   expect(settings.textContent).toBe('/project')
+  expect(settings.querySelector('.middle-ellipsis-path')).not.toBeNull()
+  expect(settings.querySelector('.pc-detail-status__arrow')).not.toBeNull()
   fireEvent.click(settings)
   expect(screen.getByText('已断开')).toBeInTheDocument()
   expect(screen.getByText('已中断')).toBeInTheDocument()
