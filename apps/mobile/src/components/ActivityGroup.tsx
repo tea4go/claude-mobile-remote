@@ -12,7 +12,9 @@ import {
   DRAWER_HEADER_STYLE,
   GLASS_PANEL_STYLE,
   ICON_BUTTON_STYLE,
+  FONT_SIZE_BODY,
   FONT_SIZE_COMPACT,
+  FONT_SIZE_H1,
   FONT_SIZE_SECONDARY,
 } from './ui'
 
@@ -80,7 +82,7 @@ const SUMMARY_STYLE: CSSProperties = {
   border: 'none',
   background: 'none',
   color: '#8c8c8c',
-  fontSize: FONT_SIZE_SECONDARY,
+  fontSize: FONT_SIZE_BODY,
   fontFamily: 'inherit',
   textAlign: 'left',
   cursor: 'pointer',
@@ -272,10 +274,10 @@ function DrawerHeader({
           gap: 6,
         }}
       >
-        <span style={{ fontSize: 18, fontWeight: 700, color: 'var(--detail-text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{title}</span>
+        <span style={{ fontSize: FONT_SIZE_H1, fontWeight: 600, color: 'var(--detail-text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{title}</span>
         {status !== undefined && status !== null && (
           <Tag
-            style={{ fontSize: FONT_SIZE_COMPACT, padding: '0 5px', flexShrink: 0 }}
+            style={{ fontSize: FONT_SIZE_COMPACT, fontWeight: 500, padding: '0 5px', flexShrink: 0 }}
             color={STATUS_COLOR[status]}
           >
             {STATUS_LABEL[status]}
@@ -305,7 +307,7 @@ function ActivityStatusMark({ status }: { status: ActivityStatus }) {
       <SessionIcon name="processing" size={16} />
     </span>
   }
-  return <Tag style={{ fontSize: FONT_SIZE_COMPACT, padding: '2px 10px', borderRadius: 999 }} color={STATUS_COLOR[status]}>
+  return <Tag style={{ fontSize: FONT_SIZE_COMPACT, fontWeight: 500, padding: '2px 10px', borderRadius: 999 }} color={STATUS_COLOR[status]}>
     {STATUS_LABEL[status]}
   </Tag>
 }
@@ -317,12 +319,12 @@ function ActivityRow({ activity, onOpen, revised }: { activity: Activity; onOpen
     <button type="button" data-testid="activity-row" className="activity-row" style={ROW_STYLE} onClick={() => onOpen(activity.id)}>
       <StatusDot status={status} />
       <span className="activity-row__label">
-        <span style={{ fontSize: FONT_SIZE_SECONDARY, color: 'var(--detail-text)', wordBreak: 'break-word' }}>{titleOf(activity, revised)}{revised && detail && ` · ${detail}`}</span>
+        <span style={{ fontSize: FONT_SIZE_BODY, color: 'var(--detail-text)', wordBreak: 'break-word' }}>{titleOf(activity, revised)}{revised && detail && ` · ${detail}`}</span>
         {!revised && detail && <span style={{ fontSize: FONT_SIZE_COMPACT, color: '#8c8c8c', wordBreak: 'break-word' }}>{detail}</span>}
       </span>
       {status !== null && (revised && isAgent(activity)
         ? <ActivityStatusMark status={status} />
-        : <Tag style={{ fontSize: FONT_SIZE_COMPACT, padding: '2px 10px', borderRadius: 999 }} color={STATUS_COLOR[status]}>{revised && status === 'missing' ? '无结果' : STATUS_LABEL[status]}</Tag>)}
+        : <Tag style={{ fontSize: FONT_SIZE_COMPACT, fontWeight: 500, padding: '2px 10px', borderRadius: 999 }} color={STATUS_COLOR[status]}>{revised && status === 'missing' ? '无结果' : STATUS_LABEL[status]}</Tag>)}
       <Chevron direction="right" />
     </button>
   )
@@ -375,10 +377,10 @@ export function ActivitySummary({ activities, variant = 'inline', onOpen }: {
     style={SUMMARY_STYLE}
     onClick={onOpen}
   >
-    <SessionIcon name="steps" size={18} style={{ color: '#3478f6', marginRight: 6 }} />
-    <span style={{ flexShrink: 0, color: 'var(--detail-text)' }}>执行过程</span>
-    {stats !== '' && <span aria-hidden="true" style={{ flexShrink: 0 }}>·</span>}
-    {stats !== '' && <span style={{ flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{stats}</span>}
+    <SessionIcon name="steps" size="1.1em" style={{ color: '#3478f6' }} />
+    <span style={{ flexShrink: 0, color: 'var(--detail-text)', fontSize: FONT_SIZE_BODY, fontWeight: 500 }}>执行过程</span>
+    {stats !== '' && <span aria-hidden="true" style={{ flexShrink: 0, fontSize: FONT_SIZE_COMPACT }}>·</span>}
+    {stats !== '' && <span style={{ flex: 1, fontSize: FONT_SIZE_COMPACT, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{stats}</span>}
     <Chevron direction="right" />
   </button>
 }

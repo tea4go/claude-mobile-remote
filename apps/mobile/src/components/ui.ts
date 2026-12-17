@@ -1,28 +1,28 @@
 import type { PermissionMode } from '../protocol/types'
 import type { CSSProperties } from 'react'
 
-// 应用正文使用 antd-mobile 的字号变量，而不是在组件里写死 px。
-// 这样主题或宿主环境调整字号时，普通内容、辅助信息和控件会一起变化。
-export const FONT_SIZE_BODY = 'var(--adm-font-size-9)'
-export const FONT_SIZE_SECONDARY = 'var(--adm-font-size-7)'
-export const FONT_SIZE_COMPACT = 'var(--adm-font-size-6)'
+// 应用字号统一走全局 CSS Token（以系统字号 n 为基准，±2px 等差阶梯），
+// 由 native/typography.ts 随系统字体动态更新 --font-size-base。
+export const FONT_SIZE_H1 = 'var(--font-size-h1)'
+export const FONT_SIZE_H2 = 'var(--font-size-h2)'
+export const FONT_SIZE_BODY = 'var(--font-size-base)'
+export const FONT_SIZE_SECONDARY = 'var(--font-size-base)'
+export const FONT_SIZE_SUB = 'var(--font-size-sub)'
+export const FONT_SIZE_COMPACT = 'var(--font-size-caption)'
 
 // 共享视觉常量：按钮尺寸集中一处，避免各组件抄出不一致的内边距与字号。
-// antd-mobile 的默认档按中文字号偏大（17px 字 + 7px 上下内边距），
-// 这里用行内样式覆盖，保持点按区域可用但不再抢视觉。
-
-// 行内次要操作：取消、重命名、审批决议等跟随文字排布的按钮。
+// 行内次要操作与主操作统一使用标准字号 n（Medium），保持全站按钮层级一致。
 export const COMPACT_BUTTON_STYLE: CSSProperties = {
-  fontSize: FONT_SIZE_COMPACT,
+  fontSize: FONT_SIZE_BODY,
+  fontWeight: 500,
   lineHeight: 1.4,
   padding: '4px 12px',
   borderRadius: 6,
 }
 
-// 独占一行的主操作：配对页连接、列表新增配对。比行内按钮高一档，
-// 仍明显小于 antd-mobile 默认档。
 export const BLOCK_BUTTON_STYLE: CSSProperties = {
   fontSize: FONT_SIZE_BODY,
+  fontWeight: 500,
   lineHeight: 1.4,
   padding: '8px 12px',
   borderRadius: 8,

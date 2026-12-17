@@ -4,9 +4,11 @@ import { copyVisibleText } from '../native/clipboard'
 import { selectionHaptic } from '../native/haptics'
 import { messageSelection, type ActiveMessageSelection } from '../ui/messageSelection'
 import { TextSelectionLayout, emptySelectionView, type MessageSelectionView, type SelectionHandle, type SelectionRect } from '../ui/textSelectionLayout'
+import { BASE_FONT_SIZE_KEY, DEFAULT_BASE_FONT_SIZE, clampBaseFontSize, fontBase, fontCaption } from '../ui/typography'
 
 @Component
 export struct MarkdownText {
+  @StorageProp(BASE_FONT_SIZE_KEY) @Watch('parse') baseFont: number = DEFAULT_BASE_FONT_SIZE
   @Prop @Watch('parse') text: string = ''
   @Prop plain: boolean = false
   @Prop onAccent: boolean = false
@@ -144,7 +146,7 @@ export struct MarkdownText {
       if (block.kind !== 'table') continue
       // Streaming frequently reparses finished tables; retain only a bounded set
       // and include system configuration so font-scale changes invalidate widths.
-      const cacheKey = JSON.stringify([nativeLifecycle.context?.config, block.rows, block.alignments])
+      const cacheKey = JSON.stringify([this.baseFont, block.rows, block.alignments])
       const cached = this.tableWidthCache.get(cacheKey)
       if (cached !== undefined) {
         this.tableWidths.set(block, cached)
@@ -156,7 +158,7 @@ export struct MarkdownText {
           let width = 0
           for (const part of inlineMarkdown(cell)) {
             const measured = this.getUIContext().getMeasureUtils().measureTextSize({ textContent: part.text,
-              fontSize: part.code ? '14fp' : '16fp', fontWeight: rowIndex === 0 || part.bold ? '700' : '400',
+              fontSize: fontBase(this.baseFont), fontWeight: rowIndex === 0 || part.bold ? '700' : '400',
               fontFamily: part.code ? 'monospace' : 'sans-serif', fontStyle: part.italic ? FontStyle.Italic : FontStyle.Normal })
             const pixels = measured.width
             width += this.getUIContext().px2vp(typeof pixels === 'number' ? pixels : 0)
@@ -180,7 +182,7 @@ export struct MarkdownText {
     return value === 'center' ? TextAlign.Center : value === 'right' ? TextAlign.End : TextAlign.Start
   }
   @Builder
-  private inline(text: string, block: number, size: number = 15, strong: boolean = false, alignment: string = 'left', row: number = -1, column: number = -1) {
+  private inline(text: string, block: number, size: number = clampBaseFontSize(this.baseFont), strong: boolean = false, alignment: string = 'left', row: number = -1, column: number = -1) {
     Text(undefined, { controller: this.selection.controller(block, row, column, row >= 0) }) {
       ForEach(inlineMarkdown(text), (part: InlineText) => {
         if (part.url.length > 0) {
@@ -192,25 +194,25 @@ export struct MarkdownText {
         } else {
           Span(part.text).fontWeight(strong || part.bold ? FontWeight.Bold : FontWeight.Normal)
             .fontStyle(part.italic ? FontStyle.Italic : FontStyle.Normal)
-            .fontFamily(part.code ? 'monospace' : 'sans-serif').fontSize(part.code ? 14 : size)
+            .fontFamily(part.code ? 'monospace' : 'sans-serif').fontSize(`${size}vp`)
             .fontColor(this.onAccent ? Color.White : $r('app.color.text'))
             .textBackgroundStyle({ color: part.code ? (this.onAccent ? '#153e85' : $r('app.color.surface_subtle')) : Color.Transparent, radius: 4 })
             .decoration({ type: part.strike ? TextDecorationType.LineThrough : TextDecorationType.None })
         }
       }, (part: InlineText, index: number) => `${index}-${JSON.stringify(part)}`)
-    }.id(this.selection.nodeId(block, row, column)).fontSize(size).lineHeight(size * 1.5).copyOption(CopyOptions.None).width('100%').textAlign(this.alignment(alignment))
+    }.id(this.selection.nodeId(block, row, column)).fontSize(`${size}vp`).lineHeight(`${Math.round(size * 1.5)}vp`).copyOption(CopyOptions.None).width('100%').textAlign(this.alignment(alignment))
   }
   @Builder
   private content(block: MarkdownBlock, index: number) {
     if (block.kind === 'code') {
       Column() {
         if (block.language.length > 0) {
-          Text(block.language).fontSize(11).fontColor(this.onAccent ? Color.White : $r('app.color.text_secondary')).padding({ left: 10, top: 6 }).width('100%')
+          Text(block.language).fontSize(fontCaption(this.baseFont)).fontColor(this.onAccent ? Color.White : $r('app.color.text_secondary')).padding({ left: 10, top: 6 }).width('100%')
         }
         Scroll(this.scrollFor(index)) {
           Column() {
             Text(block.text, { controller: this.selection.controller(index, -1, -1, true) }).id(this.selection.nodeId(index))
-              .fontSize(14).fontColor(this.onAccent ? Color.White : $r('app.color.text')).lineHeight(21).fontFamily('monospace').copyOption(CopyOptions.None).textAlign(TextAlign.Start)
+              .fontSize(fontBase(this.baseFont)).fontColor(this.onAccent ? Color.White : $r('app.color.text')).lineHeight(`${Math.round(clampBaseFontSize(this.baseFont) * 1.5)}vp`).fontFamily('monospace').copyOption(CopyOptions.None).textAlign(TextAlign.Start)
           }.padding(10)
         }.id(this.selection.clipId(index)).scrollable(ScrollDirection.Horizontal).width('100%').align(Alignment.TopStart)
           .onScroll(() => messageSelection.refresh())
@@ -221,7 +223,7 @@ export struct MarkdownText {
           ForEach(block.rows, (row: Array<string>, rowIndex: number) => {
             Row() {
               ForEach(row, (cell: string, column: number) => {
-                Column() { this.inline(cell, index, 16, rowIndex === 0, block.alignments[column], rowIndex, column) }
+                Column() { this.inline(cell, index, clampBaseFontSize(this.baseFont), rowIndex === 0, block.alignments[column], rowIndex, column) }
                   .width(this.tableWidths.get(block)?.[column] ?? 180).padding({ left: 8, right: 8, top: 5, bottom: 5 }).border({ width: 0.5, color: $r('app.color.border') })
                   .backgroundColor(this.onAccent ? (rowIndex === 0 ? '#153e85' : Color.Transparent) : (rowIndex === 0 ? $r('app.color.surface_subtle') : $r('app.color.surface')))
               }, (cell: string, index: number) => `${index}-${cell}`)
@@ -233,9 +235,9 @@ export struct MarkdownText {
     } else if (block.kind === 'rule') {
       Divider().color($r('app.color.border')).margin({ top: 8, bottom: 8 })
     } else if (block.kind === 'heading') {
-      this.inline(block.text, index, Math.max(16, 24 - block.level * 2), true)
+      this.inline(block.text, index, clampBaseFontSize(this.baseFont) + (block.level === 1 ? 4 : block.level === 2 ? 2 : 0), true)
     } else {
-      this.inline(block.text, index)
+      this.inline(block.text, index, clampBaseFontSize(this.baseFont))
     }
   }
   @Builder
@@ -255,14 +257,14 @@ export struct MarkdownText {
     Stack({ alignContent: Alignment.TopStart }) {
     if (this.plain) {
       Text(this.text, { controller: this.selection.controller(0) }).id(this.selection.nodeId(0))
-        .fontSize(14).fontColor(Color.White).copyOption(CopyOptions.None).width('100%').textAlign(TextAlign.Start)
+        .fontSize(fontBase(this.baseFont)).lineHeight(`${Math.round(clampBaseFontSize(this.baseFont) * 1.5)}vp`).fontColor(Color.White).copyOption(CopyOptions.None).width('100%').textAlign(TextAlign.Start)
     } else {
     Column({ space: 8 }) {
       ForEach(this.blocks, (block: MarkdownBlock, index: number) => {
         Row({ space: 6 }) {
           if (block.marker.length > 0) {
             Text(block.marker, { controller: this.selection.controller(index, -2, -2) }).id(this.selection.nodeId(index, -2, -2))
-              .fontSize(16).lineHeight(24).fontColor(this.onAccent ? Color.White : $r('app.color.text_secondary')).constraintSize({ minWidth: 18 }).copyOption(CopyOptions.None)
+              .fontSize(fontBase(this.baseFont)).lineHeight(`${Math.round(clampBaseFontSize(this.baseFont) * 1.5)}vp`).fontColor(this.onAccent ? Color.White : $r('app.color.text_secondary')).constraintSize({ minWidth: 18 }).copyOption(CopyOptions.None)
               .accessibilityText(block.marker === '☑' ? '已完成' : block.marker === '☐' ? '未完成' : block.marker)
           }
           Column() { this.content(block, index) }.layoutWeight(1).alignItems(HorizontalAlign.Start)
@@ -280,7 +282,7 @@ export struct MarkdownText {
       if (this.selectionView.start !== null) { this.selectionHandle('start', this.selectionView.start as SelectionHandle) }
       if (this.selectionView.end !== null) { this.selectionHandle('end', this.selectionView.end as SelectionHandle) }
       if (!this.dragging && this.selectionView.rects.length > 0) {
-        Button('复制', { type: ButtonType.Normal }).width(80).height(40).fontSize(14).fontColor(Color.White).backgroundColor('#252525').borderRadius(10)
+        Button('复制', { type: ButtonType.Normal }).width(80).height(40).fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).fontColor(Color.White).backgroundColor('#252525').borderRadius(10)
           .position({ x: this.selectionView.menuX, y: this.selectionView.menuY }).onClick(() => this.copySelection())
       }
     }

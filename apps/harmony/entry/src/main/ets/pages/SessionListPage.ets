@@ -11,6 +11,7 @@ import { defaultSessionName, type SessionRecord } from '../session/records'
 import { computerAddress, groupSessions, maskPairToken, type PCGroup, type PCProbeResult, type ProjectGroup, type PCProfile } from '../session/projectGroups'
 import { ProjectListDataSource, projectListRows, type ProjectListRow } from '../ui/projectListDataSource'
 import { FittedPath } from '../components/FittedPath'
+import { BASE_FONT_SIZE_KEY, DEFAULT_BASE_FONT_SIZE, clampBaseFontSize, fontBase, fontCaption, fontH1, fontH2, iconSize } from '../ui/typography'
 
 function titleOf(record: SessionRecord): string {
   if (record.customName === true || (record.customName === undefined && record.name !== defaultSessionName(record.sessionId))) return record.name
@@ -60,6 +61,7 @@ struct SessionTurnIcon {
 
 @Component
 export struct SessionListPage {
+  @StorageProp(BASE_FONT_SIZE_KEY) baseFont: number = DEFAULT_BASE_FONT_SIZE
   onHome: () => void = () => {}
   onCreateDirectory: (pc: PCGroup, project: ProjectGroup) => void = () => {}
   @Prop projectCreating: boolean = false
@@ -218,21 +220,21 @@ export struct SessionListPage {
         Row({ space: 6 }) {
           Circle().width(7).height(7).fill(session.status === 'connected' ? '#31a577' : '#d13d43')
             .accessibilityText(session.status === 'connected' ? '已连接' : statusLabel(session))
-          Text(titleOf(session)).fontSize(16).fontWeight(FontWeight.Medium).maxLines(1)
+          Text(titleOf(session)).fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Normal).maxLines(1)
             .wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
           if (session.unread) { Circle().width(7).height(7).fill(PRIMARY).accessibilityText('未读') }
-          Text(formatActivityTime(session.lastActivityAt ?? session.createdAt ?? '')).fontSize(12)
+          Text(formatActivityTime(session.lastActivityAt ?? session.createdAt ?? '')).fontSize(fontCaption(this.baseFont))
             .fontColor('#748198').maxLines(1).flexShrink(0)
-        }.width('100%')
+        }.width('100%').alignItems(VerticalAlign.Center)
         Row({ space: 5 }) {
           if (session.runtimeStatus && session.runtimeStatus !== '空闲') {
             SessionTurnIcon({ icon: this.turnIcon(this.visibleTurn(session)),
               spinning: session.runtimeStatus === '进行中' && session.status === 'connected',
               label: this.visibleTurn(session) })
           }
-          Text(session.preview ?? '暂无会话内容').fontSize(13).fontColor(SECONDARY).maxLines(1)
+          Text(session.preview ?? '暂无会话内容').fontSize(fontCaption(this.baseFont)).fontColor(SECONDARY).maxLines(1)
             .wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-        }.width('100%').padding({ top: 5, left: 13 })
+        }.width('100%').alignItems(VerticalAlign.Center).padding({ top: 5, left: 13 })
       }.width('100%').padding({ left: 16, right: 12, top: 12, bottom: 14 }).alignItems(HorizontalAlign.Start)
       if (this.recentlyViewedId === session.sessionId) {
         Column().width(3).height(26).backgroundColor(PRIMARY).borderRadius(3).hitTestBehavior(HitTestMode.None)
@@ -248,8 +250,8 @@ export struct SessionListPage {
   @Builder
   private aboutSection(title: string, description: string): void {
     Column({ space: 6 }) {
-      Text(title).fontSize(16).fontWeight(FontWeight.Medium).width('100%')
-      Text(description).fontSize(14).fontColor(SECONDARY).lineHeight(22).width('100%')
+      Text(title).fontSize(fontH2(this.baseFont)).fontWeight(FontWeight.Medium).width('100%')
+      Text(description).fontSize(fontCaption(this.baseFont)).fontColor(SECONDARY).lineHeight(`${Math.round((clampBaseFontSize(this.baseFont) - 2) * 1.55)}vp`).width('100%')
     }.width('100%').alignItems(HorizontalAlign.Start)
   }
   build() {
@@ -257,25 +259,25 @@ export struct SessionListPage {
     Column() {
       Row() {
         if (this.settings) {
-          Button({ type: ButtonType.Normal }) { Image($r('app.media.nav_back')).width(20).height(20) }.width(36).height(36).padding(0).fontSize(30).fontColor(SECONDARY)
+          Button({ type: ButtonType.Normal }) { Image($r('app.media.nav_back')).width(iconSize(this.baseFont, 1.15)).height(iconSize(this.baseFont, 1.15)) }.width(36).height(36).padding(0).fontColor(SECONDARY)
             .backgroundColor($r('app.color.surface')).borderRadius(22).accessibilityText('返回').onClick(() => { if (this.about) this.about = false; else this.changePage() })
-          Text(this.about ? '关于' : '设置').fontSize(17).fontWeight(FontWeight.Bold).layoutWeight(1).textAlign(TextAlign.Center)
+          Text(this.about ? '关于' : '设置').fontSize(fontH1(this.baseFont)).fontWeight(FontWeight.Medium).layoutWeight(1).textAlign(TextAlign.Center)
           HomeButton({ onOpen: this.onHome })
         } else {
-          Button({ type: ButtonType.Normal }) { Image($r('app.media.nav_back')).width(20).height(20) }.width(36).height(36).padding(0).backgroundColor($r('app.color.surface')).borderRadius(18)
+          Button({ type: ButtonType.Normal }) { Image($r('app.media.nav_back')).width(iconSize(this.baseFont, 1.15)).height(iconSize(this.baseFont, 1.15)) }.width(36).height(36).padding(0).backgroundColor($r('app.color.surface')).borderRadius(18)
             .accessibilityText('返回').onClick(() => this.onHome())
-          Text($r('app.string.app_name')).fontSize(24).fontWeight(FontWeight.Bolder).layoutWeight(1).textAlign(TextAlign.Center)
+          Text($r('app.string.app_name')).fontSize(fontH1(this.baseFont)).fontWeight(FontWeight.Medium).layoutWeight(1).textAlign(TextAlign.Center)
           HomeButton({ onOpen: this.onHome })
         }
-      }.padding({ left: 16, right: 16 }).height(56).width('100%')
+      }.padding({ left: 16, right: 16 }).height(56).width('100%').alignItems(VerticalAlign.Center)
       if (this.about) {
         Scroll() {
           Column({ space: 20 }) {
             Column({ space: 8 }) {
-              Text($r('app.string.app_name')).fontSize(26).fontWeight(FontWeight.Bold).width('100%')
-              Text(APP_BUILD_LABEL).fontSize(12).fontColor(SECONDARY).lineHeight(20).width('100%')
+              Text($r('app.string.app_name')).fontSize(fontH1(this.baseFont)).fontWeight(FontWeight.Medium).width('100%')
+              Text(APP_BUILD_LABEL).fontSize(fontCaption(this.baseFont)).fontColor(SECONDARY).lineHeight(`${Math.round((clampBaseFontSize(this.baseFont) - 2) * 1.5)}vp`).width('100%')
               Text('这是一款配合电脑端 WhaleTerm 或兼容的会话服务使用的会话接力工具。离开电脑时，你可以用手机继续查看 Claude 会话进度、发送消息，或处理正在等待确认的操作。会话运行和任务执行均在电脑端完成。')
-                .fontSize(14).lineHeight(23).width('100%')
+                .fontSize(fontBase(this.baseFont)).lineHeight(`${Math.round(clampBaseFontSize(this.baseFont) * 1.5)}vp`).width('100%')
             }.width('100%').alignItems(HorizontalAlign.Start)
             Column({ space: 20 }) {
               this.aboutSection('连接电脑', '在 WhaleTerm 中打开 Claude 会话并开启远程连接。手机与电脑网络互通后，可扫描配对二维码，或输入电脑 IP 地址和配对验证码连接。')
@@ -285,9 +287,9 @@ export struct SessionListPage {
             }.padding(16).width('100%').backgroundColor($r('app.color.surface')).borderRadius(16).alignItems(HorizontalAlign.Start)
             Button({ type: ButtonType.Normal }) {
               Row() {
-                Text('隐私政策').fontSize(16).layoutWeight(1)
+                Text('隐私政策').fontSize(fontBase(this.baseFont)).layoutWeight(1)
                 Text('›').fontSize(24).fontColor(SECONDARY)
-              }.width('100%')
+              }.width('100%').alignItems(VerticalAlign.Center)
             }.width('100%').height(52).padding({ left: 16, right: 16 }).backgroundColor($r('app.color.surface')).borderRadius(16)
               .accessibilityText('隐私政策').onClick(() => { void this.openPrivacyPolicy() })
           }.padding({ left: 16, right: 16, top: 16, bottom: 32 }).width('100%').alignItems(HorizontalAlign.Start)
@@ -297,69 +299,69 @@ export struct SessionListPage {
           Column({ space: 12 }) {
             Row({ space: 12 }) {
               Column({ space: 4 }) {
-                Text('华为账号').fontSize(16).width('100%')
-                Text('使用 AI 会话功能需要账号授权').fontSize(12).fontColor(SECONDARY).width('100%')
+                Text('华为账号').fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).width('100%')
+                Text('使用 AI 会话功能需要账号授权').fontSize(fontCaption(this.baseFont)).fontColor(SECONDARY).width('100%')
               }.layoutWeight(1)
               if (this.accountAuthorized) {
-                Text('已授权').fontSize(13).fontColor(SECONDARY)
+                Text('已授权').fontSize(fontCaption(this.baseFont)).fontColor(SECONDARY)
               } else {
                 Button('未授权 · 去登录', { type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL })
-                  .constraintSize({ minHeight: 44 }).fontSize(13).fontColor(PRIMARY)
+                  .constraintSize({ minHeight: 44 }).fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).fontColor(PRIMARY)
                   .onClick(() => this.onAccountLogin())
               }
-            }.width('100%').constraintSize({ minHeight: 60 }).padding(12)
+            }.width('100%').constraintSize({ minHeight: 60 }).padding(12).alignItems(VerticalAlign.Center)
               .backgroundColor($r('app.color.surface')).borderRadius(16)
-            Row({ space: 12 }) {
-              Image($r('app.media.demo_introduce')).width(24).height(24)
-              Text('体验演示（无需连接电脑）').fontSize(16).layoutWeight(1)
+            Row({ space: 8 }) {
+              Image($r('app.media.demo_introduce')).width(iconSize(this.baseFont, 1.15)).height(iconSize(this.baseFont, 1.15))
+              Text('体验演示（无需连接电脑）').fontSize(fontBase(this.baseFont)).layoutWeight(1)
               Text('›').fontSize(24).fontColor(SECONDARY)
-            }.width('100%').constraintSize({ minHeight: 46 }).padding({ left: 12, right: 12, top: 4, bottom: 4 }).backgroundColor($r('app.color.surface')).borderRadius(16).onClick(() => this.onDemo())
+            }.width('100%').constraintSize({ minHeight: 48 }).padding({ left: 12, right: 12, top: 4, bottom: 4 }).alignItems(VerticalAlign.Center).backgroundColor($r('app.color.surface')).borderRadius(16).onClick(() => this.onDemo())
             Column({ space: 6 }) {
-              Text('调试').fontSize(12).fontColor(SECONDARY).width('100%')
-              Column({ space: 4 }) {
+              Text('调试').fontSize(fontCaption(this.baseFont)).fontColor(SECONDARY).width('100%')
+              Column({ space: 6 }) {
                 Row() {
-                  Text('调试日志').fontSize(15).layoutWeight(1)
+                  Text('调试日志').fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).layoutWeight(1)
                   Toggle({ type: ToggleType.Switch, isOn: this.debugEnabled }).onChange((value: boolean) => this.onDebug(value))
-                }.width('100%')
-                Text('开启后显示悬浮入口；日志始终在本次运行中记录，最多保留 200 条。').fontSize(12).fontColor(SECONDARY).width('100%')
+                }.width('100%').alignItems(VerticalAlign.Center)
+                Text('开启后显示悬浮按钮。日志始终在本次运行中记录，最多保留 200 条；退出 App 后清除。').fontSize(fontCaption(this.baseFont)).fontColor(SECONDARY).width('100%')
               }.padding({ left: 12, right: 12, top: 12, bottom: 12 }).width('100%').backgroundColor($r('app.color.surface')).borderRadius(16).alignItems(HorizontalAlign.Start)
             }.width('100%')
             Column({ space: 6 }) {
-              Text('本地保存说明').fontSize(12).fontColor(SECONDARY).width('100%')
+              Text('本地保存说明').fontSize(fontCaption(this.baseFont)).fontColor(SECONDARY).width('100%')
               Column({ space: 6 }) {
-                Text('配对与设备').fontSize(15).fontWeight(FontWeight.Medium).width('100%')
-                Text('配对凭证保存在系统安全存储；移除配对不会关闭电脑上的会话。').fontSize(13).fontColor(SECONDARY).width('100%')
+                Text('配对与设备').fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).width('100%')
+                Text('配对信息保存在系统安全存储，重启自动恢复；移除后同步清除。').fontSize(fontCaption(this.baseFont)).fontColor(SECONDARY).width('100%')
                 Divider().color($r('app.color.border'))
-                Text('消息与状态').fontSize(15).fontWeight(FontWeight.Medium).width('100%')
-                Text('保存最近已收到的消息和目录；每会话最多 200 项/2 MiB，总计 20 MiB，保留 30 天。不缓存图片原件，不支持离线发送。').fontSize(13).fontColor(SECONDARY).width('100%')
+                Text('消息与状态').fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).width('100%')
+                Text('本地缓存最近 30 天消息与目录供重启快速预览，不保存图片原件，不支持离线发送。').fontSize(fontCaption(this.baseFont)).fontColor(SECONDARY).width('100%')
                 Divider().color($r('app.color.border'))
                 Row({ space: 8 }) {
-                  Image($r('app.media.clear_cache')).width(24).height(24)
-                  Text('清除离线缓存').fontSize(15).layoutWeight(1)
-                  Button('清除', { type: ButtonType.Normal }).height(44).fontColor(PRIMARY).backgroundColor(Color.Transparent).onClick(() => {
+                  Image($r('app.media.clear_cache')).width(iconSize(this.baseFont, 1.15)).height(iconSize(this.baseFont, 1.15))
+                  Text('清除离线缓存').fontSize(fontBase(this.baseFont)).layoutWeight(1)
+                  Button('清除', { type: ButtonType.Normal }).height(44).fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).fontColor(PRIMARY).backgroundColor(Color.Transparent).onClick(() => {
                     AlertDialog.show({ title: '清除本机消息缓存？', message: '配对仍保留；未缓存的历史无法从电脑补回。', primaryButton: { value: '清除', action: () => this.onClearCache() }, secondaryButton: { value: '取消', action: () => {} } })
                   })
-                }.width('100%')
+                }.width('100%').alignItems(VerticalAlign.Center)
               }.padding({ left: 12, right: 12, top: 12, bottom: 12 }).width('100%').backgroundColor($r('app.color.surface')).borderRadius(16).alignItems(HorizontalAlign.Start)
             }.width('100%')
             Column({ space: 4 }) {
               Row() {
-                Text('在线会话提醒').fontSize(15).layoutWeight(1)
+                Text('在线会话提醒').fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).layoutWeight(1)
                 Toggle({ type: ToggleType.Switch, isOn: this.notificationsEnabled }).selectedColor(PRIMARY).onChange((enabled: boolean) => { if (enabled !== this.notificationsEnabled) this.onNotifications() })
-              }.width('100%')
-              Text('接收在线会话提醒。').fontSize(12).fontColor(SECONDARY).width('100%')
+              }.width('100%').alignItems(VerticalAlign.Center)
+              Text('在后台提醒审批、提问与任务结果，隐藏会话正文。').fontSize(fontCaption(this.baseFont)).fontColor(SECONDARY).width('100%')
               Row() {
-                Text('后台推送').fontSize(15).layoutWeight(1)
+                Text('后台推送').fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).layoutWeight(1)
                 Toggle({ type: ToggleType.Switch, isOn: this.pushConsent }).selectedColor(PRIMARY).onChange((enabled: boolean) => { if (enabled !== this.pushConsent) this.onEnablePush() })
-              }.width('100%')
-              Text(this.pushStatus).fontSize(12).fontColor(SECONDARY).width('100%')
+              }.width('100%').alignItems(VerticalAlign.Center)
+              Text(this.pushStatus).fontSize(fontCaption(this.baseFont)).fontColor(SECONDARY).width('100%')
             }.padding({ left: 12, right: 12, top: 12, bottom: 12 }).width('100%').backgroundColor($r('app.color.surface')).borderRadius(16).alignItems(HorizontalAlign.Start)
 
             Button({ type: ButtonType.Normal }) {
               Row() {
-                Text('关于').fontSize(15).layoutWeight(1)
+                Text('关于').fontSize(fontBase(this.baseFont)).layoutWeight(1)
                 Text('›').fontSize(24).fontColor(SECONDARY)
-              }.width('100%')
+              }.width('100%').alignItems(VerticalAlign.Center)
             }.width('100%').height(52).padding({ left: 12, right: 12 })
               .backgroundColor($r('app.color.surface')).borderRadius(16)
               .accessibilityText('关于').onClick(() => { this.about = true })
@@ -368,8 +370,8 @@ export struct SessionListPage {
       } else {
         Refresh({ refreshing: $$this.refreshing }) {
         List({ space: 8, scroller: this.scroller }) {
-          ListItem() { Row({ space: 10 }) { Text('会话列表').fontSize(28).fontWeight(FontWeight.Bold); Text(`${this.sessions.length} 个会话`).fontSize(12).fontColor(SECONDARY).padding({ left: 10, right: 10, top: 6, bottom: 6 }).backgroundColor($r('app.color.surface_blue')).borderRadius(16) }.width('100%').padding({ top: 6, bottom: 12 }).onClick(() => this.toggleDirectories()) }
-          if (this.groups.length === 0) { ListItem() { Text('扫码连接电脑上的 Claude 会话').fontSize(14).fontColor(SECONDARY).padding(24) } }
+          ListItem() { Row({ space: 10 }) { Text('会话列表').fontSize(fontH2(this.baseFont)).fontWeight(FontWeight.Medium); Text(`${this.sessions.length} 个会话`).fontSize(fontCaption(this.baseFont)).fontColor(SECONDARY).padding({ left: 10, right: 10, top: 6, bottom: 6 }).backgroundColor($r('app.color.surface_blue')).borderRadius(16) }.width('100%').alignItems(VerticalAlign.Center).padding({ top: 6, bottom: 12 }).onClick(() => this.toggleDirectories()) }
+          if (this.groups.length === 0) { ListItem() { Text('扫码连接电脑上的 Claude 会话').fontSize(fontCaption(this.baseFont)).fontColor(SECONDARY).padding(24) } }
           LazyForEach(this.listSource, (row: ProjectListRow) => {
             if (row.session === undefined) {
               ListItem() {
@@ -379,19 +381,19 @@ export struct SessionListPage {
                       .width(44).height(44).borderRadius(10)
                       .linearGradient({ angle: 145, colors: [['#4854df', 0], ['#126ded', 1]] })
                     Column({ space: 4 }) {
-                      Text(row.pc.label).fontSize(16).fontWeight(FontWeight.Medium).width('100%')
+                      Text(row.pc.label).fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).width('100%')
                         .maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis })
                       Text(row.pc.sessions[0].pairToken ? 'Token：' + maskPairToken(row.pc.sessions[0].pairToken) : '需重新配对')
-                        .fontSize(12).fontColor(SECONDARY).width('100%').maxLines(1)
+                        .fontSize(fontCaption(this.baseFont)).fontColor(SECONDARY).width('100%').maxLines(1)
                     }.layoutWeight(1).alignItems(HorizontalAlign.Start)
                     Column({ space: 4 }) {
-                      Text(computerAddress(row.pc, this.profiles)).fontSize(12).fontColor(SECONDARY).maxLines(1)
+                      Text(computerAddress(row.pc, this.profiles)).fontSize(fontCaption(this.baseFont)).fontColor(SECONDARY).maxLines(1)
                         .wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis }).constraintSize({ maxWidth: 120 })
                       Row({ space: 4 }) {
                         Circle().width(5).height(5).fill(row.pcStatus === 'connecting' ? '#c88a27' : row.pcStatus === 'connected' ? $r('app.color.badge_success_text') : SECONDARY)
-                        Text(row.pcStatus === 'connecting' ? '连接中' : row.pcStatus === 'connected' ? '已连接' : '暂未连接').fontSize(11)
+                        Text(row.pcStatus === 'connecting' ? '连接中' : row.pcStatus === 'connected' ? '已连接' : '暂未连接').fontSize(fontCaption(this.baseFont)).fontWeight(FontWeight.Medium)
                           .fontColor(row.pcStatus === 'connecting' ? $r('app.color.warning') : row.pcStatus === 'connected' ? $r('app.color.badge_success_text') : SECONDARY)
-                      }.padding({ left: 8, right: 8, top: 3, bottom: 3 })
+                      }.padding({ left: 8, right: 8, top: 3, bottom: 3 }).alignItems(VerticalAlign.Center)
                         .backgroundColor(row.pcStatus === 'connecting' ? $r('app.color.surface_warning') : row.pcStatus === 'connected' ? $r('app.color.badge_success_surface') : $r('app.color.surface_subtle'))
                         .borderRadius(12)
                     }.alignItems(HorizontalAlign.End)
@@ -400,7 +402,7 @@ export struct SessionListPage {
                   Column() {
                     Row({ space: 8 }) {
                       Column({ space: 4 }) {
-                        Row({ space: 6 }) { Image(this.collapsed.indexOf((row.project as ProjectGroup).key) >= 0 ? $r('app.media.directory_collapse') : $r('app.media.directory_expand')).width(16).height(16); Text((row.project as ProjectGroup).title).fontSize(15).fontWeight(FontWeight.Medium).layoutWeight(1).maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis }) }.width('100%')
+                        Row({ space: 6 }) { Image(this.collapsed.indexOf((row.project as ProjectGroup).key) >= 0 ? $r('app.media.directory_collapse') : $r('app.media.directory_expand')).width(iconSize(this.baseFont, 1.0)).height(iconSize(this.baseFont, 1.0)); Text((row.project as ProjectGroup).title).fontSize(fontH2(this.baseFont)).fontWeight(FontWeight.Medium).layoutWeight(1).maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis }) }.width('100%').alignItems(VerticalAlign.Center)
                         FittedPath({ path: row.project.cwd.length > 0 ? row.project.cwd : '工作目录未知' })
                       }.layoutWeight(1).alignItems(HorizontalAlign.Start).onClick(() => {
                         const project = row.project as ProjectGroup
@@ -441,9 +443,9 @@ export struct SessionListPage {
       Column().width('100%').height('100%').backgroundColor('#66000000').onClick(() => { this.filterOpen = false })
       Column({ space: 8 }) {
         Row() {
-          Button('取消', { type: ButtonType.Normal }).height(44).fontColor(SECONDARY).backgroundColor(Color.Transparent).onClick(() => { this.filterOpen = false })
-          Text('选择电脑').fontSize(18).fontWeight(FontWeight.Medium).layoutWeight(1).textAlign(TextAlign.Center)
-          Button('确定', { type: ButtonType.Normal }).height(44).fontColor(PRIMARY).backgroundColor(Color.Transparent).onClick(() => {
+          Button('取消', { type: ButtonType.Normal }).height(44).fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).fontColor(SECONDARY).backgroundColor(Color.Transparent).onClick(() => { this.filterOpen = false })
+          Text('选择电脑').fontSize(fontH1(this.baseFont)).fontWeight(FontWeight.Medium).layoutWeight(1).textAlign(TextAlign.Center)
+          Button('确定', { type: ButtonType.Normal }).height(44).fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).fontColor(PRIMARY).backgroundColor(Color.Transparent).onClick(() => {
             const pc = this.groups[this.filterIndex - 1]
             this.onSelectPC(this.filterIndex === 0 || pc === undefined ? 'all' : pc.key)
             this.filterOpen = false

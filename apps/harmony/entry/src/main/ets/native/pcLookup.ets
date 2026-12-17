@@ -15,7 +15,7 @@ export function buildPCWsUrl(currentWsUrl: string, address: string): string {
   return (secure ? 'wss://' : 'ws://') + authority + '/pc'
 }
 
-export async function lookupPC(address: string, secure: boolean = false, deadline: number = Date.now() + NETWORK_TIMEOUT_MS): Promise<PCAddress> {
+export async function lookupPC(address: string, secure: boolean = false, deadline: number = Date.now() + NETWORK_TIMEOUT_MS, quiet: boolean = false): Promise<PCAddress> {
   const authority = /\]:\d+$|^[^:]+:\d+$/.test(address) ? address : address + ':8766'
   const url = (secure ? 'https://' : 'http://') + authority + '/pc'
   const client = http.createHttp()
@@ -24,24 +24,28 @@ export async function lookupPC(address: string, secure: boolean = false, deadlin
   try {
     const response = await withinNetworkTimeout(client.request(url, { method: http.RequestMethod.GET, connectTimeout: limit, readTimeout: limit, maxRedirects: 0 }), limit)
     if (response.responseCode !== 200) {
-      debugLog.pcProbe(url, '', `电脑服务返回 HTTP ${response.responseCode}`, false, {
-        stage: 'http', elapsedMs: Date.now() - started, timeoutMs: limit, online: !isNetworkOffline(), httpStatus: response.responseCode, reason: `HTTP ${response.responseCode}`
-      })
+      if (!quiet) {
+        debugLog.pcProbe(url, '', `电脑服务返回 HTTP ${response.responseCode}`, false, {
+          stage: 'http', elapsedMs: Date.now() - started, timeoutMs: limit, online: !isNetworkOffline(), httpStatus: response.responseCode, reason: `HTTP ${response.responseCode}`
+        })
+      }
       throw new Error('HTTP ' + response.responseCode)
     }
     const value = JSON.parse(typeof response.result === 'string' ? response.result : JSON.stringify(response.result)) as PCIdentity
     if (value?.version !== 1 || typeof value.pcId !== 'string' || !value.pcId) {
-      debugLog.pcProbe(url, '', '电脑身份无效', false, {
-        stage: 'http', elapsedMs: Date.now() - started, timeoutMs: limit, online: !isNetworkOffline(), httpStatus: response.responseCode, reason: '响应缺少有效 version/pcId'
-      })
+      if (!quiet) {
+        debugLog.pcProbe(url, '', '电脑身份无效', false, {
+          stage: 'http', elapsedMs: Date.now() - started, timeoutMs: limit, online: !isNetworkOffline(), httpStatus: response.responseCode, reason: '响应缺少有效 version/pcId'
+        })
+      }
       throw new Error('电脑身份无效')
     }
-    debugLog.pcProbe(url, '', '已找到电脑服务', true, { stage: 'http', elapsedMs: Date.now() - started, timeoutMs: limit, online: !isNetworkOffline(), httpStatus: response.responseCode })
+    if (!quiet) debugLog.pcProbe(url, '', '已找到电脑服务', true, { stage: 'http', elapsedMs: Date.now() - started, timeoutMs: limit, online: !isNetworkOffline(), httpStatus: response.responseCode })
     return { pcId: value.pcId, wsUrl: (secure ? 'wss://' : 'ws://') + authority + '/pc' }
   } catch (cause) {
     const reason = (cause as Error).message
     const timedOut = reason === '网络请求超时' || reason.includes('超时')
-    if (!/^HTTP [0-9]{3}$/.test(reason) && reason !== '电脑身份无效') {
+    if (!quiet && !/^HTTP [0-9]{3}$/.test(reason) && reason !== '电脑身份无效') {
       debugLog.pcProbe(url, '', timedOut ? '查询电脑服务超时' : '电脑服务查询失败', false, {
         stage: 'http', elapsedMs: Date.now() - started, timeoutMs: limit, online: !isNetworkOffline(), timedOut, reason: describeNetworkError(reason)
       })

@@ -14,6 +14,7 @@ import QueuedRequestList from './QueuedRequestList'
 import SessionStatus from './SessionStatus'
 import {
   FONT_SIZE_COMPACT,
+  FONT_SIZE_H1,
   GLASS_SURFACE_STYLE,
   SESSION_BACKGROUND,
 } from './ui'
@@ -265,7 +266,7 @@ export default function SessionDetail({
         </NavBar>
       </div>
       {historyControls}
-      {!pc && state.cachedAt != null && <div role="status" style={{ padding: '8px 16px', fontSize: 12, color: '#666' }}>本地缓存 · {new Date(state.cachedAt).toLocaleString()} · 运行状态待连接 PC 确认</div>}
+      {!pc && state.cachedAt != null && <div role="status" style={{ padding: '8px 16px', fontSize: FONT_SIZE_COMPACT, color: '#666' }}>本地缓存 · {new Date(state.cachedAt).toLocaleString()} · 运行状态待连接 PC 确认</div>}
       <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>
       <div
         ref={contentScrollRef}
@@ -371,8 +372,8 @@ export default function SessionDetail({
           modelServices={modelServices}
         />}
       </div>
-      <Popup visible={queueOpen && showQueue} onMaskClick={() => setQueueOpen(false)} onClose={() => setQueueOpen(false)} showCloseButton bodyStyle={{ borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: '70dvh', display: 'flex', flexDirection: 'column', padding: '20px 16px calc(16px + env(safe-area-inset-bottom, 0px))' }}>
-        <div style={{ fontSize: 17, fontWeight: 600, paddingRight: 32, marginBottom: 16 }}>排队队列（{state.queuedRequests.length}）</div>
+      <Popup visible={queueOpen && showQueue} onMaskClick={() => setQueueOpen(false)} onClose={() => setQueueOpen(false)} showCloseButton bodyStyle={{ borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: '70dvh', display: 'flex', flexDirection: 'column', padding: '20px 16px max(24px, env(safe-area-inset-bottom, 0px))' }}>
+        <div style={{ fontSize: FONT_SIZE_H1, fontWeight: 600, paddingRight: 32, marginBottom: 16 }}>排队队列（{state.queuedRequests.length}）</div>
         {state.phase !== 'connected' && <div role="status" style={{ marginBottom: 12, color: '#888' }}>连接已断开，显示上次队列；重新连接后更新</div>}
         <div style={{ overflowY: 'auto', minHeight: 0 }}>
           <QueuedRequestList requests={state.queuedRequests} enabled={sessionUsable && commandReady} onCancel={(id) => operateQueue(id, onCancelQueued, 'cancel')} onSteer={state.canSteerQueue && cancelTarget !== null && state.pendingAction === null && onSteerQueued ? (id) => operateQueue(id, onSteerQueued, 'steer') : undefined} />

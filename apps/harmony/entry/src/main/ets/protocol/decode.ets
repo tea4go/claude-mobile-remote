@@ -934,7 +934,134 @@ function permissionMode(value: string | undefined): PermissionMode {
 }
 
 export function decodePCSnapshot(value: Object): SessionSnapshot {
-  return decodeSessionSnapshot(value, PREFERRED_PROTOCOL_VERSION)
+  try {
+    return decodeSessionSnapshot(value, PREFERRED_PROTOCOL_VERSION)
+  } catch (_) {
+    // PC 级服务直连场景（对齐 iOS/Android）：兼容长 sessionTitle、含换行 titleSummary、非 Z 时区时间戳或扩展字段，
+    // 仅强校验核心会话标识与轮次结构，避免单个会话因元数据差异被误判为连接失败。
+    return decodeLenientPCSnapshot(value)
+  }
+}
+
+function decodeLenientBlock(raw: Object): ContentBlock | null {
+  try {
+    return decodeContentBlock(raw, PREFERRED_PROTOCOL_VERSION)
+  } catch (_) {
+    const kind = (raw as ThinkingBlockCandidate).kind
+    if (kind === 'thinking') {
+      const c = raw as ThinkingBlockCandidate
+      if (typeof c.id === 'string' && c.id.length > 0 && typeof c.thinking === 'string') {
+        return { id: c.id, kind: 'thinking', thinking: c.thinking }
+      }
+      return null
+    }
+    if (kind === 'tool_use') {
+      const c = raw as ToolUseBlockCandidate
+      if (typeof c.id === 'string' && c.id.length > 0 && typeof c.toolUseId === 'string' && c.toolUseId.length > 0 && typeof c.toolName === 'string' && c.toolName.length > 0) {
+        const toolClass: ToolClass = c.toolClass === 'mcp' ? 'mcp' : 'builtin'
+        const block: ToolUseContentBlock = {
+          id: c.id, kind: 'tool_use', toolUseId: c.toolUseId, toolClass, toolName: c.toolName,
+          mcpServer: typeof c.mcpServer === 'string' ? c.mcpServer : '',
+        }
+        if (typeof c.titleSummary === 'string' && c.titleSummary.length > 0) block.titleSummary = c.titleSummary
+        if (typeof c.preview === 'string' && c.preview.length > 0) block.preview = c.preview
+        if (typeof c.parentToolUseId === 'string' && c.parentToolUseId.length > 0) block.parentToolUseId = c.parentToolUseId
+        if (c.detailAvailable === true) block.detailAvailable = true
+        return block
+      }
+      return null
+    }
+    if (kind === 'tool_result') {
+      const c = raw as ToolResultBlockCandidate
+      if (typeof c.id === 'string' && c.id.length > 0 && typeof c.toolUseId === 'string' && c.toolUseId.length > 0) {
+        const block: ToolResultContentBlock = {
+          id: c.id, kind: 'tool_result', toolUseId: c.toolUseId, isError: c.isError === true,
+        }
+        if (typeof c.output === 'string' && c.output.length > 0) block.output = c.output
+        if (c.truncated === true) block.truncated = true
+        if (typeof c.parentToolUseId === 'string' && c.parentToolUseId.length > 0) block.parentToolUseId = c.parentToolUseId
+        if (c.detailAvailable === true) block.detailAvailable = true
+        return block
+      }
+      return null
+    }
+    return null
+  }
+}
+
+function decodeLenientPCSnapshot(value: Object): SessionSnapshot {
+  const raw = requirePlainObject(value, 'snapshot') as SessionSnapshotCandidate
+  const sessionId = readNonEmptyString(raw.sessionId, 'sessionId')
+  const seq = readNonNegativeInteger(raw.seq, 'seq')
+  const sessionStatus = readSessionStatus(raw.sessionStatus, 'sessionStatus')
+  const turnObj = requirePlainObject(raw.turn !== undefined ? raw.turn : null, 'turn') as TurnSnapshotCandidate
+  const status = readTurnStatus(turnObj.status, 'status')
+  const requestId = typeof turnObj.requestId === 'string' ? turnObj.requestId : ''
+  const rawSource = typeof turnObj.source === 'string' ? turnObj.source : ''
+  const source: InputSource | '' = rawSource === 'mobile' || rawSource === 'terminal' ? rawSource : ''
+  const message = typeof turnObj.message === 'string' ? turnObj.message : ''
+  let turnError: ErrorInfo | null = null
+  if (turnObj.error !== undefined && turnObj.error !== null) {
+    try { turnError = decodeErrorInfo(turnObj.error, 'error') } catch (_) { turnError = null }
+  }
+  let pendingAction: PendingAction | null = null
+  if (turnObj.pendingAction !== undefined && turnObj.pendingAction !== null) {
+    try { pendingAction = decodePendingAction(turnObj.pendingAction, requestId) } catch (_) { pendingAction = null }
+  }
+  const turn: TurnSnapshot = { status, requestId, source, message, error: turnError, pendingAction }
+  if (typeof turnObj.inputText === 'string' && turnObj.inputText.length > 0) turn.inputText = turnObj.inputText
+  if (typeof turnObj.inputAt === 'string' && turnObj.inputAt.length > 0) turn.inputAt = turnObj.inputAt
+  if (typeof turnObj.replyAt === 'string' && turnObj.replyAt.length > 0) turn.replyAt = turnObj.replyAt
+  if (turnObj.progress !== undefined) {
+    try { turn.progress = decodeProgress(turnObj.progress) } catch (_) { /* ignore non-critical progress metadata */ }
+  }
+  if (turnObj.display !== undefined && turnObj.display !== null) {
+    const displayCandidate = turnObj.display as TurnDisplayCandidate
+    if (Array.isArray(displayCandidate.items)) {
+      const items: Array<TurnDisplayItem> = []
+      for (let index = 0; index < displayCandidate.items.length; index += 1) {
+        const entry = displayCandidate.items[index] as TurnDisplayItemCandidate
+        if (entry === null || typeof entry !== 'object') continue
+        if (typeof entry.text === 'string' && entry.text.length > 0 && entry.block === undefined) {
+          const item: TurnDisplayItem = { text: entry.text }
+          if (typeof entry.model === 'string' && entry.model.length > 0) item.model = entry.model
+          if (typeof entry.messageAt === 'string' && entry.messageAt.length > 0) item.messageAt = entry.messageAt
+          items.push(item)
+        } else if (entry.block !== undefined && entry.block !== null) {
+          const block = decodeLenientBlock(entry.block)
+          if (block !== null) items.push({ block })
+        }
+      }
+      turn.display = { items, truncated: displayCandidate.truncated === true }
+    }
+  }
+  let queuedRequests: Array<QueuedRequest> = []
+  try { queuedRequests = decodeQueuedRequests(raw.queuedRequests) } catch (_) { queuedRequests = [] }
+  const queueDepth = typeof raw.queueDepth === 'number' && Number.isInteger(raw.queueDepth) && raw.queueDepth >= 0 ? raw.queueDepth : queuedRequests.length
+  let sessionError: ErrorInfo | null = null
+  if (raw.sessionError !== undefined && raw.sessionError !== null) {
+    try { sessionError = decodeErrorInfo(raw.sessionError, 'sessionError') } catch (_) { sessionError = null }
+  }
+  const snapshot: SessionSnapshot = { sessionId, sessionStatus, sessionError, seq, turn, queueDepth, queuedRequests }
+  if (typeof raw.canSteerQueue === 'boolean') snapshot.canSteerQueue = raw.canSteerQueue
+  if (typeof raw.projectCwd === 'string' && raw.projectCwd.length > 0) snapshot.projectCwd = raw.projectCwd
+  if (typeof raw.sessionTitle === 'string' && raw.sessionTitle.length > 0) snapshot.sessionTitle = raw.sessionTitle
+  if (typeof raw.createdAt === 'string' && raw.createdAt.length > 0) snapshot.createdAt = raw.createdAt
+  if (typeof raw.lastActivityAt === 'string' && raw.lastActivityAt.length > 0) snapshot.lastActivityAt = raw.lastActivityAt
+  if (typeof raw.permissionMode === 'string' && PERMISSION_MODE_VALUES.indexOf(raw.permissionMode) >= 0) {
+    snapshot.permissionMode = raw.permissionMode as PermissionMode
+  }
+  if (Array.isArray(raw.steeringRequests)) {
+    try { snapshot.steeringRequests = decodeQueuedRequests(raw.steeringRequests) } catch (_) { /* ignore */ }
+  }
+  if (Array.isArray(raw.subagentTasks)) {
+    const tasks: Array<SubagentTask> = []
+    for (let index = 0; index < raw.subagentTasks.length; index += 1) {
+      try { tasks.push(decodeSubagent(raw.subagentTasks[index], PREFERRED_PROTOCOL_VERSION, true)) } catch (_) { /* ignore */ }
+    }
+    if (tasks.length > 0) snapshot.subagentTasks = tasks
+  }
+  return snapshot
 }
 
 function decodeSessionSnapshot(value: Object | null, version: number): SessionSnapshot {

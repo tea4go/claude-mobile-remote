@@ -31,7 +31,8 @@ public class SessionExperiencePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "notificationStatus", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setNotifications", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "notify", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "clearNotifications", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "clearNotifications", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "systemFontSize", returnType: CAPPluginReturnPromise)
     ]
     private var pickerCall: CAPPluginCall?
 
@@ -236,7 +237,21 @@ public class SessionExperiencePlugin: CAPPlugin, CAPBridgedPlugin {
     private var transcript = ""
     private var tapInstalled = false
     private var backgroundObserver: NSObjectProtocol?
+    private var contentSizeObserver: NSObjectProtocol?
     private let preferenceKey = "cmr.notifications.enabled"
+
+    static func currentSystemFontSize() -> Double {
+        Double(UIFont.preferredFont(forTextStyle: .body).pointSize)
+    }
+
+    @objc func systemFontSize(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            call.resolve([
+                "size": Self.currentSystemFontSize(),
+                "category": UIApplication.shared.preferredContentSizeCategory.rawValue
+            ])
+        }
+    }
 
     override public func load() {
         // CapacitorBridge installs its default notification delegate during init.
@@ -252,9 +267,16 @@ public class SessionExperiencePlugin: CAPPlugin, CAPBridgedPlugin {
         backgroundObserver = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
             self?.finishSpeech(cancelled: true)
         }
+        contentSizeObserver = NotificationCenter.default.addObserver(forName: UIContentSizeCategory.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.notifyListeners("systemFontSizeChanged", data: [
+                "size": Self.currentSystemFontSize(),
+                "category": UIApplication.shared.preferredContentSizeCategory.rawValue
+            ])
+        }
     }
 
     deinit {
+        if let contentSizeObserver { NotificationCenter.default.removeObserver(contentSizeObserver) }
         if let backgroundObserver { NotificationCenter.default.removeObserver(backgroundObserver) }
         if let interruptionObserver { NotificationCenter.default.removeObserver(interruptionObserver) }
         timeout?.cancel()

@@ -472,6 +472,6 @@ test('iOS 扫码失败保持同一个首页，只反馈一次', async () => {
     await act(async () => fail())
     expect(screen.queryByLabelText('正在配对')).toBeNull()
     expect(screen.getByText('扫描二维码')).toBe(scan)
-    expect(toast.mock.calls.filter(([value]) => typeof value === 'string')).toEqual([['配对失败，请检查网络或验证码']])
+    expect(toast.mock.calls.filter(([value]) => typeof value === 'string')).toEqual([['配对失败，请检查网络、VPN 或验证码']])
   } finally { Toast.clear(); vi.restoreAllMocks() }
 })

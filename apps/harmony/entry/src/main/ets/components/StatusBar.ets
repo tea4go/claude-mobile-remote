@@ -1,4 +1,5 @@
 import type { ErrorInfo } from '../protocol/types'
+import { BASE_FONT_SIZE_KEY, DEFAULT_BASE_FONT_SIZE, fontBase } from '../ui/typography'
 import {
   ConnectionStage, hasRunningSubagents,
   createInitialHarmonySessionState,
@@ -39,6 +40,7 @@ function connectionLabel(connection: ConnectionStage): string {
 
 @Component
 export struct StatusBar {
+  @StorageProp(BASE_FONT_SIZE_KEY) baseFont: number = DEFAULT_BASE_FONT_SIZE
   @Prop pcTurns: boolean = false
   @Prop readOnlyDetail: boolean = false
   @Prop state: HarmonySessionState = createInitialHarmonySessionState()
@@ -92,9 +94,9 @@ export struct StatusBar {
   }
   build() {
     Row({ space: 4 }) {
-      Text('电脑连接  ' + (this.readOnlyDetail ? '已连接' : connectionLabel(this.state.connection))).id('connection-state').fontSize(14)
+      Text('电脑连接  ' + (this.readOnlyDetail ? '已连接' : connectionLabel(this.state.connection))).id('connection-state').fontSize(fontBase(this.baseFont))
       Blank()
-      Text('会话状态  ' + this.statusText()).fontSize(14)
+      Text('会话状态  ' + this.statusText()).fontSize(fontBase(this.baseFont))
     }.padding(14).width('100%').backgroundColor($r('app.color.surface')).borderRadius(14)
   }
 }

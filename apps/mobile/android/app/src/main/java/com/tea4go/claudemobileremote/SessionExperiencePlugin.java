@@ -8,6 +8,7 @@ import android.content.ClipboardManager;
 import android.content.ClipData;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -40,6 +41,8 @@ import org.json.JSONObject;
 })
 public class SessionExperiencePlugin extends Plugin {
     private static final String CHANNEL = "cmr.session.events";
+    private static final double BASE_BODY_SP = 16.0;
+    private float lastFontScale = -1f;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private SessionDisplayCache cache;
@@ -76,6 +79,29 @@ public class SessionExperiencePlugin extends Plugin {
         JSObject result = new JSObject();
         result.put("name", android.os.Build.MODEL);
         call.resolve(result);
+    }
+    private float currentFontScale(Configuration config) {
+        Configuration resolved = config != null ? config : getContext().getResources().getConfiguration();
+        float scale = resolved == null ? 1.0f : resolved.fontScale;
+        return Float.isFinite(scale) && scale > 0f ? scale : 1.0f;
+    }
+    private JSObject fontSizePayload(float scale) {
+        JSObject result = new JSObject();
+        result.put("size", BASE_BODY_SP * scale);
+        result.put("category", "fontScale:" + scale);
+        return result;
+    }
+    private void syncSystemFontSize(Configuration config) {
+        float scale = currentFontScale(config);
+        if (lastFontScale >= 0f && Math.abs(scale - lastFontScale) < 0.001f) return;
+        boolean changed = lastFontScale >= 0f;
+        lastFontScale = scale;
+        if (changed) notifyListeners("systemFontSizeChanged", fontSizePayload(scale));
+    }
+    @PluginMethod public void systemFontSize(PluginCall call) {
+        float scale = currentFontScale(null);
+        lastFontScale = scale;
+        call.resolve(fontSizePayload(scale));
     }
     @PluginMethod public void readPasteboard(PluginCall call) {
         main.post(() -> {
@@ -265,7 +291,16 @@ public class SessionExperiencePlugin extends Plugin {
         call.resolve();
     }); }
     @PluginMethod public void cancelSpeech(PluginCall call) { main.post(() -> { finishSpeech(true); call.resolve(); }); }
-    @Override protected void handleOnResume() { stopped = false; SessionPushManager.get(getContext()).refresh(); SessionPushManager.get(getContext()).resumed(); }
+    @Override protected void handleOnConfigurationChanged(Configuration newConfig) {
+        super.handleOnConfigurationChanged(newConfig);
+        syncSystemFontSize(newConfig);
+    }
+    @Override protected void handleOnResume() {
+        stopped = false;
+        syncSystemFontSize(null);
+        SessionPushManager.get(getContext()).refresh();
+        SessionPushManager.get(getContext()).resumed();
+    }
     @Override protected void handleOnPause() { SessionPushManager.get(getContext()).paused(); if (recognizer != null) finishSpeech(true); }
     @Override protected void handleOnStop() { stopped = true; finishSpeech(true); }
     @Override protected void handleOnDestroy() { stopped = true; finishSpeech(true); io.shutdown(); }

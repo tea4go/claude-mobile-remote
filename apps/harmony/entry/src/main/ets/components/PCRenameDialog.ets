@@ -1,5 +1,8 @@
+import { BASE_FONT_SIZE_KEY, DEFAULT_BASE_FONT_SIZE, fontBase, fontH1 } from '../ui/typography'
+
 @CustomDialog
 export struct PCRenameDialog {
+  @StorageProp(BASE_FONT_SIZE_KEY) baseFont: number = DEFAULT_BASE_FONT_SIZE
   controller?: CustomDialogController
   @Link title: string
   @Link suggesting: boolean
@@ -9,9 +12,10 @@ export struct PCRenameDialog {
   onSave: () => void = () => {}
   build() {
     Column({ space: 16 }) {
-      Text('重命名会话').fontSize(18).fontWeight(FontWeight.Bold)
+      Text('重命名会话').fontSize(fontH1(this.baseFont)).fontWeight(FontWeight.Medium)
       Row({ space: 4 }) {
         TextInput({ text: this.title, placeholder: '输入会话名称' }).layoutWeight(1).maxLength(40)
+          .fontSize(fontBase(this.baseFont)).placeholderFont({ size: fontBase(this.baseFont) })
           .onChange((value: string) => { this.title = value })
         Button({ type: ButtonType.Normal }) {
           if (this.suggesting) { LoadingProgress().width(22).height(22) }
@@ -21,9 +25,11 @@ export struct PCRenameDialog {
       }.width('100%')
       Row({ space: 12 }) {
         Button('取消', { type: ButtonType.Normal }).layoutWeight(1).height(44).borderRadius(8)
+          .fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium)
           .border({ width: 1, color: $r('app.color.border'), radius: 8 })
           .backgroundColor($r('app.color.surface')).fontColor($r('app.color.text')).onClick(() => this.onCancel())
         Button('保存', { type: ButtonType.Normal }).layoutWeight(1).height(44).borderRadius(8)
+          .fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium)
           .backgroundColor($r('app.color.primary_fill')).fontColor(Color.White)
           .enabled(!!this.title.trim()).onClick(() => this.onSave())
       }.width('100%')

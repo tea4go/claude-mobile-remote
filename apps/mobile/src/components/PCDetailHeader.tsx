@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import type { MobileState } from '../session/reducer'
 import type { PermissionMode } from '../protocol/types'
 import BottomDrawer from './BottomDrawer'
+import MiddleEllipsisPath from './MiddleEllipsisPath'
 import { PERMISSION_OPTIONS } from './ui'
 import monitor from '../assets/icons/svgs/session_status.svg?raw'
 
@@ -51,7 +52,7 @@ export default function PCDetailHeader({ pc, state, onMode, notice, onReconnect 
   return <>
     <button className="pc-detail-status" aria-expanded={open} onClick={() => setOpen(true)}>
       <img alt="" width="18" height="18" src={pc.connection === '已连接' ? icons.online : pc.connection === '已断开' ? icons.offline : icons.pending} />
-      <span>{pc.name}</span>
+      {pc.directory ? <MiddleEllipsisPath path={pc.directory} /> : <span>{pc.name}</span>}
     </button>
     <BottomDrawer visible={open} compact onMaskClick={close}>
       <section className="pc-detail-info">

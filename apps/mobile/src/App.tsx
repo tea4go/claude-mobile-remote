@@ -19,7 +19,7 @@ import NotificationSettings from './components/NotificationSettings'
 import { ProtocolClient } from './protocol/client'
 import { pairingFailureText, safeNetworkTarget } from './protocol/diagnostics'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { Button, List, NavBar, PullToRefresh, SpinLoading, Switch } from 'antd-mobile'
+import { Button, Dialog, List, NavBar, PullToRefresh, SpinLoading, Switch } from 'antd-mobile'
 import { useStore } from 'zustand'
 import PairingForm from './components/PairingForm'
 import SessionDetail from './components/SessionDetail'
@@ -171,6 +171,16 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
   const pairingHome = isNativeMobile
   const preferredVersion = isNativeMobile ? STEER_PENDING_PROTOCOL_VERSION : undefined
   const [buildInfo, setBuildInfo] = useState<{ version: string; build: string; time: string } | null>(null)
+  useEffect(() => {
+    if (!isNativeMobile) return
+    const blockContextMenu = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null
+      if (target?.closest('input, textarea, [contenteditable="true"]')) return
+      event.preventDefault()
+    }
+    document.addEventListener('contextmenu', blockContextMenu)
+    return () => document.removeEventListener('contextmenu', blockContextMenu)
+  }, [isNativeMobile])
   useEffect(() => {
     if (!isNativeMobile) return
     let active = true
@@ -859,7 +869,7 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
             back={canReturnFromPairing ? '' : null}
             left={pairingHome && !canReturnFromPairing ? <img className="mobile-home-logo" src={appLogo} alt="" /> : undefined}
             backIcon={<LeftOutline aria-label="返回" fontSize={24} />}
-            right={<button type="button" aria-label="设置" className={pairingHome ? "mobile-icon-button mobile-home-settings" : "mobile-settings-button"} onClick={() => { if (pairingSavingRef.current) return; cancelPairing(); appStore.getState().setPairingError(null); setSettingsDirection('forward'); setSettingsPage('settings') }}><SessionIcon name="settings" size={16} style={pairingHome ? undefined : { marginRight: 5 }} />设置</button>}
+            right={<button type="button" aria-label="设置" className={pairingHome ? "mobile-icon-button mobile-home-settings" : "mobile-settings-button"} onClick={() => { if (pairingSavingRef.current) return; cancelPairing(); appStore.getState().setPairingError(null); setSettingsDirection('forward'); setSettingsPage('settings') }}><SessionIcon name="settings" size="1.05em" />设置</button>}
             onBack={returnFromPairing}
           >
             {appDisplayName}
@@ -914,16 +924,32 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
     pageContent = <div className="mobile-settings-page" style={{ background: PAGE_BACKGROUND }}>
       <div className="mobile-safe-area-header"><NavBar right={homeButton} back="" backIcon={<LeftOutline aria-label="返回" fontSize={24} />} onBack={() => { setPairingDirection('back'); setSettingsPage(null) }}>设置</NavBar></div>
       <div className="mobile-settings-content">
-      <List><List.Item prefix={<SessionIcon name="demo" size={32} style={{ color: "#3478f6" }} />} arrowIcon={<RightOutline />} onClick={() => setDemoOpen(true)}>体验演示（无需连接电脑）</List.Item></List>
+      <List><List.Item prefix={<SessionIcon name="demo" size="1.15em" style={{ color: "#3478f6" }} />} arrowIcon={<RightOutline />} onClick={() => setDemoOpen(true)}>体验演示（无需连接电脑）</List.Item></List>
       <List header="调试">
-        <List.Item className="mobile-settings-debug" description="开启后显示悬浮按钮。日志始终在本次运行中记录，最多保留 200 条；退出 App 后清除。" extra={<Switch aria-label="调试日志开关" checked={debugState.enabled} onChange={(enabled) => { debugChanged.current = true; debugLog.setEnabled(enabled) }} />}>调试日志</List.Item>
+        <List.Item className="mobile-settings-debug" description="开启后显示悬浮按钮。日志始终在本次运行中记录，最多保留 200 条；退出 App 后清除。">
+          <div className="mobile-settings-debug__header">
+            <span>调试日志</span>
+            <Switch aria-label="调试日志开关" checked={debugState.enabled} onChange={(enabled) => { debugChanged.current = true; debugLog.setEnabled(enabled) }} />
+          </div>
+        </List.Item>
       </List>
       <List header="本地保存说明">
-        <List.Item description="原生 App 重启后恢复已配对会话、设备信息和自定义名称。未过期凭证保存在系统安全存储；移除 PC 或会话会删除对应本机配对。浏览器仅保存在内存。">配对与设备</List.Item>
-        <List.Item description="iOS / Android 保存最近已收到的消息、标题与工作目录，重启先展示缓存，再连接 PC 更新状态。每会话最多 200 项/2 MiB，总计 20 MiB，保留 30 天；不缓存图片原件，不支持离线发送。浏览器仅保存在内存。">消息与状态</List.Item>
-        {cache !== null && <List.Item arrow={false} description={cacheMessage !== null ? <span role="status">{cacheMessage}</span> : undefined} extra={<Button color="primary" fill="none" size="small" onClick={() => {
+        <List.Item description={
+          platform === 'ios'
+            ? '配对信息保存在本机钥匙串，重启自动恢复；移除后同步清除。'
+            : platform === 'android'
+              ? '配对信息加密保存在本机，重启自动恢复；移除后同步清除。'
+              : '仅保存在当前页面内存，关闭或刷新后需重新连接。'
+        }>配对与设备</List.Item>
+        <List.Item description={
+          platform === 'ios' || platform === 'android'
+            ? '本地缓存最近 30 天消息与目录供重启快速预览，不保存图片原件，不支持离线发送。'
+            : '仅保存在当前页面内存，关闭后不保留离线缓存。'
+        }>消息与状态</List.Item>
+        {cache !== null && <List.Item arrow={false} prefix={<SessionIcon name="clear" size="1.15em" style={{ color: "#3478f6" }} />} description={cacheMessage !== null ? <span role="status">{cacheMessage}</span> : undefined} extra={<Button color="primary" fill="none" size="small" onClick={async () => {
+          if (!await Dialog.confirm({ content: '确认清除本地离线缓存？', confirmText: '清除', cancelText: '取消' })) return
           void cacheWriter.current?.clear().then(() => setCacheMessage('离线缓存已清除；当前页面内容仍可继续使用')).catch(() => setCacheMessage('清除缓存失败，请重试'))
-        }}>清除</Button>}><SessionIcon name="clear" size={32} style={{ color: "#3478f6", marginRight: 8 }} />清除离线缓存</List.Item>}
+        }}>清除</Button>}>清除离线缓存</List.Item>}
       </List>
       {experience !== null && <NotificationSettings port={experience} />}
       {buildInfo && <List><List.Item description={fullBuildLabel}>关于</List.Item></List>}
@@ -933,7 +959,7 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
     pageContent = (
     <div className={`session-list-page${isNativeMobile ? " session-list-page--native" : ""}`}>
       <div className="mobile-safe-area-header">
-        <NavBar className={pairingHome ? "mobile-home-nav" : undefined} back={pairingHome ? "" : null} backIcon={pairingHome ? <LeftOutline aria-label="返回" fontSize={24} /> : undefined} onBack={pairingHome ? goHome : undefined} right={homeButton ?? <button className="mobile-settings-button" onClick={() => { setSettingsDirection('forward'); setSettingsPage('settings') }}><SessionIcon name="settings" size={16} style={{ marginRight: 5 }} />设置</button>}>{appDisplayName}</NavBar>
+        <NavBar className={pairingHome ? "mobile-home-nav" : undefined} back={pairingHome ? "" : null} backIcon={pairingHome ? <LeftOutline aria-label="返回" fontSize={24} /> : undefined} onBack={pairingHome ? goHome : undefined} right={homeButton ?? <button className="mobile-settings-button" onClick={() => { setSettingsDirection('forward'); setSettingsPage('settings') }}><SessionIcon name="settings" size="1.05em" />设置</button>}>{appDisplayName}</NavBar>
       </div>
       <div className="session-list-scroll" onScroll={(event) => { listScrollY.current = event.currentTarget.scrollTop }}>
       <PullToRefresh completeDelay={0} renderText={() => <span role="status" aria-label="刷新连接状态"><SpinLoading color="primary" /></span>} onRefresh={() => { listRefreshController.current?.abort(); const controller = new AbortController(); listRefreshController.current = controller; return refreshList(controller.signal) }}>

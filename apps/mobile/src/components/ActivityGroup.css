@@ -1,6 +1,6 @@
 .activity-drawer-header { position: relative; padding: 26px 20px 16px !important; }
 .activity-drawer-header::before { content: ''; position: absolute; top: 10px; left: calc(50% - 18px); width: 36px; height: 5px; border-radius: 4px; background: #d5deeb; }
-.activity-drawer-header > span:nth-child(2) { font-weight: 600; }
+.activity-drawer-header > span:nth-child(2) { font-size: var(--font-size-h1); font-weight: 600; }
 .activity-drawer-action { border: 1px solid #e9eef5 !important; border-radius: 50%; color: #758399 !important; background: #f8fafc !important; }
 .activity-row { position: relative; align-items: flex-start !important; min-height: 100px; padding: 18px 12px !important; }
 .activity-row:last-child { min-height: 74px; }
@@ -45,3 +45,4 @@
 .activity-list--compact summary { display: flex; align-items: center; justify-content: space-between; list-style: none; }
 .activity-list--compact summary::-webkit-details-marker { display: none; }
 .activity-list--compact details[open] > summary svg { transform: rotate(90deg); }
+.subtool-list > h2 { margin: 0 0 8px; font-size: var(--font-size-h2); font-weight: 600; line-height: 1.35; }

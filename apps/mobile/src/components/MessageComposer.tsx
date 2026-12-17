@@ -427,7 +427,7 @@ export default function MessageComposer({
                 fill="none"
                 style={{ ...ICON_BUTTON_STYLE, width: 'auto', minWidth: 40, gap: 3, color: 'var(--adm-color-primary)' }}
                 onClick={onOpenQueue}
-              ><SessionIcon name="steps" size={19} /><span style={{ fontSize: 12 }}>{queueCount}</span></Button>}
+              ><SessionIcon name="steps" size="1.15em" /><span style={{ fontSize: FONT_SIZE_COMPACT, fontWeight: 500 }}>{queueCount}</span></Button>}
               {selectedFiles.length > 0 && <Button aria-label="清除所有待发送的图片和附件" className="composer-icon-button" fill="none" style={ICON_BUTTON_STYLE} disabled={!enabled || sendingAttachments || preparingAttachments} onClick={() => setSelectedFiles([])}><svg aria-hidden="true" width="19" height="19" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M2 4h12M5.33 4V2.67c0-.74.6-1.34 1.34-1.34h2.66c.74 0 1.34.6 1.34 1.34V4M3.33 4v9.33c0 .74.6 1.34 1.34 1.34h6.66c.74 0 1.34-.6 1.34-1.34V4M6.67 7.33v4M9.33 7.33v4" /></svg></Button>}
             </Space>
             <div style={{ flex: 1 }} />

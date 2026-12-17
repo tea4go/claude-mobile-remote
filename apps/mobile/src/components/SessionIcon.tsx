@@ -36,7 +36,7 @@ import target from '../assets/icons/svgs/session/target_pc_ip.svg'
 
 const icons = { copy, expand, collapse, complete, processing, needCheck, interrupted, testConnect, testConnectButton, camera, image, file, arrow, logo, clear, debug, demo, folder, folderClosed, add, back, steps, microphone, notify, paperclip, pc, pcStatus, pcSettings, permission, scan, send, settings, target, chooseModel }
 
-export default function SessionIcon({ name, size = 20, style }: { name: keyof typeof icons; size?: number; style?: CSSProperties }) {
+export default function SessionIcon({ name, size = 20, style }: { name: keyof typeof icons; size?: number | string; style?: CSSProperties }) {
   if (name === 'expand' || name === 'collapse' || name === 'complete' || name === 'processing' || name === 'needCheck' || name === 'interrupted' || name === 'testConnect' || name === 'testConnectButton') return <img aria-hidden="true" alt="" src={icons[name]} style={{ display: 'inline-block', flexShrink: 0, width: size, height: size, verticalAlign: 'middle', ...style }}/>
   const mask = `url("${icons[name]}") center / contain no-repeat`
   return <span aria-hidden="true" style={{ display: 'inline-block', flexShrink: 0, width: size, height: size, backgroundColor: 'currentColor', mask, WebkitMask: mask, verticalAlign: 'middle', ...style }} />

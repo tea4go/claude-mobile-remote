@@ -1,7 +1,7 @@
 import { memo } from 'react'
 import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { FONT_SIZE_BODY, FONT_SIZE_SECONDARY } from './ui'
+import { FONT_SIZE_BODY, FONT_SIZE_H1, FONT_SIZE_H2 } from './ui'
 
 interface MessageMarkdownProps {
   text: string
@@ -24,7 +24,7 @@ const codeBlockStyle: React.CSSProperties = {
   borderRadius: 6,
   overflowX: 'auto',
   whiteSpace: 'pre',
-  fontSize: FONT_SIZE_SECONDARY,
+  fontSize: FONT_SIZE_BODY,
   lineHeight: 1.5,
 }
 
@@ -33,7 +33,7 @@ const inlineCodeStyle: React.CSSProperties = {
   background: '#f0f0f0',
   color: '#1f2937',
   borderRadius: 4,
-  fontSize: FONT_SIZE_SECONDARY,
+  fontSize: FONT_SIZE_BODY,
   wordBreak: 'break-all',
 }
 
@@ -64,6 +64,10 @@ const components: Components = {
     </a>
   ),
   // 段落保留软换行，贴合 Claude 流式文本的原始排版。
+  h1: ({ children }) => <h1 style={{ margin: '10px 0 6px', fontSize: FONT_SIZE_H1, fontWeight: 600, lineHeight: 1.35 }}>{children}</h1>,
+  h2: ({ children }) => <h2 style={{ margin: '10px 0 6px', fontSize: FONT_SIZE_H2, fontWeight: 600, lineHeight: 1.4 }}>{children}</h2>,
+  h3: ({ children }) => <h3 style={{ margin: '8px 0 4px', fontSize: FONT_SIZE_BODY, fontWeight: 600, lineHeight: 1.45 }}>{children}</h3>,
+  h4: ({ children }) => <h4 style={{ margin: '8px 0 4px', fontSize: FONT_SIZE_BODY, fontWeight: 600, lineHeight: 1.45 }}>{children}</h4>,
   p: ({ children }) => <p style={{ margin: '4px 0', whiteSpace: 'pre-wrap' }}>{children}</p>,
   pre: ({ children }) => <pre style={codeBlockStyle}>{children}</pre>,
   // 代码块由 pre 提供容器样式，只给行内代码加背景。

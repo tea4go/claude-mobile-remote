@@ -5,8 +5,10 @@ import { nativeLifecycle } from '../native/lifecycle'
 import { debugLog, logDescription, type LogEntry } from '../debug/log'
 import { type SessionRecord } from '../session/records'
 import { type PCProfile, sessionPCKey } from '../session/projectGroups'
+import { BASE_FONT_SIZE_KEY, DEFAULT_BASE_FONT_SIZE, clampBaseFontSize, fontBase, fontCaption, fontH1, fontScaled } from '../ui/typography'
 @Component
 export struct DebugPanel {
+  @StorageProp(BASE_FONT_SIZE_KEY) baseFont: number = DEFAULT_BASE_FONT_SIZE
   onClose: () => void = () => {}
   @Prop sessions: SessionRecord[] = []
   @Prop profiles: PCProfile[] = []
@@ -93,52 +95,54 @@ export struct DebugPanel {
       const line = this.line(item)
       let units = 0
       for (let i = 0; i < line.length; i++) units += line.charCodeAt(i) > 255 ? 1 : 0.65
-      width = Math.max(width, Math.ceil(units * 12 * this.logScale + 24))
+      width = Math.max(width, Math.ceil(units * (clampBaseFontSize(this.baseFont) - 2) * this.logScale + 24))
     })
     return width
   }
 
   @Builder
   private action(label: string, run: () => void): void {
-    Button(label, { type: ButtonType.Normal }).height(34).padding({ left: 9, right: 9 })
-      .fontSize(12).fontColor($r('app.color.text')).backgroundColor($r('app.color.surface_subtle'))
+    Button(label, { type: ButtonType.Normal }).constraintSize({ minHeight: 34 }).padding({ left: 10, right: 10, top: 4, bottom: 4 })
+      .fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).fontColor($r('app.color.text')).backgroundColor($r('app.color.surface_subtle'))
       .border({ width: 1, color: $r('app.color.border'), radius: 6 }).onClick(() => run())
   }
 
   build() {
-    Column({ space: 4 }) {
+    Column({ space: 6 }) {
       Row({ space: 8 }) {
-        Text(`调试日志（显示 ${this.entries.filter((item: LogEntry) => this.rank(item) >= this.level).length} 条，缓存 ${this.entries.length}/200）`).fontSize(14).fontWeight(FontWeight.Bold).layoutWeight(1)
+        Text(`调试日志（显示 ${this.entries.filter((item: LogEntry) => this.rank(item) >= this.level).length} 条，缓存 ${this.entries.length}/200）`).fontSize(fontH1(this.baseFont)).fontWeight(FontWeight.Medium).layoutWeight(1)
         this.action('关闭', () => this.onClose())
-      }.width('100%')
-      Row({ space: 4 }) {
-        Text('最低级别').fontSize(12)
-        ForEach(this.levels, (level: string, index: number) => {
-          Button(level, { type: ButtonType.Normal }).fontSize(10).padding(4).height(30)
-            .fontColor(index === this.level ? Color.White : $r('app.color.text'))
-            .backgroundColor(index === this.level ? $r('app.color.primary_fill') : $r('app.color.surface_subtle'))
-            .onClick(() => { this.level = index })
-        })
-      }.width('100%')
-      Text('复制和导出包含全部缓存日志').fontSize(11).width('100%').fontColor($r('app.color.text_secondary'))
+      }.width('100%').alignItems(VerticalAlign.Center)
+      Scroll() {
+        Row({ space: 6 }) {
+          Text('最低级别').fontSize(fontBase(this.baseFont))
+          ForEach(this.levels, (level: string, index: number) => {
+            Button(level, { type: ButtonType.Normal }).fontSize(fontCaption(this.baseFont)).fontWeight(FontWeight.Medium).padding({ left: 8, right: 8, top: 4, bottom: 4 }).constraintSize({ minHeight: 30 })
+              .fontColor(index === this.level ? Color.White : $r('app.color.text'))
+              .backgroundColor(index === this.level ? $r('app.color.primary_fill') : $r('app.color.surface_subtle'))
+              .onClick(() => { this.level = index })
+          })
+        }.alignItems(VerticalAlign.Center)
+      }.scrollable(ScrollDirection.Horizontal).width('100%').align(Alignment.Start)
+      Text('复制和导出包含全部缓存日志').fontSize(fontCaption(this.baseFont)).width('100%').fontColor($r('app.color.text_secondary'))
       Row({ space: 6 }) {
         this.action('清空日志', () => { debugLog.clear(); this.feedback = '日志已清空' })
         this.action('复制日志', () => this.copy())
         this.action('导出日志', () => { void this.share() })
       }.width('100%').padding({ bottom: 4 })
       Divider().color($r('app.color.border'))
-      if (this.feedback.length > 0) { Text(this.feedback).fontSize(12).width('100%') }
+      if (this.feedback.length > 0) { Text(this.feedback).fontSize(fontCaption(this.baseFont)).width('100%') }
       Scroll() {
         Scroll() {
           Column() {
             ForEach(this.entries.filter((item: LogEntry) => this.rank(item) >= this.level), (item: LogEntry) => {
               Text(this.line(item))
-                .fontSize(12 * this.logScale).maxLines(1).copyOption(CopyOptions.LocalDevice)
+                .fontSize(fontScaled(this.baseFont, -2, this.logScale)).maxLines(1).copyOption(CopyOptions.LocalDevice)
                 .padding({ left: 6, right: 6, top: 7, bottom: 7 }).width('100%')
                 .borderWidth({ left: 2, bottom: 1 })
                 .borderColor({ left: this.rank(item) === 4 ? '#cb3946' : this.rank(item) === 3 ? '#b88020' : '#4d8fce', bottom: $r('app.color.border') })
             }, (item: LogEntry, index: number) => `${index}-${item.time}-${item.code}`)
-            if (this.entries.length === 0) { Text('暂无日志').fontSize(12 * this.logScale).padding(8) }
+            if (this.entries.length === 0) { Text('暂无日志').fontSize(fontScaled(this.baseFont, -2, this.logScale)).padding(8) }
           }.alignItems(HorizontalAlign.Start).width(this.contentWidth())
         }.scrollable(ScrollDirection.Horizontal).align(Alignment.TopStart)
       }.layoutWeight(1).width('100%').align(Alignment.TopStart)

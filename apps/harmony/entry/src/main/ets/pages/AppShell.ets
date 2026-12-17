@@ -60,6 +60,7 @@ import { SessionPage } from './SessionPage'
 import { groupSessions, sessionPCKey, sessionPreview, replaceComputerHost, validComputerIP, type PCProfile, type PCProbeResult, type PCGroup, type ProjectGroup } from '../session/projectGroups'
 import { projectMatches, createdPairingAddress } from '../session/projectPairing'
 import { commitPairingRecords } from '../session/pairingCommit'
+import { BASE_FONT_SIZE_KEY, DEFAULT_BASE_FONT_SIZE, fontBase, fontCaption } from '../ui/typography'
 
 type AppView = 'list' | 'pairing' | 'pairingSettings' | 'detail'
 interface DebugPosition { right: number; bottom: number }
@@ -123,6 +124,7 @@ function upsertAnswer(
 
 @Component
 export struct AppShell {
+  @StorageProp(BASE_FONT_SIZE_KEY) baseFont: number = DEFAULT_BASE_FONT_SIZE
   @Prop @Watch('accountChanged') accountAuthorized: boolean = false
   onRequireAccount: (action: () => void) => void = () => {}
 
@@ -1432,7 +1434,7 @@ export struct AppShell {
     Stack({ alignContent: Alignment.Bottom }) {
     Column() {
       if (this.nativeError.length > 0) {
-        Text(this.nativeError).fontSize(13).fontColor($r('app.color.warning')).padding(8).onClick(() => { this.nativeError = '' })
+        Text(this.nativeError).fontSize(fontCaption(this.baseFont)).fontColor($r('app.color.warning')).padding(8).onClick(() => { this.nativeError = '' })
       }
       if (!this.nativeReady) { LoadingProgress().width(32).height(32) }
       Stack() {
@@ -1448,7 +1450,7 @@ export struct AppShell {
       } else if (this.demoOpening) {
         Column({ space: 12 }) {
           LoadingProgress().width(32).height(32)
-          Text('正在打开离线演示…').fontSize(14)
+          Text('正在打开离线演示…').fontSize(fontBase(this.baseFont))
         }.height('100%').width('100%').justifyContent(FlexAlign.Center).transition(pageFade())
       } else if (this.demoOpen) {
         DemoPage({ onHome: () => { this.demoOpen = false; this.openPairingPage(false) }, onExit: () => { this.demoOpen = false } }).width('100%').height('100%').transition(pageFade())

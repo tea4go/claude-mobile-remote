@@ -25,6 +25,9 @@
   transition: transform 260ms cubic-bezier(.2, .75, .3, 1);
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
+.mobile-drawer-sheet:has(> .pending-footer) {
+  padding-bottom: 0;
+}
 
 .mobile-drawer--entered .mobile-drawer-mask { opacity: 1; }
 .mobile-drawer--entered .mobile-drawer-sheet { transform: translate3d(0, 0, 0); }

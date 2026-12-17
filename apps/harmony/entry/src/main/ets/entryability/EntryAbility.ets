@@ -13,18 +13,20 @@
  * limitations under the License.
  */
 
-import { AbilityConstant, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
+import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
 
 import { nativeLifecycle } from '../native/lifecycle';
 import { messageSelection } from '../ui/messageSelection';
+import { BASE_FONT_SIZE_KEY, baseFontSizeFromScale } from '../ui/typography';
 
 const DOMAIN = 0x0000;
 
 export default class EntryAbility extends UIAbility {
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     nativeLifecycle.attach(this.context, want);
+    AppStorage.setOrCreate<number>(BASE_FONT_SIZE_KEY, baseFontSizeFromScale(this.context.config.fontSizeScale));
     try {
       this.context.getApplicationContext().setColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET);
     } catch (err) {
@@ -34,6 +36,10 @@ export default class EntryAbility extends UIAbility {
   }
 
   onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void { nativeLifecycle.open(want); }
+
+  onConfigurationUpdate(newConfig: Configuration): void {
+    AppStorage.setOrCreate<number>(BASE_FONT_SIZE_KEY, baseFontSizeFromScale(newConfig.fontSizeScale));
+  }
 
   onDestroy(): void {
     nativeLifecycle.active(false);

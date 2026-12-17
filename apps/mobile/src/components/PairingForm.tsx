@@ -61,7 +61,7 @@ export default function PairingForm({ onPCPair, iosDesign = false, target = null
       /></div></>}
       <div className="pairing-form__target" data-testid="pairing-target" style={{ overflowWrap: 'anywhere' }}>
         <strong>目标 PC 地址（IP / 主机名及端口）</strong>
-        <div><SessionIcon name="target" size={16} style={{ color: "#3478f6", marginRight: 8 }} />{displayedTarget ?? '粘贴或扫码后显示目标地址'}</div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><SessionIcon name="target" size="1.05em" style={{ color: "#3478f6" }} /><span>{displayedTarget ?? '粘贴或扫码后显示目标地址'}</span></div>
         <small>请与 PC 配对窗口核对；手机所在网络需要能访问此地址。不同路由器共用宽带不代表设备能够互通。</small>
       </div>
       {error !== null && (
@@ -85,7 +85,7 @@ export default function PairingForm({ onPCPair, iosDesign = false, target = null
       >
         连接
       </Button>}
-      {onScan && <Button className="pairing-form__scan" disabled={progress !== null || saving} color="primary" fill="outline" onClick={onScan}><SessionIcon name="scan" size={16} style={{ marginRight: 6 }} />扫描二维码</Button>}
+      {onScan && <Button className="pairing-form__scan" disabled={progress !== null || saving} color="primary" fill="outline" onClick={onScan}><SessionIcon name="scan" size="1.1em" /><span>扫描二维码</span></Button>}
     </div>
   )
 }

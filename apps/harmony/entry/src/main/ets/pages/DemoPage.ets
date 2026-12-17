@@ -4,8 +4,10 @@ import { emptyDraft, type ComposerDraft } from '../session/attachments'
 import { createDecisionResolution, createAnswersResolution, type ActionDecision } from '../protocol/client'
 import type { QuestionAnswer } from '../protocol/types'
 import { SessionPage } from './SessionPage'
+import { BASE_FONT_SIZE_KEY, DEFAULT_BASE_FONT_SIZE, fontBase, fontCaption } from '../ui/typography'
 @Component
 export struct DemoPage {
+  @StorageProp(BASE_FONT_SIZE_KEY) baseFont: number = DEFAULT_BASE_FONT_SIZE
   onHome: () => void = () => {}
   onExit: () => void = () => {}
   @State private state: HarmonySessionState = createInitialHarmonySessionState()
@@ -23,14 +25,14 @@ export struct DemoPage {
   }
   build() {
     Column() {
-      Text('离线演示 · 模拟数据，不连接电脑或 Claude').fontSize(13).fontColor($r('app.color.warning')).padding(8).width('100%').backgroundColor($r('app.color.surface_warning'))
-      Text('发送任意文本体验预设流式回复；附件/语音需真实配对。').fontSize(12).padding(6)
+      Text('离线演示 · 模拟数据，不连接电脑或 Claude').fontSize(fontCaption(this.baseFont)).fontColor($r('app.color.warning')).padding(8).width('100%').backgroundColor($r('app.color.surface_warning'))
+      Text('发送任意文本体验预设流式回复；附件/语音需真实配对。').fontSize(fontCaption(this.baseFont)).padding(6)
       Flex({ wrap: FlexWrap.Wrap }) {
-        Button('Markdown示例').fontSize(12).height(36).enabled(this.state.canSend).onClick(() => this.send('演示Markdown'))
-        Button('演示审批').fontSize(12).height(36).enabled(this.state.canSend).onClick(() => this.send('演示审批'))
-        Button('演示问答').fontSize(12).height(36).enabled(this.state.canSend).onClick(() => this.send('演示问答'))
-        Button('重新开始').fontSize(12).height(36).onClick(() => this.reset())
-        Button('退出演示').fontSize(12).height(36).onClick(() => this.exit())
+        Button('Markdown示例').fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).constraintSize({ minHeight: 36 }).enabled(this.state.canSend).onClick(() => this.send('演示Markdown'))
+        Button('演示审批').fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).constraintSize({ minHeight: 36 }).enabled(this.state.canSend).onClick(() => this.send('演示审批'))
+        Button('演示问答').fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).constraintSize({ minHeight: 36 }).enabled(this.state.canSend).onClick(() => this.send('演示问答'))
+        Button('重新开始').fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).constraintSize({ minHeight: 36 }).onClick(() => this.reset())
+        Button('退出演示').fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).constraintSize({ minHeight: 36 }).onClick(() => this.exit())
       }.padding(4)
       SessionPage({ title: '离线演示', state: this.state, draft: this.draft, textOnly: true,
         questionAnswers: this.answers, onBack: () => this.exit(), onHome: () => { this.demo.dispose(); this.onHome() },

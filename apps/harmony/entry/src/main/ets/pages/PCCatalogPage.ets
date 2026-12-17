@@ -1,4 +1,4 @@
-import { describeNetworkError, isNetworkOffline, LIST_REFRESH_MS, NETWORK_TIMEOUT_MS, networkReason, networkToast, OFFLINE_MESSAGE, remainingTimeout, TIMEOUT_MESSAGE } from '../protocol/networkTimeout'
+import { describeNetworkError, HISTORY_TIMEOUT_MS, isNetworkOffline, LIST_REFRESH_MS, NETWORK_TIMEOUT_MS, networkReason, networkToast, OFFLINE_MESSAGE, remainingTimeout, TIMEOUT_MESSAGE, WAKE_PROBE_TIMEOUT_MS, WAKE_TIMEOUT_MS } from '../protocol/networkTimeout'
 import { PCRenameDialog } from '../components/PCRenameDialog'
 import { FittedPath } from '../components/FittedPath'
 import { maskPairToken } from '../session/projectGroups'
@@ -29,6 +29,7 @@ import type { ModelServiceInfo, ModelServiceList } from '../session/modelService
 import { webSocket } from '@kit.NetworkKit'
 import { BusinessError } from '@kit.BasicServicesKit'
 import { PCInvitation } from '../protocol/pcInvitation'
+import { BASE_FONT_SIZE_KEY, DEFAULT_BASE_FONT_SIZE, fontBase, fontCaption, fontH1, fontH2, iconSize } from '../ui/typography'
 
 type SessionSummary = PCSessionSummary
 type Project = PCProject
@@ -119,6 +120,7 @@ export function forgetPC(id: string, deviceId?: string, storage?: NativeStorage 
 // 与 iOS 一致：连接正常时，进行中的会话状态图标持续旋转。
 @Component
 struct SessionStatusIcon {
+  @StorageProp(BASE_FONT_SIZE_KEY) baseFont: number = DEFAULT_BASE_FONT_SIZE
   @Prop @Watch('restart') status: string = ''
   @Prop @Watch('restart') animated: boolean = false
   @Prop @Watch('restart') label: string = ''
@@ -137,13 +139,14 @@ struct SessionStatusIcon {
 
   build() {
     Image(this.status === 'processing' ? $r('app.media.session_processing') : this.status === 'needCheck' ? $r('app.media.session_need_check') :
-      this.status === 'interrupted' ? $r('app.media.session_interrupted') : $r('app.media.session_complete')).width(16).height(16)
+      this.status === 'interrupted' ? $r('app.media.session_interrupted') : $r('app.media.session_complete')).width(iconSize(this.baseFont, 1.05)).height(iconSize(this.baseFont, 1.05))
       .rotate({ angle: this.angle }).accessibilityText(this.label)
   }
 }
 
 @Component
 export struct PCCatalogPage {
+  @StorageProp(BASE_FONT_SIZE_KEY) baseFont: number = DEFAULT_BASE_FONT_SIZE
   @Prop savedComputers: PCInvitation[] = []
   @Prop debugEnabled: boolean = false
   onDebugOpen: () => void = () => {}
@@ -353,9 +356,9 @@ export struct PCCatalogPage {
     nativeLifecycle.pcBack = () => { if (this.choosingDirectory) { this.leavePicker(); return true }; if (!this.selected) return false; this.back(); return true }
     this.unsubscribeLifecycle = nativeLifecycle.subscribe(() => {
       if (nativeLifecycle.foreground) {
-        const deadline = Date.now() + NETWORK_TIMEOUT_MS
+        const deadline = Date.now() + WAKE_TIMEOUT_MS
         if (!this.socket) this.connect(deadline, true)
-        else if (this.ready) void this.checkConnection(deadline)
+        else if (this.ready) void this.checkConnection(deadline, true)
         else { this.suspend(); this.connect(deadline, true) }
       } else {
         this.saveDetail()
@@ -388,20 +391,33 @@ export struct PCCatalogPage {
     else this.toast('连接电脑失败：' + formatted)
     this.connectionReported = true
   }
-  private async checkConnection(deadline: number = Date.now() + NETWORK_TIMEOUT_MS): Promise<void> {
+  private async checkConnection(deadline: number = Date.now() + NETWORK_TIMEOUT_MS, allowHandoff: boolean = false): Promise<void> {
     const socket = this.socket
     if (!socket || !this.ready) { this.connect(deadline, true); return }
     if (this.checkingSocket === socket) return
     this.checkingSocket = socket
     this.checkDeadline = deadline
     const started = Date.now()
-    const limit = remainingTimeout(deadline)
+    const maxBudget = allowHandoff ? WAKE_TIMEOUT_MS : NETWORK_TIMEOUT_MS
+    const limit = remainingTimeout(deadline, maxBudget)
+    const probeDeadline = allowHandoff ? Math.min(deadline, started + WAKE_PROBE_TIMEOUT_MS) : deadline
     try {
-      await this.refresh(false, false, deadline)
+      await this.refresh(false, false, probeDeadline)
       if (this.checkingSocket !== socket || this.socket !== socket) return
-      if (this.selected && !this.choosingDirectory) void this.history(false)
+      if (this.selected && !this.choosingDirectory) void this.history(false, false, true)
     } catch (cause) {
       if (this.checkingSocket !== socket) return
+      if (allowHandoff && !isNetworkOffline() && this.mounted && nativeLifecycle.foreground && remainingTimeout(deadline, WAKE_TIMEOUT_MS) > 0) {
+        this.checkingSocket = null
+        this.checkDeadline = 0
+        const wasManual = this.manualRefreshPending
+        this.socket = null
+        this.replies.disconnect()
+        socket.close().catch(() => {})
+        this.manualRefreshPending = wasManual
+        this.connect(deadline, true)
+        return
+      }
       const msg = (cause as Error).message
       debugLog.connection(this.connectionId, this.invitation.wsUrl, 'catalog', Date.now() - started, 'wake_check_failed', 0, '', this.selected, {
         timeoutMs: limit, online: !isNetworkOffline(), reason: describeNetworkError(msg)
@@ -426,7 +442,8 @@ export struct PCCatalogPage {
     const socket = webSocket.createWebSocket()
     this.socket = socket
     this.connectionDeadline = deadline
-    const limit = remainingTimeout(deadline)
+    const maxBudget = silent ? WAKE_TIMEOUT_MS : NETWORK_TIMEOUT_MS
+    const limit = remainingTimeout(deadline, maxBudget)
     if (!silent && this.selected) { this.live.connection = ConnectionStage.CONNECTING; this.redraw() }
     this.connectionId = debugLog.beginConnection()
     const started = Date.now()
@@ -445,7 +462,7 @@ export struct PCCatalogPage {
         this.socket = null
         this.replies.disconnect()
         socket.close().catch(() => {})
-        if (this.mounted && nativeLifecycle.foreground && remainingTimeout(remainingDeadline) > 0) {
+        if (this.mounted && nativeLifecycle.foreground && remainingTimeout(remainingDeadline, WAKE_TIMEOUT_MS) > 0) {
           this.manualRefreshPending = wasManual
           this.connect(remainingDeadline, true)
           return
@@ -594,7 +611,7 @@ export struct PCCatalogPage {
         this.detailNotice = '当前会话为只读，仅可查看历史消息'
         this.redraw()
       }
-      void this.history(false)
+      void this.history(false, false, true)
       return
     }
     clearTimeout(this.retry)
@@ -614,14 +631,15 @@ export struct PCCatalogPage {
     req.directory = this.directory
     return req
   }
-  private send(req: Request, deadline: number = this.connectionDeadline): Promise<string> {
+  private send(req: Request, deadline: number = this.connectionDeadline, maxMs: number = this.silentAttempt ? WAKE_TIMEOUT_MS : NETWORK_TIMEOUT_MS): Promise<string> {
     const socket = this.socket
     if (!socket) return Promise.reject(new Error('电脑未连接'))
     req.requestId = req.type + '-' + Date.now() + '-' + (++this.sequence)
     debugLog.connection(this.connectionId, this.invitation.wsUrl, req.type, 0, 'command', 0, '', req.sessionId ?? '')
     const start = Date.now()
     const connection = this.connectionId
-    const pending = this.replies.wait(req.requestId, remainingTimeout(deadline))
+    const timeoutMs = remainingTimeout(deadline, maxMs)
+    const pending = this.replies.wait(req.requestId, timeoutMs)
     const failed = (): void => this.replies.finish(req.requestId, '', '电脑请求失败')
     try { socket.send(JSON.stringify(req)).then((sent: boolean) => { if (!sent) failed() }).catch(failed) }
     catch (_) { failed() }
@@ -630,7 +648,7 @@ export struct PCCatalogPage {
       return reply
     }, (error: Error) => {
       debugLog.connection(connection, this.invitation.wsUrl, req.type, Date.now() - start, 'command_rejected', 0, '', req.sessionId ?? '', {
-        timeoutMs: remainingTimeout(deadline), online: !isNetworkOffline(), reason: describeNetworkError(error.message)
+        timeoutMs, online: !isNetworkOffline(), reason: describeNetworkError(error.message)
       })
       throw error
     })
@@ -754,7 +772,8 @@ export struct PCCatalogPage {
     void this.openDetail(gen)
   }
   private async openDetail(gen: number): Promise<void> {
-    await Promise.all([this.history(false), this.subscribe(gen)])
+    await this.subscribe(gen)
+    if (gen === this.generation) void this.history(false)
   }
   private async subscribe(gen: number): Promise<void> {
     try {
@@ -769,14 +788,20 @@ export struct PCCatalogPage {
     } catch (cause) {
       if (gen !== this.generation) return
       this.buffered = null
-      this.readOnlyDetail = (cause as Error).message === 'session_read_only'
+      const message = (cause as Error).message
+      this.readOnlyDetail = message === 'session_read_only'
       this.live.connection = ConnectionStage.DISCONNECTED
-      if (!this.readOnlyDetail) this.toast('会话同步失败：' + networkReason((cause as Error).message))
+      if (!this.readOnlyDetail) {
+        debugLog.connection(this.connectionId, this.invitation.wsUrl, 'subscribe', 0, 'subscribe_failed', 0, '', this.selected, {
+          online: !isNetworkOffline(), reason: message || describeNetworkError(message)
+        })
+        this.toast('会话同步失败：' + networkReason(message))
+      }
       this.detailNotice = this.readOnlyDetail ? '当前会话为只读，仅可查看历史消息' : '无法同步会话状态，请重新连接'
       this.redraw()
     }
   }
-  private history(earlier: boolean, all: boolean = false): Promise<void> {
+  private history(earlier: boolean, all: boolean = false, silentRefresh: boolean = false): Promise<void> {
     const running = this.historyJob
     if (running) {
       if (!all) return running
@@ -784,18 +809,19 @@ export struct PCCatalogPage {
       return running.then(() => gen === this.generation ? this.history(earlier, true) : Promise.resolve())
     }
     this.loadingEarlier = earlier
-    const job = this.readHistory(earlier, all)
+    const job = this.readHistory(earlier, all, silentRefresh)
     this.historyJob = job
     void job.finally(() => { if (this.historyJob === job) { this.historyJob = null; this.loadingEarlier = false } })
     return job
   }
-  private async readHistory(earlier: boolean, all: boolean): Promise<void> {
+  private async readHistory(earlier: boolean, all: boolean, silentRefresh: boolean = false): Promise<void> {
     const gen = this.generation
     const key = this.sessionCacheKey()
     const saved = transcripts.get(key)
     if (!this.ready || (earlier && !saved?.before)) return
     try {
-      const deadline = this.connectionDeadline || Date.now() + NETWORK_TIMEOUT_MS
+      const maxMs = silentRefresh ? HISTORY_TIMEOUT_MS : NETWORK_TIMEOUT_MS
+      const deadline = silentRefresh ? Date.now() + HISTORY_TIMEOUT_MS : (this.connectionDeadline || Date.now() + NETWORK_TIMEOUT_MS)
       const req = this.target('history')
       req.before = earlier ? saved?.before : undefined
       let pages = 0
@@ -807,7 +833,7 @@ export struct PCCatalogPage {
         if (req.before) visited.add(req.before)
         req.limit = all || req.before ? 100 : 8
         pages++
-        const data = (JSON.parse(await this.send(req, all ? 0 : deadline)) as Reply).data
+        const data = (JSON.parse(await this.send(req, all ? 0 : deadline, maxMs)) as Reply).data
         if (gen !== this.generation || !data) return
         rows = (data.messages ?? []).concat(rows)
         next = data.before ?? ''
@@ -827,7 +853,7 @@ export struct PCCatalogPage {
       this.redraw()
       this.historyNotice = ''
     } catch (cause) {
-      if (gen === this.generation) {
+      if (gen === this.generation && !silentRefresh) {
         this.historyNotice = '无法加载会话历史，请重试'
         this.toast(this.historyNotice + '：' + networkReason((cause as Error).message))
       }
@@ -1116,26 +1142,26 @@ export struct PCCatalogPage {
   @Builder directoryRow(name: string, path: string, action: () => void, radius: number = 12) {
     Row({ space: 8 }) {
       Column({ space: 3 }) {
-        Text(name).fontSize(16).maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis })
-        if (path) { Text(path).fontSize(12).fontColor($r('app.color.text_secondary')).maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis }) }
+        Text(name).fontSize(fontBase(this.baseFont)).fontWeight(path ? FontWeight.Medium : FontWeight.Normal).maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis })
+        if (path) { Text(path).fontSize(fontCaption(this.baseFont)).fontColor($r('app.color.text_secondary')).maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis }) }
       }.layoutWeight(1).alignItems(HorizontalAlign.Start)
       Text('›').fontSize(20).fontColor($r('app.color.text_secondary'))
-    }.width('100%').padding(12).borderRadius(radius).backgroundColor($r('app.color.surface')).onClick(action)
+    }.width('100%').padding(12).borderRadius(radius).backgroundColor($r('app.color.surface')).alignItems(VerticalAlign.Center).onClick(action)
   }
   @Builder directoryPage(browsePage: boolean) {
     Column({ space: 12 }) {
       Row() {
-        Button({ type: ButtonType.Normal }) { Image($r('app.media.nav_back')).width(20).height(20) }.width(36).height(36).padding(0).backgroundColor($r('app.color.surface')).borderRadius(18).onClick(() => this.leavePicker())
-        Text(browsePage ? '选择目录' : '选择工作目录').layoutWeight(1).textAlign(TextAlign.Center).fontSize(17).fontWeight(FontWeight.Bold)
+        Button({ type: ButtonType.Normal }) { Image($r('app.media.nav_back')).width(iconSize(this.baseFont, 1.15)).height(iconSize(this.baseFont, 1.15)) }.width(36).height(36).padding(0).backgroundColor($r('app.color.surface')).borderRadius(18).onClick(() => this.leavePicker())
+        Text(browsePage ? '选择目录' : '选择工作目录').layoutWeight(1).textAlign(TextAlign.Center).fontSize(fontH1(this.baseFont)).fontWeight(FontWeight.Medium)
         if (browsePage) { Blank().width(44) } else { HomeButton({ onOpen: this.onExit }) }
-      }.width('100%')
+      }.width('100%').alignItems(VerticalAlign.Center)
       if (!browsePage) {
         if (this.browseEnabled) {
           this.directoryRow('浏览电脑上的目录', '', () => { void this.browse() })
         } else if (this.ready) {
-          Text('当前电脑服务仅支持最近目录，请更新电脑端以浏览其他目录。')
+          Text('当前电脑服务仅支持最近目录，请更新电脑端以浏览其他目录。').fontSize(fontCaption(this.baseFont)).fontColor($r('app.color.text_secondary')).width('100%')
         }
-        Text('最近目录').fontWeight(FontWeight.Bold).width('100%')
+        Text('最近目录').fontSize(fontH2(this.baseFont)).fontWeight(FontWeight.Medium).width('100%')
         List({ space: 6 }) {
           ForEach(this.projects.filter(project => !this.ready || this.onlinePaths.includes(project.path)), (project: Project) => {
             ListItem() { this.directoryRow(project.path.split(/[\\/]/).filter(part => !!part).pop() || project.path, project.path, () => {
@@ -1146,27 +1172,27 @@ export struct PCCatalogPage {
         }.layoutWeight(1).width('calc(100% + 32vp)')
       } else {
         Row({ space: 10 }) {
-          Button('电脑主目录', { type: ButtonType.Normal }).height(32).padding({ left: 4, right: 4 }).fontSize(14).fontColor($r('app.color.text_secondary')).backgroundColor(Color.Transparent).enabled(!this.reading).onClick(() => { void this.browse() })
+          Button('电脑主目录', { type: ButtonType.Normal }).height(36).padding({ left: 4, right: 4 }).fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_secondary')).backgroundColor(Color.Transparent).enabled(!this.reading).onClick(() => { void this.browse() })
           Blank()
-          Button('上一级', { type: ButtonType.Normal }).height(32).padding({ left: 4, right: 4 }).fontSize(14).fontColor($r('app.color.text_secondary')).backgroundColor(Color.Transparent).enabled(!this.reading && !!this.listing?.parentPath)
+          Button('上一级', { type: ButtonType.Normal }).height(36).padding({ left: 4, right: 4 }).fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_secondary')).backgroundColor(Color.Transparent).enabled(!this.reading && !!this.listing?.parentPath)
             .onClick(() => { void this.browse(this.listing?.parentPath) })
         }.width('100%')
         Row() {
-          TextInput({ text: this.pathInput, placeholder: '输入电脑绝对路径' }).height(40).backgroundColor(Color.Transparent).layoutWeight(1)
+          TextInput({ text: this.pathInput, placeholder: '输入电脑绝对路径' }).height(40).fontSize(fontBase(this.baseFont)).placeholderFont({ size: fontBase(this.baseFont) }).backgroundColor(Color.Transparent).layoutWeight(1)
             .onChange(value => { this.pathInput = value })
-          Button('前往', { type: ButtonType.Normal }).height(40).fontSize(14).fontColor($r('app.color.text_secondary')).backgroundColor(Color.Transparent).enabled(!this.reading && !!this.pathInput).onClick(() => { void this.browse(this.pathInput) })
+          Button('前往', { type: ButtonType.Normal }).height(40).fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_secondary')).backgroundColor(Color.Transparent).enabled(!this.reading && !!this.pathInput).onClick(() => { void this.browse(this.pathInput) })
         }.width('100%').backgroundColor($r('app.color.surface')).borderRadius(10)
         Row() {
-          Checkbox().shape(CheckBoxShape.ROUNDED_SQUARE).width(16).height(16).margin({ right: 4 }).select(this.hiddenDirectories).onChange(value => { this.hiddenDirectories = value })
-          Text('显示隐藏目录').fontSize(14)
-        }.width('100%')
-        Text(this.listing?.currentPath ?? '').fontSize(14).fontColor($r('app.color.text_secondary')).width('100%')
-        if (this.ready && !this.browseEnabled) { Text('当前电脑服务不支持目录浏览') }
+          Checkbox().shape(CheckBoxShape.ROUNDED_SQUARE).width(16).height(16).margin({ right: 6 }).select(this.hiddenDirectories).onChange(value => { this.hiddenDirectories = value })
+          Text('显示隐藏目录').fontSize(fontBase(this.baseFont))
+        }.width('100%').alignItems(VerticalAlign.Center)
+        Text(this.listing?.currentPath ?? '').fontSize(fontCaption(this.baseFont)).fontColor($r('app.color.text_secondary')).width('100%')
+        if (this.ready && !this.browseEnabled) { Text('当前电脑服务不支持目录浏览').fontSize(fontCaption(this.baseFont)).fontColor($r('app.color.text_secondary')) }
         else if (this.reading) { Stack({ alignContent: Alignment.Center }) { LoadingProgress().width(28).height(28) }.width('100%').layoutWeight(1) }
         else if (this.browseFailed && !this.listing) {
-          Text('无法读取此目录')
-          Button('重试').onClick(() => { void this.browse(this.requestedPath) })
-        } else if (this.listing?.entries.length === 0) { Text('这个目录没有子目录。') }
+          Text('无法读取此目录').fontSize(fontCaption(this.baseFont)).fontColor($r('app.color.text_secondary'))
+          Button('重试').fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).onClick(() => { void this.browse(this.requestedPath) })
+        } else if (this.listing?.entries.length === 0) { Text('这个目录没有子目录。').fontSize(fontCaption(this.baseFont)).fontColor($r('app.color.text_secondary')) }
         if (!this.reading) {
         List() {
           if (this.listing) {
@@ -1176,7 +1202,7 @@ export struct PCCatalogPage {
           }
         }.layoutWeight(1).width('100%').borderRadius(12).clip(true)
         }
-        Button('使用这个目录', { type: ButtonType.Normal }).height(48).borderRadius(14).backgroundColor($r('app.color.primary_fill')).width('100%').enabled(!!this.listing && !this.reading)
+        Button('使用这个目录', { type: ButtonType.Normal }).height(48).fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).borderRadius(14).backgroundColor($r('app.color.primary_fill')).width('100%').enabled(!!this.listing && !this.reading)
           .onClick(() => {
             if (!this.ready) { this.toast('电脑连接已断开，请先重新连接'); return }
             if (this.listing) void this.create(this.listing.currentPath)
@@ -1203,15 +1229,15 @@ export struct PCCatalogPage {
     Row() {
       Column({ space: 2 }) {
         Row({ space: 6 }) {
-          Image(this.expanded.includes(path) ? $r('app.media.directory_expand') : $r('app.media.directory_collapse')).width(16).height(16)
-          Text(path.split(/[\\/]/).filter(part => !!part).pop() || path).fontSize(17).fontWeight(FontWeight.Bold).maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis })
-        }.alignItems(VerticalAlign.Center)
+          Image(this.expanded.includes(path) ? $r('app.media.directory_expand') : $r('app.media.directory_collapse')).width(iconSize(this.baseFont, 1.0)).height(iconSize(this.baseFont, 1.0))
+          Text(path.split(/[\\/]/).filter(part => !!part).pop() || path).fontSize(fontH2(this.baseFont)).fontWeight(FontWeight.Medium).maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+        }.width('100%').alignItems(VerticalAlign.Center)
         FittedPath({ path: path })
       }.alignItems(HorizontalAlign.Start).layoutWeight(1).onClick(() => {
         this.expanded = this.expanded.includes(path) ? this.expanded.filter(value => value !== path) : this.expanded.concat([path])
       })
-      Button('+').fontSize(26).fontColor($r('app.color.primary')).backgroundColor(Color.Transparent).enabled(!this.creating).onClick(() => { void this.create(path) })
-    }.padding(8)
+      Button('+', { type: ButtonType.Normal }).width(32).height(36).padding(0).fontSize(26).fontColor($r('app.color.primary')).backgroundColor(Color.Transparent).enabled(!this.creating).onClick(() => { void this.create(path) })
+    }.width('100%').alignItems(VerticalAlign.Center).padding({ left: 8, right: 0, top: 8, bottom: 8 })
   }
   @Builder destination(name: string) {
     NavDestination() {
@@ -1265,18 +1291,18 @@ export struct PCCatalogPage {
     Navigation(this.routes) {
       Column({ space: 8 }) {
         Row() {
-          Button({ type: ButtonType.Normal }) { Image($r('app.media.nav_back')).width(20).height(20) }.width(36).height(36).padding(0).backgroundColor($r('app.color.surface')).borderRadius(18).onClick(this.onExit)
-          Text('会话列表').fontSize(17).fontWeight(FontWeight.Bold).layoutWeight(1).textAlign(TextAlign.Center)
+          Button({ type: ButtonType.Normal }) { Image($r('app.media.nav_back')).width(iconSize(this.baseFont, 1.15)).height(iconSize(this.baseFont, 1.15)) }.width(36).height(36).padding(0).backgroundColor($r('app.color.surface')).borderRadius(18).onClick(this.onExit)
+          Text('会话列表').fontSize(fontH1(this.baseFont)).fontWeight(FontWeight.Medium).layoutWeight(1).textAlign(TextAlign.Center)
           HomeButton({ onOpen: this.onExit })
-        }
+        }.alignItems(VerticalAlign.Center)
         Refresh({ refreshing: $$this.refreshing }) {
           List({ scroller: this.catalogScroller }) {
             ListItem() {
               Row({ space: 8 }) {
-                Text('当前主机').fontSize(16).fontWeight(FontWeight.Bold)
+                Text('当前主机').fontSize(fontH2(this.baseFont)).fontWeight(FontWeight.Medium)
                 Text(this.projects.reduce((total: number, project: Project) => total + (project.sessions?.length ?? 0), 0) + ' 个会话')
-                  .fontSize(12).padding({ left: 10, right: 10, top: 4, bottom: 4 }).borderRadius(12).backgroundColor($r('app.color.surface_blue'))
-              }.width('100%').onClick(() => {
+                  .fontSize(fontCaption(this.baseFont)).padding({ left: 10, right: 10, top: 4, bottom: 4 }).borderRadius(12).backgroundColor($r('app.color.surface_blue'))
+              }.width('100%').alignItems(VerticalAlign.Center).onClick(() => {
                 this.expanded = this.expanded.length ? [] : this.projects.map(project => project.path)
               })
             }.margin({ left: 12, right: 12, top: 12, bottom: 8 })
@@ -1284,18 +1310,18 @@ export struct PCCatalogPage {
               Row({ space: 10 }) {
                 Image(this.pcOS === 'darwin' ? $r('app.media.host_mac') : this.pcOS === 'windows' ? $r('app.media.host_windows') : $r('app.media.pc_host_tight')).width(44).height(44)
                 Column({ space: 4 }) {
-                  Text(this.grant?.pcName || this.invitation.pcName || this.invitation.wsUrl.split('/')[2]).fontSize(14).fontWeight(FontWeight.Bold).maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis })
-                  Text('Token：' + maskPairToken(this.grant?.token || this.invitation.token || '')).fontSize(12).fontColor($r('app.color.text_secondary'))
+                  Text(this.grant?.pcName || this.invitation.pcName || this.invitation.wsUrl.split('/')[2]).fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis })
+                  Text('Token：' + maskPairToken(this.grant?.token || this.invitation.token || '')).fontSize(fontCaption(this.baseFont)).fontColor($r('app.color.text_secondary'))
                 }.layoutWeight(1).alignItems(HorizontalAlign.Start)
                 Column({ space: 5 }) {
-                  Text(this.invitation.wsUrl.split('/')[2].replace(/:[0-9]+$/, '')).fontSize(12).fontColor($r('app.color.text_secondary'))
-                  Text(this.ready ? '● 已连接' : '暂未连接').fontSize(11).padding({ left: 8, right: 8, top: 2, bottom: 2 }).borderRadius(12).backgroundColor(this.ready ? $r('app.color.badge_success_surface') : $r('app.color.surface_subtle')).fontColor(this.ready ? $r('app.color.success') : $r('app.color.text_secondary'))
+                  Text(this.invitation.wsUrl.split('/')[2].replace(/:[0-9]+$/, '')).fontSize(fontCaption(this.baseFont)).fontColor($r('app.color.text_secondary'))
+                  Text(this.ready ? '● 已连接' : '暂未连接').fontSize(fontCaption(this.baseFont)).fontWeight(FontWeight.Medium).padding({ left: 8, right: 8, top: 2, bottom: 2 }).borderRadius(12).backgroundColor(this.ready ? $r('app.color.badge_success_surface') : $r('app.color.surface_subtle')).fontColor(this.ready ? $r('app.color.success') : $r('app.color.text_secondary'))
                 }.alignItems(HorizontalAlign.End)
-              }.width('100%').height(64).padding(10).backgroundColor($r('app.color.surface'))
+              }.width('100%').constraintSize({ minHeight: 64 }).padding(10).backgroundColor($r('app.color.surface')).alignItems(VerticalAlign.Center)
             }.swipeAction({ end: this.editComputerButton() }).borderRadius(18).clip(true)
             .margin({ left: 12, right: 12, bottom: 10 })
             if (!this.refreshing && this.ready && !this.projects.length) {
-              ListItem() { Text('电脑上没有可同步的目录').padding(16) }
+              ListItem() { Text('电脑上没有可同步的目录').fontSize(fontCaption(this.baseFont)).fontColor($r('app.color.text_secondary')).padding(16) }
             }
             ForEach(this.projects, (project: Project) => {
               ListItemGroup({ header: this.header(project.path) }) {
@@ -1304,9 +1330,9 @@ export struct PCCatalogPage {
                     ListItem() {
                       Row({ space: 8 }) {
                         this.sessionIcon(item, this.ready && this.onlinePaths.includes(project.path))
-                        Text(item.title || item.sessionId).fontSize(14).layoutWeight(1).maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis })
+                        Text(item.title || item.sessionId).fontSize(fontBase(this.baseFont)).layoutWeight(1).maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis })
                         if (item.lastModified > 0 && item.lastModified <= 8.64e15) {
-                          Text(formatPCActivityTime(new Date(item.lastModified).toISOString())).fontSize(12)
+                          Text(formatPCActivityTime(new Date(item.lastModified).toISOString())).fontSize(fontCaption(this.baseFont)).fontColor($r('app.color.text_secondary'))
                         }
                       }.alignItems(VerticalAlign.Center).padding(12).backgroundColor($r('app.color.surface')).onClick(() => this.open(project.path, item.sessionId, item.title))
                     }.swipeAction({ end: this.actions(project.path, item) }).borderRadius(12).clip(true).margin({ top: 4, bottom: 4 })
@@ -1317,9 +1343,9 @@ export struct PCCatalogPage {
           }.height('100%').onAppear(() => { this.catalogScroller.scrollTo({ xOffset: 0, yOffset: this.listOffset }) }).onDidScroll(() => { this.listOffset = this.catalogScroller.currentOffset().yOffset })
         }.width('calc(100% + 24vp)').layoutWeight(1).onRefreshing(() => this.pullCatalog())
         if (this.pendingCreate) {
-          Button('查询新建结果').enabled(this.ready && !this.creating).onClick(() => { void this.create(this.pendingDirectory, true) })
+          Button('查询新建结果').fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).enabled(this.ready && !this.creating).onClick(() => { void this.create(this.pendingDirectory, true) })
         }
-        Button('＋ 新建会话', { type: ButtonType.Normal }).height(48).borderRadius(14).backgroundColor($r('app.color.primary_fill')).width('100%').enabled(this.ready && !this.creating && !this.pendingCreate).onClick(() => {
+        Button('＋ 新建会话', { type: ButtonType.Normal }).height(48).fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).borderRadius(14).backgroundColor($r('app.color.primary_fill')).width('100%').enabled(this.ready && !this.creating && !this.pendingCreate).onClick(() => {
           this.onRequireAccount(() => {
             if (!this.ready) this.toast('请先连接电脑')
             else { this.choosingDirectory = true; this.routes.pushPathByName('picker', null) }

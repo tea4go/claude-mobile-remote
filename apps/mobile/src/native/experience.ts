@@ -17,13 +17,17 @@ export interface ExperiencePort {
   setNotifications(options: { enabled: boolean }): Promise<{ enabled: boolean }>
   notify(options: { sessionId: string; seq: number; kind: ReminderKind }): Promise<void>
   clearNotifications(options: { sessionId: string }): Promise<void>
+  systemFontSize?(): Promise<{ size: number; category?: string }>
   addListener(event: 'notificationOpened', callback: (value: { sessionId: string }) => void): Promise<PluginListenerHandle>
 }
 export type ReminderKind = 'approval' | 'question' | 'completed' | 'failed' | 'stopped'
 interface SpeechEvents {
   addListener(event: 'speechPartial', callback: (value: { text: string }) => void): Promise<PluginListenerHandle>
 }
-const plugin = registerPlugin<ExperiencePort & SpeechEvents>('SessionExperience')
+export interface SystemFontEvents {
+  addListener(event: 'systemFontSizeChanged', callback: (value: { size: number; category?: string }) => void): Promise<PluginListenerHandle>
+}
+const plugin = registerPlugin<ExperiencePort & SpeechEvents & SystemFontEvents>('SessionExperience')
 export const nativeExperience = ['ios', 'android'].includes(Capacitor.getPlatform()) ? plugin : null
 
 export function reminderKind(event: DomainEvent): ReminderKind | null {

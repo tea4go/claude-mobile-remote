@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
+import { TYPOGRAPHY_CHANGE_EVENT } from '../native/typography'
 
 export function fitPath(path: string, width: number, measure: (text: string) => number): string {
   if (measure(path) <= width) return path
@@ -57,10 +58,16 @@ export default function MiddleEllipsisPath({ path }: { path: string }) {
       setVisiblePath(fitPath(path, width, text => context.measureText(text).width))
     }
     resize()
-    if (typeof ResizeObserver === 'undefined') return
+    window.addEventListener(TYPOGRAPHY_CHANGE_EVENT, resize)
+    if (typeof ResizeObserver === 'undefined') {
+      return () => window.removeEventListener(TYPOGRAPHY_CHANGE_EVENT, resize)
+    }
     const observer = new ResizeObserver(resize)
     observer.observe(element)
-    return () => observer.disconnect()
+    return () => {
+      window.removeEventListener(TYPOGRAPHY_CHANGE_EVENT, resize)
+      observer.disconnect()
+    }
   }, [path])
 
   return <span ref={ref} className="middle-ellipsis-path" title={path} aria-label={path}>

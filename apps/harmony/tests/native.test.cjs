@@ -467,7 +467,7 @@ function pcPageForTest() {
   const logic = fs.readFileSync(filename, 'utf8').split('  @Builder ')[0]
     .replace(/@Component\s+struct SessionStatusIcon[\s\S]*?(?=@Component\s+export struct PCCatalogPage)/, '')
     .replace(/  private renameDialog: CustomDialogController = new CustomDialogController\([\s\S]*?\n  \}\)/, '  private renameDialog = { open() {}, close() {} }')
-    .replace('@Component\nexport struct', 'export class').replace(/@(State|Prop) /g, '') + '\n}'
+    .replace('@Component\nexport struct', 'export class').replace(/@StorageProp\([^)]+\) /g, '').replace(/@(State|Prop) /g, '') + '\n}'
   const output = ts.transpileModule(logic, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } })
   const module = { exports: {} }, load = loader()
   vm.runInThisContext('(function(require,module,exports,Scroller){ const NavPathStack = class { pushPathByName() {} pop() {} clear() {} }; const CustomDialogController = class { open() {} close() {} };' + output.outputText + '\n})', { filename })(id => {
@@ -864,7 +864,8 @@ test('PC foreground and manual reconnect rebuild the socket catalog before histo
     assert.deepEqual(requests, ['auth', 'catalog'], action)
     release()
     await connected
-    assert.deepEqual(requests, ['auth', 'catalog', 'history', 'subscribe'], action)
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(requests, ['auth', 'catalog', 'subscribe', 'history'], action)
     requests.length = 0
   }
 })
@@ -1046,7 +1047,7 @@ test('catalog pull is silent on success, hides unknown remote errors and never s
   assert.match(page.toasts[1], /连接电脑失败/)
 })
 
-test('repeated offline foreground wake-ups each show one timeout toast within 1.5s', async t => {
+test('repeated offline foreground wake-ups each show one timeout toast within 2.5s wake budget', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 10000 })
   const page = pcPageForTest()
   const lifecycle = page.testLifecycle
@@ -1067,13 +1068,15 @@ test('repeated offline foreground wake-ups each show one timeout toast within 1.
   assert.equal(page.ready, true)
   lifecycle.active(false); lifecycle.active(true); lifecycle.setAccountAuthorized(true)
   assert.equal(page.ready, true)
-  t.mock.timers.tick(1500)
+  t.mock.timers.tick(2499)
+  assert.equal(page.toasts.length, 0)
+  t.mock.timers.tick(1)
   assert.equal(page.ready, false)
   assert.equal(page.toasts.length, 1)
   assert.equal(page.toasts[0], '连接超时，请检查网络、VPN 或电脑服务')
   // Second offline wake-up must ALSO show a Toast (never suppressed by previous failure).
   lifecycle.active(false); lifecycle.active(true); lifecycle.setAccountAuthorized(true)
-  t.mock.timers.tick(1500)
+  t.mock.timers.tick(2500)
   assert.equal(page.toasts.length, 2)
   assert.equal(page.toasts[1], '连接超时，请检查网络、VPN 或电脑服务')
   clearInterval(page.catalogTimer)
@@ -1118,4 +1121,91 @@ test('DebugPanel back and right-swipe closes only the panel without navigating u
   assert.ok(debugBackIndex > 0 && pcBackIndex > 0 && debugBackIndex < pcBackIndex, 'debugOpen must take priority over pcPair in onBack')
   assert.match(shellSource, /\.enabled\(!this\.debugOpen\)\s*\n\s*\.hitTestBehavior\(this\.debugOpen \? HitTestMode\.None : HitTestMode\.Default\)/)
   assert.match(pcSource, /\.onBackPressed\(\(\) => \{\s*\n\s*if \(nativeLifecycle\.debugBack\?\.\(\)\) return true/)
+})
+
+test('openDetail subscribes before history and wake check hands off stalled sockets after 600ms without error toast', async t => {
+  const page = pcPageForTest()
+  page.testLifecycle.active(true); page.testLifecycle.setAccountAuthorized(true)
+  page.mounted = page.ready = true
+  page.invitation = { pcId: 'pc', wsUrl: 'ws://pc.test:8766/pc' }
+  page.directory = '/project'
+  page.selected = 's1'
+  const order = []
+  page.send = async (req) => {
+    order.push(req.type)
+    if (req.type === 'subscribe') {
+      return JSON.stringify({ data: { sessionId: 's1', seq: 1, sessionStatus: 'ready', sessionError: null, queueDepth: 0, queuedRequests: null, turn: { requestId: '', status: 'idle', source: '', message: '', pendingAction: null, error: null } } })
+    }
+    return JSON.stringify({ data: { messages: [], before: '' } })
+  }
+  await page.openDetail(page.generation)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(order, ['subscribe', 'history'])
+
+  // Silent background history refresh suppresses toast on failure
+  page.send = async () => { throw new Error('电脑请求超时') }
+  await page.readHistory(false, false, true)
+  assert.deepEqual(page.toasts, [])
+
+  // Half-open wake check hands off silently instead of showing error toast
+  let handedOffDeadline = 0
+  let closed = false
+  page.socket = { close: async () => { closed = true } }
+  page.connect = (deadline, silent) => { if (silent) handedOffDeadline = deadline }
+  page.refresh = async () => { throw new Error('电脑请求超时') }
+  const wakeDeadline = Date.now() + 2500
+  await page.checkConnection(wakeDeadline, true)
+  assert.equal(closed, true)
+  assert.equal(handedOffDeadline, wakeDeadline)
+  assert.deepEqual(page.toasts, [])
+})
+
+test('Harmony 12-17 parity: single-select auto-advance, right-aligned AI disclaimer in footer, silent model preload, and 5s home polling', () => {
+  const pendingSource = fs.readFileSync(path.join(root, 'components/PendingSummary.ets'), 'utf8')
+  const listSource = fs.readFileSync(path.join(root, 'components/MessageList.ets'), 'utf8')
+  const sessionSource = fs.readFileSync(path.join(root, 'pages/SessionPage.ets'), 'utf8')
+  const pairSource = fs.readFileSync(path.join(root, 'pages/QuickPairForm.ets'), 'utf8')
+  assert.match(pendingSource, /this\.current < ask\.questions\.length - 1/)
+  assert.doesNotMatch(pendingSource, /Text\(question\.question\)\.copyOption/)
+  assert.doesNotMatch(listSource, /if \(index === 0\)\s*\{\s*Text\('内容均由AI生成，仅供参考'\)/)
+  assert.match(listSource, /Text\('内容均由AI生成，仅供参考'\)\.fontSize\(fontCaption\(this\.baseFont\)\)\.fontColor\(\$r\('app\.color\.text_secondary'\)\)\.maxLines\(1\)\.flexShrink\(0\)/)
+  assert.match(listSource, /Text\(this\.replyModelDetails\(message\)\)[\s\S]*?\.flexShrink\(1\)/)
+  assert.match(listSource, /this\.messageTime\(message\.messageAt\)[\s\S]*?\.flexShrink\(0\)/)
+  assert.match(sessionSource, /if \(this\.modelsOpen\) promptAction\.showToast/)
+  assert.match(pairSource, /const HOME_POLL_INTERVAL_MS = 5000/)
+  assert.match(pairSource, /this\.refreshComputers\(false, true\)/)
+})
+
+test('decodePCSnapshot tolerates long sessionTitle, multiline titleSummary, and extra host fields like iOS', () => {
+  const { decodePCSnapshot } = loader()('protocol/decode')
+  const snap = decodePCSnapshot({
+    sessionId: '1fa86192-b6e4-43f2-aef0-2093037c6619',
+    sessionStatus: 'ready',
+    sessionError: null,
+    seq: 42,
+    queueDepth: 0,
+    queuedRequests: null,
+    sessionTitle: '请用 AskUserQuestion 一次性问我 3 个问题：' + '超长标题'.repeat(30),
+    extraHostField: 'future-compatible',
+    turn: {
+      status: 'completed',
+      requestId: 'req-1',
+      source: 'terminal',
+      message: '写入操作没有执行成功',
+      error: null,
+      pendingAction: null,
+      display: {
+        truncated: false,
+        items: [
+          { block: { id: 'b1', kind: 'tool_use', toolUseId: 'tu-1', toolClass: 'builtin', toolName: 'Bash', titleSummary: 'printf "hello\\nworld"\necho ok', detailAvailable: true } },
+          { text: '写入操作没有执行成功', model: 'deepseek-v4.1-flash-1214', provider: 'deepseek', messageAt: '2026-12-17T16:16:00+08:00' },
+        ],
+      },
+    },
+  })
+  assert.equal(snap.sessionId, '1fa86192-b6e4-43f2-aef0-2093037c6619')
+  assert.equal(snap.seq, 42)
+  assert.equal(snap.turn.display.items.length, 2)
+  assert.equal(snap.turn.display.items[0].block.toolName, 'Bash')
+  assert.equal(snap.turn.display.items[1].text, '写入操作没有执行成功')
 })

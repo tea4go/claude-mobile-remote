@@ -4,7 +4,7 @@
   max-width: 100%;
   box-sizing: border-box;
   color: #90949a;
-  font-size: 11px;
+  font-size: var(--font-size-caption);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }

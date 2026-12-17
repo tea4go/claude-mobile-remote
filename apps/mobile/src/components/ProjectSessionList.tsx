@@ -270,13 +270,15 @@ export default function ProjectSessionList({ expansion, onExpansionChange, sessi
             {!isWindows && <source media="(prefers-color-scheme: dark)" srcSet={mac ? macDark : otherDark} />}
             <img width="36" height="36" alt={isWindows ? "Windows" : mac ? "macOS" : "其他系统"} src={isWindows ? windows : mac ? macLight : otherLight} />
           </picture> : <SessionIcon name="pc" size={36} />}</span>
-          <span className="project-session-list__pc-text">
-            <strong>{pc.label}</strong>
-            <small>Token：{tokenLabel}</small>
-          </span>
-          <span className="project-session-list__pc-status">
-            <small>{catalogPC?.address ?? pcIP(homePC)}</small>
-            <span className={`project-session-list__pc-tag project-session-list__pc-tag--${pcStatus}`}>{pcStatus === 'connected' ? '已连接' : pcStatus === 'connecting' ? '连接中' : '暂未连接'}</span>
+          <span className="project-session-list__pc-body">
+            <span className="project-session-list__pc-row">
+              <strong>{pc.label}</strong>
+              <small>{catalogPC?.address ?? pcIP(homePC)}</small>
+            </span>
+            <span className="project-session-list__pc-row project-session-list__pc-row--meta">
+              <small className="project-session-list__pc-token">Token：{tokenLabel}</small>
+              <span className={`project-session-list__pc-tag project-session-list__pc-tag--${pcStatus}`}>{pcStatus === 'connected' ? '已连接' : pcStatus === 'connecting' ? '连接中' : '暂未连接'}</span>
+            </span>
           </span>
         </div>
 
@@ -291,7 +293,7 @@ export default function ProjectSessionList({ expansion, onExpansionChange, sessi
           const canCreate = group.cwd !== null && sources.length > 0 && !busy && onCreate !== undefined
           const hasConnection = members.some((session) => session.status !== 'needsPairing' && session.runtimeState?.connection === 'connected')
           return <section className="project-session-list__project" key={key}>
-            <div className="project-session-list__project-heading"><button className="project-session-list__project-toggle" aria-expanded={!isCollapsed} onClick={() => changeExpansion({ defaultCollapsed: collapseByDefault, overrides: { ...collapsed, [key]: !isCollapsed } })}><strong><SessionIcon name={revisedLayout ? (isCollapsed ? "collapse" : "expand") : (isCollapsed ? "folderClosed" : "folder")} size={16} style={{ color: "#8e9cb0", marginRight: 6 }} />{group.title}</strong>{revisedLayout && group.cwd ? <MiddleEllipsisPath path={group.cwd} /> : <span title={group.cwd ?? undefined}>{group.cwd ?? '工作目录未知'}</span>}</button>
+            <div className="project-session-list__project-heading"><button className="project-session-list__project-toggle" aria-expanded={!isCollapsed} onClick={() => changeExpansion({ defaultCollapsed: collapseByDefault, overrides: { ...collapsed, [key]: !isCollapsed } })}><strong><SessionIcon name={revisedLayout ? (isCollapsed ? "collapse" : "expand") : (isCollapsed ? "folderClosed" : "folder")} size="0.95em" style={{ color: "#8e9cb0" }} /><span>{group.title}</span></strong>{revisedLayout && group.cwd ? <MiddleEllipsisPath path={group.cwd} /> : <span title={group.cwd ?? undefined}>{group.cwd ?? '工作目录未知'}</span>}</button>
               {(!compactPCHeader || revisedLayout) && <button type="button" className={revisedLayout ? "project-session-list__project-add mobile-icon-button" : "project-session-list__project-add"} aria-label={`在 ${group.title} 新建会话`} disabled={catalogPC ? !onCreateInDirectory : undefined} onClick={() => {
                 if (catalogPC && group.cwd !== null) { onCreateInDirectory?.(group.cwd); return }
                 if (group.cwd === null) { onError?.('工作目录未知，无法验证'); return }
@@ -304,7 +306,7 @@ export default function ProjectSessionList({ expansion, onExpansionChange, sessi
                 }
                 if (!canCreate) { onError?.('当前连接暂不支持新建会话'); return }
                 onCreate(sources[0]!.sessionId)
-              }}><SessionIcon name="add" size={14} /></button>}
+              }}><SessionIcon name="add" size="0.9em" /></button>}
             </div>
             {members.map((session) => managementFeedback[session.sessionId] && <p role="status" key={`feedback-${session.sessionId}`}>{managementFeedback[session.sessionId]}</p>)}
             {!isCollapsed && <List className="project-session-list__group">
@@ -324,7 +326,7 @@ export default function ProjectSessionList({ expansion, onExpansionChange, sessi
                 <div data-testid="session-list-item" data-session-id={id} className="project-session-list__main">
                   {!compactPCHeader && renamingId === id ? <div className="project-session-list__rename" onClick={(event) => event.stopPropagation()}><Input data-testid="rename-input" value={name} onChange={setName} placeholder="输入本地名称" /><Button size="mini" onClick={() => { onRename?.(id, name); setRenamingId(null) }}>保存</Button><Button size="mini" onClick={() => setRenamingId(null)}>取消</Button></div> : catalogPC ? <div className="project-session-list__row">
                     <div className="project-session-list__heading">
-                      {turnIcon ? <span role="img" aria-label={turnLabel ?? undefined} title={turnLabel ?? undefined} className={(turnIcon === 'processing' || turnIcon === 'needCheck') && connection?.tone === 'connected' ? 'project-session-list__processing' : undefined}><SessionIcon name={turnIcon} size={16} /></span> : <span className="project-session-list__status-placeholder" role="img" aria-label="状态待同步"><SessionIcon name="complete" size={16} /></span>}
+                      {turnIcon ? <span role="img" aria-label={turnLabel ?? undefined} title={turnLabel ?? undefined} className={(turnIcon === 'processing' || turnIcon === 'needCheck') && connection?.tone === 'connected' ? 'project-session-list__processing' : undefined}><SessionIcon name={turnIcon} size="1.05em" /></span> : <span className="project-session-list__status-placeholder" role="img" aria-label="状态待同步"><SessionIcon name="complete" size="1.05em" /></span>}
                       <span className="project-session-list__session-title" style={{ fontWeight: 400 }}>{displayTitle(session)}</span>
                     </div>
                     <span className="project-session-list__time">{time}</span>

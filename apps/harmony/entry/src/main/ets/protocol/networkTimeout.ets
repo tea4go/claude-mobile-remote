@@ -1,4 +1,8 @@
 export const NETWORK_TIMEOUT_MS: number = 1500
+// 前后台唤醒/锁屏恢复总预算（< 3s）：旧连接半开探测最多 600ms，留足 1.9s 给新连接握手与同步。
+export const WAKE_TIMEOUT_MS: number = 2500
+export const WAKE_PROBE_TIMEOUT_MS: number = 600
+export const HISTORY_TIMEOUT_MS: number = 8000
 export const LIST_REFRESH_MS: number = NETWORK_TIMEOUT_MS
 export const TIMEOUT_MESSAGE: string = '连接超时，请检查网络、VPN 或电脑服务'
 export const OFFLINE_MESSAGE: string = '手机网络未连接，请检查 Wi-Fi 或移动网络'
@@ -14,8 +18,8 @@ export function isNetworkOffline(): boolean {
 }
 
 // A connection attempt shares a deadline across sequential requests.
-export function remainingTimeout(deadline: number): number {
-  return deadline > 0 ? Math.max(0, Math.min(NETWORK_TIMEOUT_MS, deadline - Date.now())) : NETWORK_TIMEOUT_MS
+export function remainingTimeout(deadline: number, maxMs: number = NETWORK_TIMEOUT_MS): number {
+  return deadline > 0 ? Math.max(0, Math.min(maxMs, deadline - Date.now())) : maxMs
 }
 
 export async function withinNetworkTimeout<T>(operation: Promise<T>, timeoutMs: number = NETWORK_TIMEOUT_MS): Promise<T> {

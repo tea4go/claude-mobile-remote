@@ -34,16 +34,17 @@
   min-width: 0;
   margin: 0;
   padding: 8px 0;
-  font-size: 17px;
+  font-size: var(--font-size-h1);
+  font-weight: 600;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
 .tool-detail-page__status { flex: 0 0 auto; }
-.tool-detail-page__status .adm-tag { padding: 2px 10px; border-radius: 999px; }
+.tool-detail-page__status .adm-tag { padding: 2px 10px; border-radius: 999px; font-size: var(--font-size-caption); font-weight: 500; }
 
-.tool-detail-page__note { color: #54657c; font-size: 13px; }
+.tool-detail-page__note { color: #54657c; font-size: var(--font-size-caption); }
 
 .tool-detail-page__body {
   flex: 1;
@@ -56,7 +57,7 @@
 .tool-detail-page__body section + section { margin-top: 18px; }
 .tool-detail-page__body--standalone > .tool-detail-page__feedback:only-child { min-height: 100%; box-sizing: border-box; }
 .tool-detail-page__section-header { display: flex; align-items: center; justify-content: space-between; min-height: 32px; gap: 8px; }
-.tool-detail-page__body h2 { margin: 0; font-size: 14px; }
+.tool-detail-page__body h2 { margin: 0; font-size: var(--font-size-h2); font-weight: 600; }
 
 .tool-detail-page__code,
 .tool-detail-page__markdown {
@@ -74,7 +75,9 @@
 }
 
 .tool-detail-page__code {
-  font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--font-size-caption);
+  line-height: 1.55;
   white-space: pre-wrap;
   tab-size: 4;
 }

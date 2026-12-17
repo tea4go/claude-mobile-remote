@@ -122,7 +122,7 @@ it('opens the host-assigned session after creating it in a listed directory', as
     fireEvent.click(await screen.findByRole('button', { name: '/project' }))
     expect(await screen.findByTestId('attachment-toggle')).toBeEnabled()
     expect(screen.getByTestId('voice-input')).toBeEnabled()
-    fireEvent.click(screen.getByRole('button', { name: '192.0.2.1:8766' }))
+    fireEvent.click(screen.getByRole('button', { name: '/project' }))
     fireEvent.click(await screen.findByText('计划'))
     expect(request).toHaveBeenCalledWith({ type: 'set_permission_mode', directory: '/project', sessionId: 'host-session', permissionMode: 'plan' })
     await waitFor(() => expect(screen.getByTestId('attachment-toggle')).toBeEnabled())

@@ -93,14 +93,14 @@ Claude Mobile Remote 是独立项目。Standalone CLI 通过用户维护的 `cla
 用户拥有 iOS 与 HarmonyOS 真机，**每次修复后会自行编译上机验证**。AI 严禁在日常修复后习惯性跑全量测试、全量 lint 或隔离原生构建：
 
 1. **日常修复 / 问题列表迭代（默认）**：
-   - **仅跑受影响模块的定向单测**（如 `npx vitest run --reporter=dot --silent <目标测试文件>`、Harmony 仅跑对应 `tests/*.test.cjs`、Go 仅跑改动包 `go test ./pcremote`）；
+   - **仅跑受影响模块的定向单测**（如 `npx vitest run --reporter=dot --silent=true <目标测试文件>`、Harmony 仅跑对应 `tests/*.test.cjs`、Go 仅跑改动包 `go test ./pcremote`）；
    - **类型检查**（前端 `npx tsc -b --noEmit` 或 `npx tsc -b`，改动纯文案/样式且无 TS 变更时可跳过全量打包）；
    - **`git diff --check`**。
    - **不做**：全量 64 文件 `vitest`、全量 `oxlint`、生产 `vite build`、隔离拷贝 `ios/` 与 `xcodebuild` / Gradle / Hvigor 编译（除非改动了原生代码、插件配置或用户明确要求）。
 2. **全量验证 / 原生构建（按需触发）**：
    - 仅在以下情况执行：**用户明确要求**、**准备发包/子阶段门禁**、或**修改了跨模块公共协议/底层状态机/原生插件代码**。
 3. **低噪音命令要求**：
-   - 运行 Vitest 必须带 `--reporter=dot --silent`（压制冗余进度条与已知 stderr 噪音）；
+   - 运行 Vitest 必须带 `--reporter=dot --silent=true`（压制冗余进度条与已知 stderr 噪音）；
    - 运行 oxlint 必须带 `--quiet`（仅报告 error，避免刷出几十条历史 warning）；
    - 运行 Go/原生构建时只保留失败信息或摘要，不将大段成功日志原文带入上下文。
 

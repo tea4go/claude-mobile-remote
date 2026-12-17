@@ -3,9 +3,9 @@ import { Button, Checkbox, Radio, Space, TextArea } from 'antd-mobile'
 import BottomDrawer from './BottomDrawer'
 import './PendingActionCard.css'
 import {
-  FONT_SIZE_BODY,
   FONT_SIZE_COMPACT,
-  FONT_SIZE_SECONDARY,
+  FONT_SIZE_H2,
+  FONT_SIZE_SUB,
 } from './ui'
 import type { ActionResolution } from '../protocol/client'
 import type { ActionDecision, PendingAction, Question } from '../protocol/types'
@@ -23,13 +23,10 @@ const BODY_STYLE: CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
   gap: 10,
-  padding: '10px 12px 20px',
+  padding: '10px 12px 8px',
   overflowY: 'auto',
   minHeight: 0,
   flex: '1 1 auto',
-  WebkitUserSelect: 'text',
-  userSelect: 'text',
-  WebkitTouchCallout: 'default',
 }
 
 // 待处理事项自动弹出；收起只影响本地展示，可随时重新打开。
@@ -127,7 +124,7 @@ export default function PendingActionCard({
         </div>
       }>
         {submitError && <SubmitError />}
-        <div style={{ margin: '16px 12px 0', fontSize: FONT_SIZE_SECONDARY, fontWeight: 500, overflowWrap: 'anywhere' }}>Claude 请求使用工具：{action.toolName}</div>
+        <div style={{ margin: '16px 12px 0', fontSize: FONT_SIZE_H2, fontWeight: 600, overflowWrap: 'anywhere' }}>Claude 请求使用工具：{action.toolName}</div>
         {/* 预览仅使用服务端下发的内容。 */}
         {action.preview !== '' && (
           <div data-testid="action-preview" style={{
@@ -183,7 +180,7 @@ export default function PendingActionCard({
       </div>
       {action.questions.slice(tab, tab + 1).map((question) => (
         <div key={question.questionId} className="pending-question">
-          <div style={{ fontSize: FONT_SIZE_BODY, wordBreak: 'break-word' }}>{question.question}</div>
+          <div style={{ fontSize: FONT_SIZE_H2, fontWeight: 600, wordBreak: 'break-word' }}>{question.question}</div>
           {question.inputType === 'text' ? (
             <TextArea
               data-testid={`question-text-${question.questionId}`}
@@ -203,7 +200,7 @@ export default function PendingActionCard({
                   <Checkbox className={valuesOf(question).includes(option.label) ? "pending-option pending-option--selected" : "pending-option"} key={option.label} value={option.label} disabled={!active}>
                     <strong>{option.label}</strong>
                     {option.description !== '' && (
-                      <div style={{ fontSize: FONT_SIZE_COMPACT, color: '#888' }}>{option.description}</div>
+                      <div style={{ fontSize: FONT_SIZE_SUB, color: '#888' }}>{option.description}</div>
                     )}
                   </Checkbox>
                 ))}
@@ -223,7 +220,7 @@ export default function PendingActionCard({
                     className={valuesOf(question).includes(option.label) ? "pending-option pending-option--selected" : "pending-option"} key={option.label} value={option.label} disabled={!active}>
                     <strong>{option.label}</strong>
                     {option.description !== '' && (
-                      <div style={{ fontSize: FONT_SIZE_COMPACT, color: '#888' }}>{option.description}</div>
+                      <div style={{ fontSize: FONT_SIZE_SUB, color: '#888' }}>{option.description}</div>
                     )}
                   </Radio>
                 ))}

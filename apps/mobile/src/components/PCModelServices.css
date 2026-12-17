@@ -8,8 +8,8 @@
 
 .model-services-title {
   flex: 1;
-  font-size: 18px;
-  font-weight: 700;
+  font-size: var(--font-size-h1);
+  font-weight: 600;
 }
 
 .model-services-list {
@@ -21,7 +21,7 @@
 .model-services-status {
   margin: 0;
   padding: 10px 8px;
-  font-size: 13px;
+  font-size: var(--font-size-caption);
   color: #68748a;
 }
 
@@ -58,13 +58,13 @@
 }
 
 .model-service-name {
-  font-size: 15px;
+  font-size: var(--font-size-base);
   font-weight: 500;
   overflow-wrap: anywhere;
 }
 
 .model-service-model {
-  font-size: 12px;
+  font-size: var(--font-size-caption);
   color: #68748a;
   overflow-wrap: anywhere;
 }

@@ -6,6 +6,7 @@ import { QuickPairForm } from './QuickPairForm'
 import type { ErrorInfo } from '../protocol/types'
 import { ConnectionStage } from '../session/model'
 import { PAGE_BACKGROUND, PRIMARY, SECONDARY } from '../ui/styles'
+import { BASE_FONT_SIZE_KEY, DEFAULT_BASE_FONT_SIZE, fontBase, fontH1, iconSize } from '../ui/typography'
 
 function buildPairingHint(connection: ConnectionStage, error: ErrorInfo | null): string {
   if (connection === ConnectionStage.PAIRING_INVALID || error?.code === 'unauthorized') {
@@ -28,6 +29,7 @@ function buildPairingHint(connection: ConnectionStage, error: ErrorInfo | null):
 
 @Component
 export struct PairingPage {
+  @StorageProp(BASE_FONT_SIZE_KEY) baseFont: number = DEFAULT_BASE_FONT_SIZE
   @State private editOpen: boolean = false
   @Prop initialEditKey: string = ''
   onInitialEditClose: () => void = () => {}
@@ -77,11 +79,11 @@ export struct PairingPage {
     Column() {
       if (!this.editOpen) {
       Row() {
-        if (this.canBack) { Button({ type: ButtonType.Normal }) { Image($r('app.media.nav_back')).width(20).height(20) }.width(36).height(36).padding(0).margin({ right: 32 }).fontSize(30).fontColor(SECONDARY).backgroundColor($r('app.color.surface')).borderRadius(22).accessibilityText('返回').onClick(() => this.onBack()) }
+        if (this.canBack) { Button({ type: ButtonType.Normal }) { Image($r('app.media.nav_back')).width(iconSize(this.baseFont, 1.15)).height(iconSize(this.baseFont, 1.15)) }.width(36).height(36).padding(0).margin({ right: 32 }).fontColor(SECONDARY).backgroundColor($r('app.color.surface')).borderRadius(22).accessibilityText('返回').onClick(() => this.onBack()) }
         if (!this.canBack) { Row() { Image($r('app.media.home_logo')).width(30).height(30).borderRadius(7) }.width(68) }
-        Text($r('app.string.app_name')).fontSize(18).fontWeight(FontWeight.Bolder).layoutWeight(1).textAlign(TextAlign.Center)
+        Text($r('app.string.app_name')).fontSize(fontH1(this.baseFont)).fontWeight(FontWeight.Medium).layoutWeight(1).textAlign(TextAlign.Center)
         SettingsButton({ onOpen: () => this.onSettings() })
-      }.width('100%').height(56).padding({ left: 16, right: 16 })
+      }.width('100%').height(56).padding({ left: 16, right: 16 }).alignItems(VerticalAlign.Center)
       }
         Column({ space: 8 }) {
           QuickPairForm({ initialEditKey: this.initialEditKey, onInitialEditClose: this.onInitialEditClose, accountAuthorized: this.accountAuthorized, onRequireAccount: this.onRequireAccount, pcProbes: $pcProbes, pendingPCs: $pendingPCs, editOpen: $editOpen, editTesting: $editingTest, pairingError: this.lastError === null ? '' : buildPairingHint(this.connection, this.lastError), addressHistory: this.addressHistory, onHistoryChange: this.onHistoryChange, profiles: this.profiles, onSaveComputer: this.onSaveComputer, onRemoveComputer: this.onRemoveComputer, computers: this.computers, selectedPC: this.selectedPC, onSelectPC: this.onSelectPC, projectCwd: this.projectCwd, projectPC: this.projectPC, onHome: this.onHome, disabled: !this.nativeReady || this.scanning || this.connecting() || this.saving,
@@ -99,7 +101,7 @@ export struct PairingPage {
       Stack({ alignContent: Alignment.Center }) {
       Column({ space: 14 }) {
         LoadingProgress().width(36).height(36).color(Color.White)
-        Text(this.scanning ? '正在扫码…' : this.saving ? '正在连接电脑…' : '正在连接…').fontColor(Color.White).fontSize(14)
+        Text(this.scanning ? '正在扫码…' : this.saving ? '正在连接电脑…' : '正在连接…').fontColor(Color.White).fontSize(fontBase(this.baseFont))
       }.constraintSize({ minWidth: 200 }).padding({ left: 28, right: 28, top: 24, bottom: 24 }).backgroundColor('#cc202020').borderRadius(12).alignItems(HorizontalAlign.Center)
       }.width('100%').height('100%').backgroundColor('#01000000').hitTestBehavior(HitTestMode.Block)
     }

@@ -1,7 +1,11 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import Startup from './Startup.tsx'
+import { nativeExperience } from './native/experience'
+import { initSystemTypography } from './native/typography'
 import './app.css'
+
+initSystemTypography(nativeExperience)
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

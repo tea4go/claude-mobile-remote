@@ -1,4 +1,5 @@
 import UIKit
+import WebKit
 import Capacitor
 
 // Capacitor 使用 WebView 自身作为根视图。用全屏容器承载它，才能让
@@ -18,6 +19,17 @@ class KeyboardAwareBridgeViewController: CAPBridgeViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         guard let webView else { return }
+
+        // 冷启动首帧同步注入 iOS 系统 .body 字号，避免 WebView 加载初期字号闪烁。
+        let rawSize = SessionExperiencePlugin.currentSystemFontSize()
+        let clamped = min(20, max(13, Int(rawSize.rounded())))
+        let fontBootstrap = """
+        window.__ccPocketSystemFontSize = \(rawSize);
+        (function(){var apply=function(){if(document.documentElement){document.documentElement.style.setProperty('--font-size-base','\(clamped)px');}};apply();if(!document.documentElement){document.addEventListener('DOMContentLoaded',apply,{once:true});}})();
+        """
+        webView.configuration.userContentController.addUserScript(
+            WKUserScript(source: fontBootstrap, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+        )
 
         let container = UIView(frame: view.bounds)
         container.backgroundColor = UIColor(red: 250 / 255, green: 251 / 255, blue: 253 / 255, alpha: 1)
