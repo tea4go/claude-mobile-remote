@@ -51,19 +51,18 @@ export const GLASS_PANEL_STYLE: CSSProperties = {
 // 进模糊结果，把整个抽屉染成灰面（这正是「玻璃做不出来」的原因）。
 // 遮罩仍然存在，因此点击拦截与 onMaskClick 行为不变。
 export const DRAWER_MASK_STYLE: CSSProperties = {
-  background: 'rgba(15, 23, 42, 0.16)',
+  background: 'var(--drawer-mask-bg, rgba(15, 23, 42, 0.36))',
 }
 
 // 底部抽屉的容器：活动详情与待处理事项共用，限高后由内部自行滚动。
-// 抽屉与页面共享主题色。
 export const DRAWER_SHEET_STYLE: CSSProperties = {
-  background: PAGE_BACKGROUND, color: 'var(--detail-text)',
-  borderTop: '1px solid rgba(255, 255, 255, 0.75)',
-  boxShadow: '0 -12px 40px rgba(15, 23, 42, 0.12)',
+  background: 'var(--drawer-bg, var(--detail-bg))',
+  color: 'var(--detail-text)',
+  borderTop: '1px solid var(--drawer-top-border, rgba(255, 255, 255, 0.75))',
+  boxShadow: 'var(--drawer-shadow, 0 -12px 40px rgba(15, 23, 42, 0.12))',
   borderTopLeftRadius: 20,
   borderTopRightRadius: 20,
-  maxHeight: 'min(86dvh, calc(100dvh - 48px))',
-  minHeight: 'min(42dvh, 320px)',
+  maxHeight: 'min(92dvh, calc(100dvh - 36px))',
   display: 'flex',
   flexDirection: 'column',
 } as CSSProperties

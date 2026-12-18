@@ -4,7 +4,6 @@ import AiNotice from './AiNotice'
 import SessionIcon from './SessionIcon'
 import { ActivityConnected } from './activityConnection'
 import { useContext, useCallback, useId, useState, type CSSProperties, type ReactNode } from 'react'
-import { Tag } from 'antd-mobile'
 import { CloseOutline } from 'antd-mobile-icons'
 import BottomDrawer from './BottomDrawer'
 import ToolDetailPage, { ToolDetailContent, type LoadToolDetail } from './ToolDetailPage'
@@ -51,13 +50,18 @@ const STATUS_LABEL: Record<ActivityStatus, string> = {
   missing: '结果未收到',
 }
 
-const STATUS_COLOR: Record<ActivityStatus, 'default' | 'success' | 'danger'> = {
-  interrupted: 'default',
-  running: 'default',
+const STATUS_TONE: Record<ActivityStatus, 'default' | 'success' | 'warning' | 'danger' | 'info'> = {
+  interrupted: 'danger',
+  running: 'info',
   success: 'success',
   failed: 'danger',
-  cancelled: 'default',
-  missing: 'default',
+  cancelled: 'warning',
+  missing: 'warning',
+}
+
+function statusTagClass(status: ActivityStatus): string {
+  const tone = STATUS_TONE[status]
+  return tone === 'default' ? 'status-tag' : `status-tag status-tag--${tone}`
 }
 
 const STATUS_DOT_COLOR: Record<ActivityStatus, string> = {
@@ -238,7 +242,7 @@ function StatusDot({ status }: { status: ActivityStatus | null }) {
         height: 8,
         flexShrink: 0,
         borderRadius: 4,
-        background: status === null ? '#3478f6' : STATUS_DOT_COLOR[status],
+        background: status === null ? 'var(--text-muted)' : STATUS_DOT_COLOR[status],
       }}
     />
   )
@@ -275,12 +279,9 @@ function DrawerHeader({
       >
         <span style={{ fontSize: FONT_SIZE_H1, fontWeight: 600, color: 'var(--detail-text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{title}</span>
         {status !== undefined && status !== null && (
-          <Tag
-            style={{ fontSize: FONT_SIZE_COMPACT, fontWeight: 500, padding: '0 5px', flexShrink: 0 }}
-            color={STATUS_COLOR[status]}
-          >
+          <span className={statusTagClass(status)}>
             {STATUS_LABEL[status]}
-          </Tag>
+          </span>
         )}
       </span>
       <button type="button" aria-label="关闭" data-activity-drawer-close className="activity-drawer-action" style={ICON_BUTTON_STYLE} onClick={onClose}>
@@ -306,9 +307,9 @@ function ActivityStatusMark({ status }: { status: ActivityStatus }) {
       <SessionIcon name="processing" size={16} />
     </span>
   }
-  return <Tag style={{ fontSize: FONT_SIZE_COMPACT, fontWeight: 500, padding: '2px 10px', borderRadius: 999, flexShrink: 0, whiteSpace: 'nowrap' }} color={STATUS_COLOR[status]}>
+  return <span className={statusTagClass(status)}>
     {STATUS_LABEL[status]}
-  </Tag>
+  </span>
 }
 
 function ActivityRow({ activity, onOpen, revised }: { activity: Activity; onOpen: (id: string) => void; revised: boolean }) {
@@ -323,7 +324,7 @@ function ActivityRow({ activity, onOpen, revised }: { activity: Activity; onOpen
       </span>
       {status !== null && (revised && isAgent(activity)
         ? <ActivityStatusMark status={status} />
-        : <Tag style={{ fontSize: FONT_SIZE_COMPACT, fontWeight: 500, padding: '2px 10px', borderRadius: 999, flexShrink: 0, whiteSpace: 'nowrap' }} color={STATUS_COLOR[status]}>{revised && status === 'missing' ? '无结果' : STATUS_LABEL[status]}</Tag>)}
+        : <span className={statusTagClass(status)}>{revised && status === 'missing' ? '无结果' : STATUS_LABEL[status]}</span>)}
       <Chevron direction="right" />
     </button>
   )
@@ -376,7 +377,7 @@ export function ActivitySummary({ activities, variant = 'inline', onOpen }: {
     style={SUMMARY_STYLE}
     onClick={onOpen}
   >
-    <SessionIcon name="steps" size="1.1em" style={{ color: '#3478f6' }} />
+    <SessionIcon name="steps" size="1.1em" style={{ color: 'var(--text-secondary)' }} />
     <span style={{ flex: stats === '' ? 1 : undefined, flexShrink: 0, color: 'var(--detail-text)', fontSize: FONT_SIZE_BODY, fontWeight: 500 }}>执行过程</span>
     {stats !== '' && <span aria-hidden="true" style={{ flexShrink: 0, fontSize: FONT_SIZE_COMPACT }}>·</span>}
     {stats !== '' && <span style={{ flex: 1, fontSize: FONT_SIZE_COMPACT, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{stats}</span>}
@@ -496,7 +497,7 @@ export default function ActivityGroup({ process, activities, variant = 'inline',
                 display: 'flex',
                 flexDirection: 'column',
                 gap: revised ? 12 : 0,
-                padding: '12px 16px max(20px, env(safe-area-inset-bottom, 0px))',
+                padding: '12px 16px max(16px, env(safe-area-inset-bottom, 0px))',
                 overflowY: 'auto',
               }}
             >
@@ -526,7 +527,7 @@ export default function ActivityGroup({ process, activities, variant = 'inline',
       {usePage && <ToolDetailPage
         key={detail.id}
         title={titleOf(detail, true)}
-        status={status && (isAgent(detail) ? <ActivityStatusMark status={status} /> : <Tag color={STATUS_COLOR[status]}>{revised && status === 'missing' ? '无结果' : STATUS_LABEL[status]}</Tag>)}
+        status={status && (isAgent(detail) ? <ActivityStatusMark status={status} /> : <span className={statusTagClass(status)}>{revised && status === 'missing' ? '无结果' : STATUS_LABEL[status]}</span>)}
         {...detailContentProps(detail, requestId, loadToolDetail)}
         subtools={isAgent(detail) && detail.kind === 'tool' && loadToolDetail ? (
           <section className="subtool-list">

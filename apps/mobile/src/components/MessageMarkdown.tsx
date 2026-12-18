@@ -16,11 +16,11 @@ const DISALLOWED_ELEMENTS = ['img']
 const codeBlockStyle: React.CSSProperties = {
   margin: '12px 0',
   padding: '12px 14px',
-  background: '#f6f8fa',
-  color: '#1f2937',
+  background: 'var(--code-block-bg, #f6f8fa)',
+  color: 'var(--detail-text, #1f2937)',
   // 与表格同理：正文区无气泡背景，偏白底色下光靠底色差很容易看不出
   // 代码块边界，因此补一条网格线。
-  border: '1px solid #e3e6ec',
+  border: '1px solid var(--table-border, #e3e6ec)',
   borderRadius: 10,
   overflowX: 'auto',
   whiteSpace: 'pre',
@@ -31,31 +31,31 @@ const codeBlockStyle: React.CSSProperties = {
 const inlineCodeStyle: React.CSSProperties = {
   padding: '2px 6px',
   marginInline: 2,
-  background: '#eff1f5',
-  color: '#1f2937',
+  background: 'var(--code-inline-bg, #eff1f5)',
+  color: 'var(--detail-text, #1f2937)',
   borderRadius: 6,
   fontSize: FONT_SIZE_SUB,
   lineHeight: 1.4,
   wordBreak: 'break-all',
 }
 
-// 表格必须自己提供白底：正文区没有气泡背景，单元格透明时页面底色会
-// 直接透上来，表格就和背景糊成一片。白底 + 网格线 + 轻阴影让它成为
-// 一张浮在底色上的卡片。外层不画边框，避免与最外圈单元格边框叠成双线。
-const TABLE_LINE = '#e3e6ec'
+// 表格必须自己提供底色：正文区没有气泡背景，单元格透明时页面底色会
+// 直接透上来，表格就和背景糊成一片。外层不画边框，避免与最外圈单元格边框叠成双线。
+const TABLE_LINE = 'var(--table-border, #e3e6ec)'
 
 const tableWrapStyle: React.CSSProperties = {
   overflowX: 'auto',
   margin: '10px 0',
-  background: '#fff',
+  background: 'var(--table-bg, #fff)',
   borderRadius: 10,
-  boxShadow: '0 1px 2px rgba(15, 23, 42, 0.05)',
+  boxShadow: 'var(--card-shadow, 0 1px 2px rgba(15, 23, 42, 0.05))',
 }
 
 const tableCellStyle: React.CSSProperties = {
   border: `1px solid ${TABLE_LINE}`,
   padding: '8px 10px',
   whiteSpace: 'nowrap',
+  color: 'var(--detail-text, #1f2937)',
 }
 
 const components: Components = {
@@ -81,13 +81,13 @@ const components: Components = {
     ),
   table: ({ children }) => (
     <div style={tableWrapStyle}>
-      <table style={{ borderCollapse: 'collapse', fontSize: FONT_SIZE_BODY, background: '#fff' }}>
+      <table style={{ borderCollapse: 'collapse', fontSize: FONT_SIZE_BODY, background: 'var(--table-bg, #fff)', color: 'var(--detail-text, #1f2937)' }}>
         {children}
       </table>
     </div>
   ),
   th: ({ children }) => (
-    <th style={{ ...tableCellStyle, background: '#f5f7fa', color: '#1f2937' }}>{children}</th>
+    <th style={{ ...tableCellStyle, background: 'var(--table-header-bg, #f5f7fa)', color: 'var(--detail-text, #1f2937)' }}>{children}</th>
   ),
   td: ({ children }) => <td style={tableCellStyle}>{children}</td>,
   // 列表属于正文，保持随宽度自然折行；只有表格和代码块走横向滚动。

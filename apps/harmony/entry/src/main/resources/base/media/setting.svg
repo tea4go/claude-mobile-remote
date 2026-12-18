@@ -2,7 +2,7 @@
 <svg viewBox="0 0 14 14" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
     <title>sliders-horizontal</title>
     <g id="Claude-Mobile-Remote" stroke="none" stroke-width="1" fill="none" fill-rule="evenodd" stroke-linecap="round" stroke-linejoin="round">
-        <g id="01-会话列表" transform="translate(-321, -69)" stroke="currentColor" stroke-width="1.7">
+        <g id="01-会话列表" transform="translate(-321, -69)" stroke="#18181B" stroke-width="1.7">
             <g id="设置按钮" transform="translate(311, 60)">
                 <g id="sliders-horizontal" transform="translate(10, 9)">
                     <line x1="12.249999" y1="2.33333333" x2="8.16666762" y2="2.33333333" id="sliders-horizontal-1"></line>

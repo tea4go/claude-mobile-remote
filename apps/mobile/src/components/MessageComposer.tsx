@@ -8,7 +8,7 @@ import { MAX_FILES, encodeFile, needsPhotoPreparation, preparePickedFile, valida
 import type { Attachment, AttachmentSendResult } from '../protocol/types'
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Button, ImageViewer, Popover, Space, TextArea, type TextAreaRef } from 'antd-mobile'
-import { CheckOutline } from 'antd-mobile-icons'
+import { CheckOutline, CloseOutline } from 'antd-mobile-icons'
 import { MAX_TEXT_BYTES, type PermissionMode } from '../protocol/types'
 import { FONT_SIZE_COMPACT, FONT_SIZE_BODY, PERMISSION_OPTIONS } from './ui'
 import './MessageComposer.css'
@@ -52,8 +52,8 @@ const SHELL_STYLE: CSSProperties = {
 
 const INPUT_STYLE = {
   '--font-size': FONT_SIZE_BODY,
-  '--color': '#1f2937',
-  '--placeholder-color': '#b5b8bd',
+  '--color': 'var(--detail-text)',
+  '--placeholder-color': 'var(--text-muted)',
   padding: '1px 2px 4px',
 } as CSSProperties
 const ICON_BUTTON_STYLE: CSSProperties = {
@@ -64,7 +64,7 @@ const ICON_BUTTON_STYLE: CSSProperties = {
   border: 0,
   borderRadius: 16,
   background: 'transparent',
-  color: '#1f2937',
+  color: 'var(--detail-text)',
   fontSize: 22,
   lineHeight: 1,
 }
@@ -276,19 +276,19 @@ export default function MessageComposer({
   const attachmentActions = [
     {
       key: 'camera',
-      icon: <SessionIcon name="camera" size={20} style={{ color: "#3478f6" }} />,
+      icon: <SessionIcon name="camera" size={28} style={{ color: "var(--detail-text)" }} />,
       text: <span data-testid="open-camera">相机</span>,
       onClick: () => cameraInputRef.current?.click(),
     },
     {
       key: 'photo',
-      icon: <SessionIcon name="image" size={20} style={{ color: "#3478f6" }} />,
+      icon: <SessionIcon name="image" size={28} style={{ color: "var(--detail-text)" }} />,
       text: <span data-testid="choose-photo">照片</span>,
       onClick: () => void openPicker('photo'),
     },
     {
       key: 'file',
-      icon: <SessionIcon name="file" size={20} style={{ color: "#3478f6" }} />,
+      icon: <SessionIcon name="file" size={28} style={{ color: "var(--detail-text)" }} />,
       text: <span data-testid="choose-file">文件</span>,
       onClick: () => void openPicker('file'),
     },
@@ -464,6 +464,10 @@ export default function MessageComposer({
         </div>
       </div>
       <BottomDrawer visible={attachmentMenuOpen} compact onMaskClick={() => setAttachmentMenuOpen(false)}>
+        <div className="mobile-sheet-header">
+          <h3 className="mobile-sheet-title">添加附件</h3>
+          <button type="button" className="mobile-sheet-close" aria-label="关闭" onClick={() => setAttachmentMenuOpen(false)}><CloseOutline aria-hidden="true" /></button>
+        </div>
         <div className="attachment-options">
           {attachmentActions.map(action => <button type="button" key={action.key} onClick={() => {
             setAttachmentMenuOpen(false)

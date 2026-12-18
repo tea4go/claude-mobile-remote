@@ -924,7 +924,7 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
     pageContent = <div className="mobile-settings-page" style={{ background: PAGE_BACKGROUND }}>
       <div className="mobile-safe-area-header"><NavBar right={homeButton} back="" backIcon={<LeftOutline aria-label="返回" fontSize={24} />} onBack={() => { setPairingDirection('back'); setSettingsPage(null) }}>设置</NavBar></div>
       <div className="mobile-settings-content">
-      <List><List.Item prefix={<SessionIcon name="demo" size="1.15em" style={{ color: "#3478f6" }} />} arrowIcon={<RightOutline />} onClick={() => setDemoOpen(true)}>体验演示（无需连接电脑）</List.Item></List>
+      <List><List.Item prefix={<SessionIcon name="demo" size="1.15em" style={{ color: "var(--detail-text)" }} />} arrowIcon={<RightOutline />} onClick={() => setDemoOpen(true)}>体验演示（无需连接电脑）</List.Item></List>
       <List header="调试">
         <List.Item className="mobile-settings-debug" description="开启后显示悬浮按钮。日志始终在本次运行中记录，最多保留 200 条；退出 App 后清除。">
           <div className="mobile-settings-debug__header">
@@ -946,7 +946,7 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
             ? '本地缓存最近 30 天消息与目录供重启快速预览，不保存图片原件，不支持离线发送。'
             : '仅保存在当前页面内存，关闭后不保留离线缓存。'
         }>消息与状态</List.Item>
-        {cache !== null && <List.Item arrow={false} prefix={<SessionIcon name="clear" size="1.15em" style={{ color: "#3478f6" }} />} description={cacheMessage !== null ? <span role="status">{cacheMessage}</span> : undefined} extra={<Button color="primary" fill="none" size="small" onClick={async () => {
+        {cache !== null && <List.Item arrow={false} prefix={<SessionIcon name="clear" size="1.15em" style={{ color: "var(--detail-text)" }} />} description={cacheMessage !== null ? <span role="status">{cacheMessage}</span> : undefined} extra={<Button color="primary" fill="none" size="small" onClick={async () => {
           if (!await Dialog.confirm({ content: '确认清除本地离线缓存？', confirmText: '清除', cancelText: '取消' })) return
           void cacheWriter.current?.clear().then(() => setCacheMessage('离线缓存已清除；当前页面内容仍可继续使用')).catch(() => setCacheMessage('清除缓存失败，请重试'))
         }}>清除</Button>}>清除离线缓存</List.Item>}

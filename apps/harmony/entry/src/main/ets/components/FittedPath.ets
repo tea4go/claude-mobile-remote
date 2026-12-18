@@ -6,6 +6,7 @@ import { BASE_FONT_SIZE_KEY, DEFAULT_BASE_FONT_SIZE, fontCaption } from '../ui/t
 export struct FittedPath {
   @StorageProp(BASE_FONT_SIZE_KEY) @Watch('fit') baseFont: number = DEFAULT_BASE_FONT_SIZE
   @Prop @Watch('fit') path: string = ''
+  @Prop compact: boolean = false
   @Prop fontSize: number = 0
   @State private display: string = ''
   private available: number = 0
@@ -26,10 +27,13 @@ export struct FittedPath {
   }
 
   build() {
-    Text(this.display).fontSize(this.resolvedFontSize()).fontColor(SECONDARY).maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis })
-      .width('100%').onAreaChange((_previous: Area, current: Area) => {
-        const width = Number(current.width)
-        if (width !== this.available) { this.available = width; this.fit() }
-      })
+    Row({ space: 5 }) {
+      Text(this.display).fontSize(this.resolvedFontSize()).fontColor(SECONDARY).maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis })
+        .flexShrink(1)
+      if (this.compact) { Text('›').fontSize(fontCaption(this.baseFont)).fontColor(SECONDARY) }
+    }.width('100%').onAreaChange((_previous: Area, current: Area) => {
+      const width = Number(current.width) - (this.compact ? this.measure('›') + 5 : 0)
+      if (width !== this.available) { this.available = width; this.fit() }
+    })
   }
 }

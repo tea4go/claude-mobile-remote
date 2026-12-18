@@ -22,11 +22,11 @@
   overflow: hidden;
   pointer-events: auto;
   transform: translate3d(0, 100%, 0);
-  transition: transform 260ms cubic-bezier(.2, .75, .3, 1);
-  padding-bottom: env(safe-area-inset-bottom, 0px);
+  transition: transform 260ms cubic-bezier(.2, .75, .3, 1), height 240ms cubic-bezier(.2, .75, .3, 1);
 }
-.mobile-drawer-sheet:has(> .pending-footer) {
-  padding-bottom: 0;
+
+.mobile-drawer-sheet--dragging {
+  transition: none !important;
 }
 
 .mobile-drawer--entered .mobile-drawer-mask { opacity: 1; }
@@ -40,12 +40,30 @@
 .mobile-drawer-sheet > :first-child { flex-shrink: 0; }
 .mobile-drawer-sheet > :last-child { min-height: 0; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 
+.mobile-sheet-drag-zone {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 0 6px;
+  flex-shrink: 0;
+}
+
+.mobile-drawer-sheet :is(.mobile-sheet-drag-zone, .mobile-sheet-header, .activity-drawer-header, .pending-approval-header) {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+
+.mobile-drawer-sheet--dragging .mobile-sheet-drag-zone {
+  cursor: grabbing;
+}
+
 .mobile-sheet-grabber {
   width: 36px;
   height: 4px;
   border-radius: var(--radius-pill, 999px);
   background: #d5deeb;
-  margin: 8px auto 4px;
   flex-shrink: 0;
 }
 

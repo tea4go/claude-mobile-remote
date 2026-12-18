@@ -2,9 +2,10 @@ import { isNetworkOffline, offlineMessage, networkToast, timeoutMessage, network
 import type { ReactNode } from 'react'
 import { PairingRefresh } from './pairingRefresh'
 import { useContext, useImperativeHandle, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Button, Dialog, Input, NavBar, Popup, SwipeAction, Toast } from 'antd-mobile'
+import { Button, Dialog, Input, NavBar, SwipeAction, Toast } from 'antd-mobile'
+import BottomDrawer from './BottomDrawer'
 import SessionIcon from './SessionIcon'
-import { DeleteOutline, DownOutline, MoreOutline, RedoOutline } from 'antd-mobile-icons'
+import { CloseOutline, DeleteOutline, DownOutline, MoreOutline, RedoOutline } from 'antd-mobile-icons'
 import { copyText } from '../native/clipboard'
 import { groupPCs, pcConnectionStatus, pcIP, type PCGroup, type PCProbeResults } from './pcGroups'
 import type { SessionListItem } from './ProjectSessionList'
@@ -15,7 +16,7 @@ import { projectDirectoryName, projectGroups } from './projectGroups'
 export type TestPC = (pc: PCGroup<SessionListItem>, ip: string, signal: AbortSignal) => Promise<PCConnectionResult[]>
 function Results({ results, ip }: { results: PCConnectionResult[]; ip?: string }) {
   const [copyFeedback, setCopyFeedback] = useState('')
-  return <div className="pc-test-results" aria-live="polite">{results.map((result, index) => <div key={index} role={result.ok ? 'status' : 'alert'} className={`pairing-notice pairing-notice--${result.ok ? 'success' : 'error'}`}><strong>{result.message}</strong>{ip && <div>IP：{ip} <button type="button" aria-label="复制 IP" className="pc-copy-ip" onClick={() => { void copyText(ip).then(() => setCopyFeedback('已复制')).catch(() => setCopyFeedback('复制失败')) }}><span aria-hidden="true">⧉</span></button>{copyFeedback && <span role="status">{copyFeedback}</span>}</div>}{result.port && <div>端口：{result.port}</div>}</div>)}</div>
+  return <div className="pc-test-results" aria-live="polite">{results.map((result, index) => <div key={index} role={result.ok ? 'status' : 'alert'} className={`pairing-notice pairing-notice--${result.ok ? 'success' : 'error'}`}><strong>{result.message}</strong>{ip && <div className="pc-test-results__ip"><span>IP：{ip}</span><button type="button" aria-label="复制 IP" className="pc-copy-ip" onClick={() => { void copyText(ip).then(() => setCopyFeedback('已复制')).catch(() => setCopyFeedback('复制失败')) }}><SessionIcon name="copy" size="1em" /></button>{copyFeedback && <span role="status">{copyFeedback}</span>}</div>}{result.port && <div>端口：{result.port}</div>}</div>)}</div>
 }
 export interface PCFeedback { pcName: string; ip?: string; testing: boolean; results: PCConnectionResult[] }
 export function PCConnectionFeedback({ feedback, autoOpen = true }: { feedback: PCFeedback | null; autoOpen?: boolean }) {
@@ -24,18 +25,23 @@ export function PCConnectionFeedback({ feedback, autoOpen = true }: { feedback: 
   useEffect(() => { setDetailsOpen(autoOpen && feedback !== null && !feedback.testing && !container.current?.closest('[inert]')) }, [feedback, autoOpen])
   if (!feedback || feedback.testing) return null
   const failed = feedback.results.filter(result => !result.ok).length
-  const summary = feedback.testing ? `正在测试 ${feedback.pcName}…` : `${feedback.pcName}：${failed ? 'PC 探测失败' : 'PC 探测成功'}`
+  const summary = failed ? 'PC 探测失败' : `${feedback.pcName}：PC 探测成功`
   return <div ref={container}>
     <div className={`pairing-notice pc-test-summary pairing-notice--${feedback.testing ? 'info' : failed ? 'error' : 'success'}`} role="status">
       {feedback.testing && <span className="pc-testing"/>}<span>{summary}</span>
       {!feedback.testing && <button type="button" onClick={() => setDetailsOpen(true)}>查看详情</button>}
     </div>
-    <Popup visible={detailsOpen} onMaskClick={() => setDetailsOpen(false)} onClose={() => setDetailsOpen(false)} bodyClassName="pc-test-sheet" destroyOnClose>
-      <section role="dialog" aria-modal="true" aria-labelledby="pc-test-sheet-title" aria-hidden={!detailsOpen} inert={!detailsOpen}>
-        <header><h3 id="pc-test-sheet-title">{feedback.pcName} · 连接测试</h3><button type="button" onClick={() => setDetailsOpen(false)}>关闭</button></header>
-        <Results results={feedback.results} ip={feedback.ip}/>
+    <BottomDrawer visible={detailsOpen} compact onMaskClick={() => setDetailsOpen(false)}>
+      <section className="pc-test-sheet__dialog" role="dialog" aria-modal="true" aria-labelledby="pc-test-sheet-title" aria-hidden={!detailsOpen} inert={!detailsOpen}>
+        <div className="mobile-sheet-header">
+          <h3 id="pc-test-sheet-title" className="mobile-sheet-title">{feedback.pcName} · 连接测试</h3>
+          <button type="button" className="mobile-sheet-close" aria-label="关闭" onClick={() => setDetailsOpen(false)}><CloseOutline aria-hidden="true" /></button>
+        </div>
+        <div className="pc-test-sheet__body">
+          <Results results={feedback.results} ip={feedback.ip}/>
+        </div>
       </section>
-    </Popup>
+    </BottomDrawer>
   </div>
 }
 function DirectoryTags({ paths }: { paths: string[] }) {
@@ -275,6 +281,12 @@ export function PCList({ foregroundEvents, catalogComputers = [], claimInitialRe
       const probe = (probeResults ?? localProbeResults)[target.key]
       const reachable = probe?.ip === target.ip && probe.ok
       const actions = [
+        ...(pairingHome ? [{
+          key: 'test',
+          text: <span role="img" aria-label={`测试连接 ${target.label}`} className="pairing-pc-action-icon"><SessionIcon name="testConnectButton" size={22} /></span>,
+          color: '#525866',
+          onClick: () => { if (!disabled && testing === null && !refreshing) void test(target) },
+        }] : []),
         ...(computer.edit ? [{ key: 'edit', text: <span role="img" aria-label="编辑电脑" className="pairing-pc-action-icon"><MoreOutline aria-hidden="true"/></span>, color: '#ff8a30', onClick: computer.edit }] : []),
         ...(computer.remove && !refreshing && testing === null ? [{ key: 'delete', text: <span role="img" aria-label="删除" className="pairing-pc-action-icon"><DeleteOutline aria-hidden="true"/></span>, color: 'danger', onClick: async () => {
           if (await Dialog.confirm({ content: `删除 ${target.label} 的本机配对？`, confirmText: '删除', cancelText: '取消' })) {
@@ -291,7 +303,7 @@ export function PCList({ foregroundEvents, catalogComputers = [], claimInitialRe
               <DirectoryTags paths={computer.directories} />
             </span>
           </button>
-          {testButton(target)}
+          {pairingHome ? (testing === target.key ? <span className="pc-testing" /> : null) : testButton(target)}
         </div>
       </SwipeAction>
     })}
@@ -302,7 +314,14 @@ export function PCList({ foregroundEvents, catalogComputers = [], claimInitialRe
       const projects = pairingHome
         ? projectGroups(pc.sessions).flatMap(group => group.cwd ? [group.cwd] : [])
         : [...new Set(pc.sessions.map(s => s.runtimeState?.projectCwd).filter((cwd): cwd is string => Boolean(cwd)))]
+      const legacyTarget = legacyProbes[index]
       return <SwipeAction key={pc.key} className="pairing-pc-swipe" rightActions={disabled ? [] : [
+        ...(pairingHome ? [{
+          key: 'test',
+          text: <span role="img" aria-label={`测试连接 ${legacyTarget.label}`} className="pairing-pc-action-icon"><SessionIcon name="testConnectButton" size={22} /></span>,
+          color: '#525866',
+          onClick: () => { if (!disabled && testing === null && !refreshing) void test(legacyTarget) },
+        }] : []),
         { key: 'edit', text: <span role="img" aria-label="编辑" className="pairing-pc-action-icon"><MoreOutline aria-hidden="true"/></span>, color: '#ff8a30', onClick: () => { controller.current?.abort(); setTesting(null); setRefreshing(false); onEdit(pc.key) } },
         { key: 'delete', text: <span role="img" aria-label="删除" className="pairing-pc-action-icon"><DeleteOutline aria-hidden="true"/></span>, color: 'danger', onClick: async () => { if (await Dialog.confirm({ content: `删除 ${pc.label} 的全部本机配对？`, confirmText: '删除', cancelText: '取消' })) { controller.current?.abort(); setTesting(null); setRefreshing(false); publishFeedback(null); await onRemove(pc) } } },
       ]}><div className={`pairing-pc-item${pairingHome && !pressOnly && selectedPC === pc.key ? " pairing-pc-item--selected" : ""}`}>
@@ -310,7 +329,7 @@ export function PCList({ foregroundEvents, catalogComputers = [], claimInitialRe
           <SessionIcon name={revisedHome ? "pcStatus" : "pc"} size={revisedHome ? 28 : 40} style={{ color: connected ? '#31a577' : pending ? '#e6a23c' : '#d7353e' }}/>
           <span><span className="pairing-pc-item__name"><strong>{pc.label}</strong> <small>{pcIP(pc)}</small></span>{pairingHome ? <DirectoryTags paths={projects} /> : <span className="pairing-pc-item__projects">{projects.map(cwd => <em key={cwd}>{projectDirectoryName(cwd)}</em>)}</span>}<span className="sr-only">{connected ? '可用' : pending ? '连接中' : '不可用'}</span></span>
         </button>
-        {testButton(legacyProbes[index])}
+        {pairingHome ? (testing === legacyTarget.key ? <span className="pc-testing" /> : null) : testButton(legacyTarget)}
       </div></SwipeAction>
     })}</div>}
     {!onFeedback && <PCConnectionFeedback feedback={feedback}/>}

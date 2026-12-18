@@ -88,8 +88,8 @@ export struct PairingPage {
         Column({ space: 8 }) {
           QuickPairForm({ initialEditKey: this.initialEditKey, onInitialEditClose: this.onInitialEditClose, accountAuthorized: this.accountAuthorized, onRequireAccount: this.onRequireAccount, pcProbes: $pcProbes, pendingPCs: $pendingPCs, editOpen: $editOpen, editTesting: $editingTest, pairingError: this.lastError === null ? '' : buildPairingHint(this.connection, this.lastError), addressHistory: this.addressHistory, onHistoryChange: this.onHistoryChange, profiles: this.profiles, onSaveComputer: this.onSaveComputer, onRemoveComputer: this.onRemoveComputer, computers: this.computers, selectedPC: this.selectedPC, onSelectPC: this.onSelectPC, projectCwd: this.projectCwd, projectPC: this.projectPC, onHome: this.onHome, disabled: !this.nativeReady || this.scanning || this.connecting() || this.saving,
             onPair: (text: string, manual?: boolean) => { this.onPairingInputChange(text); this.onConnect(manual) }, onScan: () => this.onScan(), onDebugActionsTop: this.onDebugActionsTop })
-        }.padding({ left: this.editOpen ? 0 : 20, right: this.editOpen ? 0 : 20,
-          top: this.editOpen ? 0 : 6, bottom: this.editOpen ? 0 : 1 }).width('100%').layoutWeight(1).alignItems(HorizontalAlign.Start)
+        }.padding({ left: this.editOpen ? 0 : 16, right: this.editOpen ? 0 : 16,
+          top: 0, bottom: this.editOpen ? 0 : 1 }).width('100%').layoutWeight(1).alignItems(HorizontalAlign.Start)
       if (!this.editOpen) { BuildFooter() }
     }.width('100%').height('100%').backgroundColor(PAGE_BACKGROUND)
     if (this.editingTest) {

@@ -1,3 +1,4 @@
+import { widePrimary } from '../components/WideButton'
 import { describeNetworkError, HISTORY_TIMEOUT_MS, isNetworkOffline, LIST_REFRESH_MS, NETWORK_TIMEOUT_MS, networkReason, networkToast, OFFLINE_MESSAGE, remainingTimeout, TIMEOUT_MESSAGE, WAKE_PROBE_TIMEOUT_MS, WAKE_TIMEOUT_MS } from '../protocol/networkTimeout'
 import { PCRenameDialog } from '../components/PCRenameDialog'
 import { FittedPath } from '../components/FittedPath'
@@ -1202,7 +1203,7 @@ export struct PCCatalogPage {
           }
         }.layoutWeight(1).width('100%').borderRadius(12).clip(true)
         }
-        Button('使用这个目录', { type: ButtonType.Normal }).height(48).fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).borderRadius(14).backgroundColor($r('app.color.primary_fill')).width('100%').enabled(!!this.listing && !this.reading)
+        Button('使用这个目录', { type: ButtonType.Normal }).height(48).fontSize(fontH2(this.baseFont)).attributeModifier(widePrimary).borderRadius(14).width('100%').enabled(!!this.listing && !this.reading)
           .onClick(() => {
             if (!this.ready) { this.toast('电脑连接已断开，请先重新连接'); return }
             if (this.listing) void this.create(this.listing.currentPath)
@@ -1246,7 +1247,7 @@ export struct PCCatalogPage {
         modelServicesAvailable: this.ready && this.modelServicesAvailable, modelRevision: this.modelRevision,
         onLoadModelServices: () => this.loadModelServices(), onSelectModelService: (id: string) => this.selectModelService(id),
         debugEnabled: this.debugEnabled, onDebugOpen: this.onDebugOpen, pcTurns: true, pcName: this.grant?.pcName || this.invitation.pcName || this.invitation.wsUrl.split('/')[2],
-        pcAddress: this.invitation.wsUrl.split('/')[2], workingDirectory: this.directory, title: this.title, state: this.display, draft: this.draft, questionAnswers: this.answers,
+        pcOS: this.pcOS, pcAddress: this.invitation.wsUrl.split('/')[2], workingDirectory: this.directory, title: this.title, state: this.display, draft: this.draft, questionAnswers: this.answers,
         selecting: this.selecting, speechActive: this.speechActive,
         onEarlier: () => { void this.history(true) }, onFirst: () => this.history(true, true), onRefreshHistory: () => { void this.history(false) },
         onBack: () => this.back(), onHome: this.onExit,
@@ -1305,28 +1306,30 @@ export struct PCCatalogPage {
               }.width('100%').alignItems(VerticalAlign.Center).onClick(() => {
                 this.expanded = this.expanded.length ? [] : this.projects.map(project => project.path)
               })
-            }.margin({ left: 12, right: 12, top: 12, bottom: 8 })
+            }.margin({ left: 16, right: 16, top: 16, bottom: 12 })
             ListItem() {
               Row({ space: 10 }) {
                 Image(this.pcOS === 'darwin' ? $r('app.media.host_mac') : this.pcOS === 'windows' ? $r('app.media.host_windows') : $r('app.media.pc_host_tight')).width(44).height(44)
                 Column({ space: 4 }) {
-                  Text(this.grant?.pcName || this.invitation.pcName || this.invitation.wsUrl.split('/')[2]).fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis })
-                  Text('Token：' + maskPairToken(this.grant?.token || this.invitation.token || '')).fontSize(fontCaption(this.baseFont)).fontColor($r('app.color.text_secondary'))
-                }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-                Column({ space: 5 }) {
-                  Text(this.invitation.wsUrl.split('/')[2].replace(/:[0-9]+$/, '')).fontSize(fontCaption(this.baseFont)).fontColor($r('app.color.text_secondary'))
-                  Text(this.ready ? '● 已连接' : '暂未连接').fontSize(fontCaption(this.baseFont)).fontWeight(FontWeight.Medium).padding({ left: 8, right: 8, top: 2, bottom: 2 }).borderRadius(12).backgroundColor(this.ready ? $r('app.color.badge_success_surface') : $r('app.color.surface_subtle')).fontColor(this.ready ? $r('app.color.success') : $r('app.color.text_secondary'))
-                }.alignItems(HorizontalAlign.End)
-              }.width('100%').constraintSize({ minHeight: 64 }).padding(10).backgroundColor($r('app.color.surface')).alignItems(VerticalAlign.Center)
+                  Row({ space: 8 }) {
+                    Text(this.grant?.pcName || this.invitation.pcName || this.invitation.wsUrl.split('/')[2]).fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+                    Text(this.invitation.wsUrl.split('/')[2].replace(/:[0-9]+$/, '')).fontSize(fontCaption(this.baseFont)).fontColor($r('app.color.text_secondary'))
+                  }.width('100%').alignItems(VerticalAlign.Center)
+                  Row({ space: 8 }) {
+                    Text('Token：' + maskPairToken(this.grant?.token || this.invitation.token || '')).fontSize(fontCaption(this.baseFont)).fontColor($r('app.color.text_secondary')).maxLines(1).layoutWeight(1)
+                    Text(this.ready ? '● 已连接' : '未连接').fontSize(fontCaption(this.baseFont)).fontWeight(FontWeight.Medium).padding({ left: 8, right: 8, top: 2, bottom: 2 }).borderRadius(12).backgroundColor(this.ready ? $r('app.color.badge_success_surface') : $r('app.color.surface_subtle')).fontColor(this.ready ? $r('app.color.success') : $r('app.color.text_secondary'))
+                  }.width('100%').alignItems(VerticalAlign.Center)
+                }.layoutWeight(1)
+              }.width('100%').constraintSize({ minHeight: 56 }).padding({ left: 16, right: 16, top: 12, bottom: 12 }).backgroundColor($r('app.color.surface')).alignItems(VerticalAlign.Center)
             }.swipeAction({ end: this.editComputerButton() }).borderRadius(18).clip(true)
-            .margin({ left: 12, right: 12, bottom: 10 })
+            .margin({ left: 16, right: 16, bottom: 20 })
             if (!this.refreshing && this.ready && !this.projects.length) {
               ListItem() { Text('电脑上没有可同步的目录').fontSize(fontCaption(this.baseFont)).fontColor($r('app.color.text_secondary')).padding(16) }
             }
             ForEach(this.projects, (project: Project) => {
               ListItemGroup({ header: this.header(project.path) }) {
                 if (this.expanded.includes(project.path)) {
-                  ForEach(project.sessions ?? [], (item: SessionSummary) => {
+                  ForEach(project.sessions ?? [], (item: SessionSummary, index: number) => {
                     ListItem() {
                       Row({ space: 8 }) {
                         this.sessionIcon(item, this.ready && this.onlinePaths.includes(project.path))
@@ -1334,18 +1337,24 @@ export struct PCCatalogPage {
                         if (item.lastModified > 0 && item.lastModified <= 8.64e15) {
                           Text(formatPCActivityTime(new Date(item.lastModified).toISOString())).fontSize(fontCaption(this.baseFont)).fontColor($r('app.color.text_secondary'))
                         }
-                      }.alignItems(VerticalAlign.Center).padding(12).backgroundColor($r('app.color.surface')).onClick(() => this.open(project.path, item.sessionId, item.title))
-                    }.swipeAction({ end: this.actions(project.path, item) }).borderRadius(12).clip(true).margin({ top: 4, bottom: 4 })
+                      }.alignItems(VerticalAlign.Center).padding({ left: 16, right: 16, top: 12, bottom: 12 }).constraintSize({ minHeight: 46 }).backgroundColor($r('app.color.surface')).onClick(() => this.open(project.path, item.sessionId, item.title))
+                    }.swipeAction({ end: this.actions(project.path, item) })
+                      .borderRadius({
+                        topLeft: index === 0 ? 16 : 0, topRight: index === 0 ? 16 : 0,
+                        bottomLeft: index + 1 === project.sessions?.length ? 16 : 0,
+                        bottomRight: index + 1 === project.sessions?.length ? 16 : 0
+                      }).clip(true)
                   }, (item: SessionSummary) => JSON.stringify(item))
                 }
-              }.margin({ left: 12, right: 12 })
+              }.divider({ strokeWidth: 1, startMargin: 16, endMargin: 16, color: $r('app.color.session_divider') })
+                .margin({ left: 16, right: 16 })
             }, (project: Project) => JSON.stringify(project))
           }.height('100%').onAppear(() => { this.catalogScroller.scrollTo({ xOffset: 0, yOffset: this.listOffset }) }).onDidScroll(() => { this.listOffset = this.catalogScroller.currentOffset().yOffset })
         }.width('calc(100% + 24vp)').layoutWeight(1).onRefreshing(() => this.pullCatalog())
         if (this.pendingCreate) {
           Button('查询新建结果').fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).enabled(this.ready && !this.creating).onClick(() => { void this.create(this.pendingDirectory, true) })
         }
-        Button('＋ 新建会话', { type: ButtonType.Normal }).height(48).fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).borderRadius(14).backgroundColor($r('app.color.primary_fill')).width('100%').enabled(this.ready && !this.creating && !this.pendingCreate).onClick(() => {
+        Button('＋ 新建会话', { type: ButtonType.Normal }).height(48).fontSize(fontH2(this.baseFont)).attributeModifier(widePrimary).borderRadius(14).width('100%').enabled(this.ready && !this.creating && !this.pendingCreate).onClick(() => {
           this.onRequireAccount(() => {
             if (!this.ready) this.toast('请先连接电脑')
             else { this.choosingDirectory = true; this.routes.pushPathByName('picker', null) }

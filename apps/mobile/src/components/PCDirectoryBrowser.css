@@ -144,7 +144,7 @@
 .pc-directory-browser__path { margin-inline: var(--page-padding-x); }
 .pc-directory-browser__entries { padding-inline: var(--page-padding-x); }
 .pc-directory-browser__loading { flex: 1; display: grid; place-items: center; }
-.pc-location__loading { position: absolute; inset: 0; display: grid; place-items: center; z-index: 2; background: rgb(255 255 255 / 60%); }
+.pc-location__loading { position: absolute; inset: 0; display: grid; place-items: center; z-index: 2; background: color-mix(in srgb, var(--detail-bg, #fff) 65%, transparent); }
 .pc-directory-browser .pc-session-list__footer { margin-top: auto; }
 .pc-location__row > svg { flex: none; color: var(--adm-color-light); font-size: 16px; }
 form.pc-directory-browser__navigation {

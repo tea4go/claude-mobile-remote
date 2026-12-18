@@ -1,3 +1,5 @@
+import { widePrimary, wideSecondary } from '../components/WideButton'
+import { promptAction } from '@kit.ArkUI'
 import { describeNetworkError, isNetworkOffline, LIST_REFRESH_MS, NETWORK_TIMEOUT_MS, networkToast, OFFLINE_MESSAGE, remainingTimeout, TIMEOUT_MESSAGE, withinNetworkTimeout } from '../protocol/networkTimeout'
 import { findPairingPC, lookupPC, PCAddress } from '../native/pcLookup'
 import { pcInvitation, PCInvitation } from '../protocol/pcInvitation'
@@ -11,7 +13,6 @@ import { nativeLifecycle } from '../native/lifecycle'
 import { webSocket, http } from '@kit.NetworkKit'
 import { debugLog } from '../debug/log'
 import { pcHealthMessage } from '../session/pcHealth'
-import { RectShape, promptAction } from '@kit.ArkUI'
 import { BusinessError } from '@kit.BasicServicesKit'
 import { PRIMARY, SECONDARY } from '../ui/styles'
 import { pasteboard } from '@kit.BasicServicesKit'
@@ -19,8 +20,6 @@ import { decodePairingPayload } from '../protocol/pairing'
 import { BASE_FONT_SIZE_KEY, DEFAULT_BASE_FONT_SIZE, fontBase, fontCaption, fontH1, fontH2, iconSize } from '../ui/typography'
 
 const ACTION_BUTTON_RADIUS = 14
-const PC_TEST_BUTTON_SIZE = 34
-const PC_TEST_BUTTON_RADIUS = 8
 const HOME_POLL_INTERVAL_MS = 5000
 
 export function validPairAddress(value: string): boolean {
@@ -585,14 +584,13 @@ export struct QuickPairForm {
         Button({ type: ButtonType.Normal }) {
           Row({ space: 6 }) {
             Image($r('app.media.test_connect_in_button')).width(iconSize(this.baseFont, 1.1)).height(iconSize(this.baseFont, 1.1))
-            Text('测试连接').fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).fontColor(PRIMARY)
+            Text('测试连接').fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).fontColor($r('app.color.wide_secondary_text'))
           }.alignItems(VerticalAlign.Center)
-        }.width('100%').height(48).border({ width: 1, color: PRIMARY, radius: ACTION_BUTTON_RADIUS })
-          .backgroundColor($r('app.color.surface')).enabled(!this.refreshing && !this.editTesting && (validPairAddress(this.editIP.trim()) || validComputerIP(this.editIP.trim())))
+        }.width('100%').height(48).borderRadius(ACTION_BUTTON_RADIUS).attributeModifier(wideSecondary)
+          .enabled(!this.refreshing && !this.editTesting && (validPairAddress(this.editIP.trim()) || validComputerIP(this.editIP.trim())))
           .onClick(() => this.onRequireAccount(() => this.testEditedAddress()))
           .onAreaChange((_previous: Area, current: Area) => this.onDebugActionsTop(Number(current.globalPosition.y)))
-        Button('确认', { type: ButtonType.Normal }).width('100%').height(48).borderRadius(ACTION_BUTTON_RADIUS).fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium)
-          .backgroundColor($r('app.color.primary_fill')).fontColor(Color.White)
+        Button('确认', { type: ButtonType.Normal }).width('100%').height(48).borderRadius(ACTION_BUTTON_RADIUS).fontSize(fontH2(this.baseFont)).attributeModifier(widePrimary)
           .enabled(!this.editTesting && this.editName.trim().length > 0 && (validPairAddress(this.editIP.trim()) || validComputerIP(this.editIP.trim()))).onClick(() => {
             const ip = this.editIP.trim()
             this.editTesting = true
@@ -608,6 +606,16 @@ export struct QuickPairForm {
   @Builder
   private computerActions(computer: PCGroup): void {
     Row() {
+      Button({ type: ButtonType.Normal }) {
+        if (this.testingPC === computer.key) {
+          LoadingProgress().width(20).height(20).color(PRIMARY)
+        } else {
+          Image($r('app.media.test_connect_in_button')).width(20).height(20)
+        }
+      }.width(54).height('100%').padding(0).borderRadius(0).backgroundColor($r('app.color.surface_subtle'))
+        .accessibilityText('测试连接').onClick(() => {
+          if (!this.refreshing && this.testingPC.length === 0) this.onRequireAccount(() => this.testComputer(computer))
+        })
       Button({ type: ButtonType.Normal }) {
         Image($r('app.media.pc_action_more')).width(18).height(18)
       }.width(54).height('100%').padding(0).borderRadius(0).backgroundColor('#ff8a30').accessibilityText('编辑电脑').onClick(() => {
@@ -646,7 +654,7 @@ export struct QuickPairForm {
       Row({ space: 6 }) {
         Text('IP：' + host).fontSize(fontCaption(this.baseFont)).fontColor(ok ? $r('app.color.success') : $r('app.color.danger'))
           .constraintSize({ maxWidth: '75%' })
-        Button('⧉', { type: ButtonType.Normal }).padding(0).width(32).height(32).fontSize(fontBase(this.baseFont))
+        Button({ type: ButtonType.Normal }) { Image($r('app.media.copy')).width(22).height(22) }.padding(0).width(32).height(32).fontSize(fontBase(this.baseFont))
           .fontColor(PRIMARY).backgroundColor(Color.Transparent).accessibilityText('复制 IP')
           .onClick(() => this.copyIP(host))
         if (this.copyFeedback.length > 0) Text(this.copyFeedback).fontSize(fontCaption(this.baseFont)).fontColor(SECONDARY)
@@ -662,13 +670,13 @@ export struct QuickPairForm {
       Row({ space: 12 }) {
         Text(this.testedName + ' · 连接测试').fontSize(fontH1(this.baseFont)).fontWeight(FontWeight.Medium)
           .layoutWeight(1).maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis })
-        Button('关闭', { type: ButtonType.Normal }).padding(0).height(44).fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium)
-          .fontColor(PRIMARY).backgroundColor(Color.Transparent).onClick(() => { this.resultOpen = false })
+        Button({ type: ButtonType.Normal }) { Image($r('app.media.drawer_close')).width(20).height(20) }
+          .accessibilityText('关闭').padding(0).width(36).height(36).borderRadius(18).backgroundColor($r('app.color.surface')).onClick(() => { this.resultOpen = false })
       }.width('100%').alignItems(VerticalAlign.Center)
       Scroll() {
         this.resultCard(this.testResult, this.testedHost, this.testResultOK)
       }.width('100%').constraintSize({ maxHeight: 200 })
-    }.width('100%').padding({ left: 24, right: 24, top: 16, bottom: 24 })
+    }.width('100%').padding({ left: 16, right: 16, top: 4, bottom: 12 })
   }
 
   @Builder
@@ -735,15 +743,15 @@ export struct QuickPairForm {
   @Builder
   private pairingActions(): void {
     Column({ space: 8 }) {
-      Button('连接', { type: ButtonType.Normal }).fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).fontColor(Color.White).width('100%').height(46).borderRadius(ACTION_BUTTON_RADIUS).backgroundColor($r('app.color.primary_fill')).enabled(!this.disabled && this.phase === 'idle').onClick(() => this.onRequireAccount(() => this.start()))
+      Button('连接', { type: ButtonType.Normal }).fontSize(fontH2(this.baseFont)).attributeModifier(widePrimary).width('100%').height(46).borderRadius(ACTION_BUTTON_RADIUS).enabled(!this.disabled && this.phase === 'idle').onClick(() => this.onRequireAccount(() => this.start()))
         .onAreaChange((_previous: Area, current: Area) => this.onDebugActionsTop(Number(current.globalPosition.y)))
       Button({ type: ButtonType.Normal }) {
         Row({ space: 6 }) {
           Image($r('app.media.pair_scan')).width(iconSize(this.baseFont, 1.05)).height(iconSize(this.baseFont, 1.05))
-          Text('扫描二维码').fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).fontColor(PRIMARY)
+          Text('扫描二维码').fontSize(fontH2(this.baseFont)).fontWeight(FontWeight.Medium).fontColor($r('app.color.wide_secondary_text'))
         }.alignItems(VerticalAlign.Center)
-      }.width('100%').height(46).backgroundColor($r('app.color.surface'))
-        .border({ width: 1, color: PRIMARY, radius: ACTION_BUTTON_RADIUS })
+      }.width('100%').height(46)
+        .borderRadius(ACTION_BUTTON_RADIUS).attributeModifier(wideSecondary)
         .enabled(!this.disabled && this.phase === 'idle')
         .onClick(() => { this.dismissAddressInput(); this.clearTestResult(); this.error = ''; this.onScan() })
     }.width('100%')
@@ -755,9 +763,9 @@ export struct QuickPairForm {
       Button({ type: ButtonType.Normal }) {
         Text('全部电脑').width('100%').textAlign(TextAlign.Start)
           .fontSize(fontH2(this.baseFont)).fontWeight(FontWeight.Medium).fontColor($r('app.color.text'))
-      }.layoutWeight(1).height(44).padding({ left: 10, right: 10 }).borderRadius(12).stateEffect(false)
+      }.layoutWeight(1).height(44).padding(0).borderRadius(0).stateEffect(false)
         .stateStyles({
-          normal: { .backgroundColor(this.computersCollapsed ? $r('app.color.surface_blue') : Color.Transparent) },
+          normal: { .backgroundColor(Color.Transparent) },
           pressed: { .backgroundColor($r('app.color.surface_blue')) }
         })
         .accessibilityDescription(this.computersCollapsed ? '已收起' : '已展开')
@@ -807,7 +815,7 @@ export struct QuickPairForm {
           if (this.computers.length > 0 && !this.computersCollapsed) {
             Refresh({ refreshing: $$this.refreshing }) {
             List() {
-              ListItem() { Text('连接 Claude 会话').fontSize(fontH2(this.baseFont)).fontWeight(FontWeight.Medium).width('100%') }.padding({ top: 26, bottom: 8 })
+              ListItem() { Text('连接 Claude 会话').fontSize(fontH2(this.baseFont)).fontWeight(FontWeight.Medium).width('100%') }.padding({ top: 16, bottom: 12 })
               ListItem() { this.pairingInput() }.padding({ bottom: 10 })
               ListItem() { this.pairingActions() }.padding({ bottom: 24 })
               ListItem() { this.computerHeading() }
@@ -833,24 +841,7 @@ export struct QuickPairForm {
                       if (event.type === TouchType.Down) this.pressedPC = computer.key
                       if (event.type === TouchType.Up || event.type === TouchType.Cancel) this.pressedPC = ''
                     }).onClick(() => this.onSelectPC(computer.key))
-                    Button({ type: ButtonType.Normal }) {
-                      if (this.testingPC === computer.key) {
-                        LoadingProgress().width(20).height(20).color(PRIMARY)
-                      } else {
-                        Image($r('app.media.test_connect_in_button')).width(16).height(16)
-                      }
-                    }.width(PC_TEST_BUTTON_SIZE).height(PC_TEST_BUTTON_SIZE).padding(0)
-                      .border({ width: 1, color: $r('app.color.border'), radius: PC_TEST_BUTTON_RADIUS })
-                      .clipShape(new RectShape({
-                        width: PC_TEST_BUTTON_SIZE, height: PC_TEST_BUTTON_SIZE, radius: PC_TEST_BUTTON_RADIUS
-                      }))
-                      .stateEffect(false)
-                      .stateStyles({ normal: { .backgroundColor($r('app.color.surface_blue')) }, pressed: { .backgroundColor($r('app.color.surface_selected')) } })
-                      .accessibilityText('测试连接')
-                      .onClick(() => {
-                        if (!this.refreshing && this.testingPC.length === 0) this.onRequireAccount(() => this.testComputer(computer))
-                      })
-                  }.width('100%').padding({ left: 10, right: 10, top: 6, bottom: 8 })
+                  }.width('100%').padding({ left: 16, right: 16, top: 8, bottom: 8 })
                     .backgroundColor(this.pressedPC === computer.key ? $r('app.color.surface_blue') : Color.Transparent)
                 }.swipeAction({ end: this.computerActions(computer) }).border({ width: { top: 1 }, color: $r('app.color.border') }).clip(true)
               }, (computer: PCGroup) => computer.key)
@@ -862,11 +853,14 @@ export struct QuickPairForm {
               if (!this.disabled && this.probe === null) this.onRequireAccount(() => this.refreshComputers())
             })
           } else {
-            Text('连接 Claude 会话').fontSize(fontH2(this.baseFont)).fontWeight(FontWeight.Medium).width('100%').margin({ top: 26, bottom: 8 })
-            this.pairingInput()
-            this.pairingActions()
+            Text('连接 Claude 会话').fontSize(fontH2(this.baseFont)).fontWeight(FontWeight.Medium).width('100%').margin({ top: 16, bottom: 12 })
+            Column({ space: 10 }) {
+              this.pairingInput()
+              this.pairingActions()
+            }.width('100%')
             if (this.computers.length > 0) {
-              Column() { this.computerHeading() }.width('100%').padding({ top: 24 })
+              Blank()
+              this.computerHeading()
             }
           }
         }.width('100%').height('100%')
@@ -874,11 +868,11 @@ export struct QuickPairForm {
             if (event.windowY < this.addressTop || event.windowY > this.addressBottom) this.dismissAddressInput()
           })
           .onAppear(() => this.refreshOnEntry())
-          .bindSheet($$this.resultOpen, this.connectionDetails(), { height: SheetSize.FIT_CONTENT, showClose: false, dragBar: false })
+          .bindSheet($$this.resultOpen, this.connectionDetails(), { detents: [SheetSize.FIT_CONTENT, SheetSize.LARGE], showClose: false, dragBar: true, backgroundColor: $r('app.color.drawer'), maskColor: $r('app.color.drawer_mask') })
         if (this.error.length > 0 && this.phase === 'idle') {
           this.pairingFeedback(this.error, false, false)
         } else if (this.testResult.length > 0) {
-          this.pairingFeedback(this.testedName + '：' + (this.testResultOK ? '连接成功' : '连接失败'), true, false)
+          this.pairingFeedback(this.testResultOK ? this.testedName + '：连接成功' : 'PC 探测失败', true, false)
         } else if (this.projectCwd.length > 0 && !this.projectNoticeDismissed) {
           this.pairingFeedback('请扫描目标电脑和目录下新会话的配对码：\n' +
             [this.projectPC, this.projectCwd].filter((value: string) => value.length > 0).join('\n'), false, true)

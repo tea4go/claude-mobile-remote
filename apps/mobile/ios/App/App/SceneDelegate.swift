@@ -2,6 +2,12 @@ import UIKit
 import WebKit
 import Capacitor
 
+private let appAdaptiveBackground = UIColor { trait in
+    trait.userInterfaceStyle == .dark
+        ? UIColor(red: 27 / 255, green: 27 / 255, blue: 27 / 255, alpha: 1)
+        : UIColor(red: 248 / 255, green: 248 / 255, blue: 248 / 255, alpha: 1)
+}
+
 // Capacitor 使用 WebView 自身作为根视图。用全屏容器承载它，才能让
 // 系统键盘布局指南驱动 WebView 底边，而不缩小控制器或暴露窗口底板。
 class KeyboardAwareBridgeViewController: CAPBridgeViewController {
@@ -32,7 +38,9 @@ class KeyboardAwareBridgeViewController: CAPBridgeViewController {
         )
 
         let container = UIView(frame: view.bounds)
-        container.backgroundColor = UIColor(red: 250 / 255, green: 251 / 255, blue: 253 / 255, alpha: 1)
+        container.backgroundColor = appAdaptiveBackground
+        webView.backgroundColor = appAdaptiveBackground
+        webView.scrollView.backgroundColor = appAdaptiveBackground
         webView.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(webView)
         view = container
@@ -83,7 +91,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard let windowScene = scene as? UIWindowScene else { return }
 
         window = UIWindow(windowScene: windowScene)
-        window?.backgroundColor = UIColor(red: 250 / 255, green: 251 / 255, blue: 253 / 255, alpha: 1)
+        window?.backgroundColor = appAdaptiveBackground
         window?.rootViewController = KeyboardAwareBridgeViewController()
         window?.makeKeyAndVisible()
 

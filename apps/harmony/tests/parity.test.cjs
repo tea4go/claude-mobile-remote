@@ -1571,3 +1571,53 @@ test('tool row uses host summary before full first preview line', () => {
   assert.equal(title({ ...tool, toolName: 'Read', titleSummary: '/path/file' }), 'Read · /path/file')
   assert.equal(title({ ...tool, titleSummary: '', preview: 'a'.repeat(60) }), 'Bash · ' + 'a'.repeat(60))
 })
+
+test('wide actions resolve both themes and preserve destructive controls', () => {
+  const read = file => fs.readFileSync(path.join(root, file), 'utf8')
+  const style = read('components/WideButton.ets')
+  for (const mode of ['base', 'dark']) {
+    const colors = JSON.parse(read('../resources/' + mode + '/element/color.json')).color
+    for (const [, name] of style.matchAll(/app\.color\.(wide_\w+)/g)) {
+      assert.equal(colors.filter(c => c.name === name).length, 1, mode + '/' + name)
+    }
+  }
+  assert.match(style, /applyPressedAttribute[\s\S]*wide_pressed.*wide_secondary_pressed/)
+  const actions = ['pages/QuickPairForm.ets', 'pages/PCCatalogPage.ets', 'components/PendingSummary.ets'].map(read).join('\n')
+  for (const label of ['连接', '确认', '使用这个目录', '＋ 新建会话', '本次允许', '提交回答']) {
+    assert.ok(actions.split('\n').some(line => line.includes("Button('" + label + "'") && line.includes('attributeModifier(widePrimary)')), label)
+  }
+  for (const label of ['扫描二维码', '测试连接', '本会话允许']) {
+    assert.match(actions.split("'" + label + "'")[1].split('.enabled(')[0], /attributeModifier\(wideSecondary\)/)
+  }
+  assert.match(actions, /Button\('拒绝'.*app\.color\.danger/)
+})
+
+test('outline icons keep their SVG strokes and theme-specific interiors', () => {
+  const sources = ['components', 'pages'].flatMap(dir => fs.readdirSync(path.join(root, dir))
+    .filter(file => file.endsWith('.ets')).map(file => fs.readFileSync(path.join(root, dir, file), 'utf8'))).join('\n')
+  for (const icon of ['nav_back', 'copy', 'directory_expand', 'directory_collapse', 'test_connect_in_button',
+    'pair_scan', 'drawer_close', 'setting', 'list_group', 'composer_send']) {
+    assert.doesNotMatch(sources, new RegExp('app\\.media\\.' + icon + "'[^\\n]*\\.fillColor"))
+    for (const theme of ['base', 'dark']) {
+      const svg = fs.readFileSync(path.join(root, '../resources', theme, 'media', icon + '.svg'), 'utf8')
+      assert.match(svg, /stroke="#[0-9a-f]{6}"/i, icon)
+      assert.doesNotMatch(svg, /currentColor/)
+      if (icon.startsWith('directory_')) assert.ok(svg.includes(theme === 'base' ? '#F8F8F8' : '#1B1B1B'))
+    }
+  }
+})
+
+test('catalog groups swipe rows and settings share outlined selection colors', () => {
+  const read = file => fs.readFileSync(path.join(root, file), 'utf8')
+  const group = read('pages/PCCatalogPage.ets').split('ListItemGroup({ header: this.header(project.path) })')[1].split('}, (project: Project)')[0]
+  assert.match(group, /swipeAction[\s\S]*topLeft: index === 0[\s\S]*bottomLeft: index \+ 1 === project.sessions[\s\S]*session_divider/)
+  assert.doesNotMatch(group, /margin\(\{ top:/)
+  const status = read('components/StatusBar.ets')
+  assert.match(status, /Row\(\{ space: 10 \}\) \{\s*this.statusRow\('电脑连接'.*\s*this.statusRow\('会话状态'/)
+  assert.match(status, /Circle\(\).*tagColor/)
+  for (const [file, count] of [['pages/SessionPage.ets', 2], ['components/PendingSummary.ets', 1]]) {
+    for (const key of ['selection_bg', 'selection_border', 'selection_text']) {
+      assert.equal(read(file).split('app.color.' + key).length - 1, count)
+    }
+  }
+})

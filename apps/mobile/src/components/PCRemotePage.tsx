@@ -974,6 +974,7 @@ export function PCRemotePage({ foregroundEvents, invitation, savedGrant, native,
     const tone = invalid || (connection && (protocolError || (synced && live.sessionStatus === 'failed'))) ? '#c83232'
       : !connection || notice === '正在加载会话历史…' ? '#68748a' : '#b45d00'
     return renderPage(<SessionDetail liveProcessWindow pc={{ name, address, directory: target.directory,
+      pcOS: "token" in credential.current ? credential.current.pcOS : savedGrant?.pcOS,
       readOnly, connection: !connection ? refreshing && !attempt.silent ? authenticating ? '认证中' : '连接中' : '已断开'
         : protocolError || failed ? '已断开' : synced || readOnly ? '已连接' : '订阅中' }} modelServices={synced && connection?.modelServices && <PCModelServices connection={connection} directory={target.directory} sessionId={target.sessionId} />} loadToolDetail={loadToolDetail} dynamicInputStatus key={target.sessionId}
       record={{ sessionId: target.sessionId, name: target.title || target.sessionId, wsUrl: invitation.wsUrl,

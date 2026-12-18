@@ -1,3 +1,4 @@
+import { DragDrawer } from '../components/DragDrawer'
 import { AnimatorResult } from '@ohos.animator'
 import { openAppPrivacyPolicy } from '../native/privacy'
 import { formatActivityTime } from '../ui/activityTime'
@@ -90,6 +91,7 @@ export struct SessionListPage {
   onSelectPC: (key: string) => void = () => {}
   @State private groups: Array<PCGroup> = []
   @State private collapsed: Array<string> = []
+  @State private filterHeight: number = 720
   @State private filterOpen: boolean = false
   @State private filterIndex: number = 0
   private readonly listSource: ProjectListDataSource = new ProjectListDataSource()
@@ -391,7 +393,7 @@ export struct SessionListPage {
                         .wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis }).constraintSize({ maxWidth: 120 })
                       Row({ space: 4 }) {
                         Circle().width(5).height(5).fill(row.pcStatus === 'connecting' ? '#c88a27' : row.pcStatus === 'connected' ? $r('app.color.badge_success_text') : SECONDARY)
-                        Text(row.pcStatus === 'connecting' ? '连接中' : row.pcStatus === 'connected' ? '已连接' : '暂未连接').fontSize(fontCaption(this.baseFont)).fontWeight(FontWeight.Medium)
+                        Text(row.pcStatus === 'connecting' ? '连接中' : row.pcStatus === 'connected' ? '已连接' : '未连接').fontSize(fontCaption(this.baseFont)).fontWeight(FontWeight.Medium)
                           .fontColor(row.pcStatus === 'connecting' ? $r('app.color.warning') : row.pcStatus === 'connected' ? $r('app.color.badge_success_text') : SECONDARY)
                       }.padding({ left: 8, right: 8, top: 3, bottom: 3 }).alignItems(VerticalAlign.Center)
                         .backgroundColor(row.pcStatus === 'connecting' ? $r('app.color.surface_warning') : row.pcStatus === 'connected' ? $r('app.color.badge_success_surface') : $r('app.color.surface_subtle'))
@@ -440,24 +442,26 @@ export struct SessionListPage {
       }
     }.width('100%').height('100%').backgroundColor(PAGE_BACKGROUND)
     if (this.filterOpen) {
-      Column().width('100%').height('100%').backgroundColor('#66000000').onClick(() => { this.filterOpen = false })
-      Column({ space: 8 }) {
-        Row() {
-          Button('取消', { type: ButtonType.Normal }).height(44).fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).fontColor(SECONDARY).backgroundColor(Color.Transparent).onClick(() => { this.filterOpen = false })
-          Text('选择电脑').fontSize(fontH1(this.baseFont)).fontWeight(FontWeight.Medium).layoutWeight(1).textAlign(TextAlign.Center)
-          Button('确定', { type: ButtonType.Normal }).height(44).fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).fontColor(PRIMARY).backgroundColor(Color.Transparent).onClick(() => {
-            const pc = this.groups[this.filterIndex - 1]
-            this.onSelectPC(this.filterIndex === 0 || pc === undefined ? 'all' : pc.key)
-            this.filterOpen = false
-          })
-        }.width('100%')
-        TextPicker({ range: ['全部电脑'].concat(this.groups.map((pc: PCGroup) => pc.label)), selected: this.filterIndex })
-          .width('100%').height(200).onChange((_value: string | string[], index: number | number[]) => {
-            this.filterIndex = typeof index === 'number' ? index : index[0]
-          })
-      }.padding(16).width('100%').backgroundColor($r('app.color.surface')).borderRadius({ topLeft: 24, topRight: 24 })
+      Column().width('100%').height('100%').backgroundColor($r('app.color.drawer_mask')).onClick(() => { this.filterOpen = false })
+      DragDrawer({ available: this.filterHeight, onClose: () => { this.filterOpen = false } }) {
+        Column({ space: 8 }) {
+          Row() {
+            Button('取消', { type: ButtonType.Normal }).height(44).fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).fontColor(SECONDARY).backgroundColor(Color.Transparent).onClick(() => { this.filterOpen = false })
+            Text('选择电脑').fontSize(fontH1(this.baseFont)).fontWeight(FontWeight.Medium).layoutWeight(1).textAlign(TextAlign.Center)
+            Button('确定', { type: ButtonType.Normal }).height(44).fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).fontColor(PRIMARY).backgroundColor(Color.Transparent).onClick(() => {
+              const pc = this.groups[this.filterIndex - 1]
+              this.onSelectPC(this.filterIndex === 0 || pc === undefined ? 'all' : pc.key)
+              this.filterOpen = false
+            })
+          }.width('100%')
+          TextPicker({ range: ['全部电脑'].concat(this.groups.map((pc: PCGroup) => pc.label)), selected: this.filterIndex })
+            .width('100%').height(200).onChange((_value: string | string[], index: number | number[]) => {
+              this.filterIndex = typeof index === 'number' ? index : index[0]
+            })
+        }.padding({ left: 16, right: 16, bottom: 12 }).width('100%').backgroundColor($r('app.color.drawer')).borderRadius({ topLeft: 24, topRight: 24 })
+      }
     }
-    }.width('100%').height('100%').parallelGesture(PanGesture({ direction: PanDirection.Right, distance: 12 })
+    }.width('100%').height('100%').onAreaChange((_old: Area, area: Area) => { this.filterHeight = Number(area.height) }).parallelGesture(PanGesture({ direction: PanDirection.Right, distance: 12 })
       .onActionStart((event: GestureEvent) => {
         this.beganAtEdge = event.fingerList.length > 0 && event.fingerList[0].localX - event.offsetX <= 24
       }).onActionEnd((event: GestureEvent) => {

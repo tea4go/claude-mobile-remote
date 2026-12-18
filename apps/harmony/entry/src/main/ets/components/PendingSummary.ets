@@ -1,3 +1,4 @@
+import { widePrimary, wideSecondary } from './WideButton'
 import type {
   AskUserQuestionPendingAction,
   Question,
@@ -46,7 +47,7 @@ function toggleMultiSelect(values: Array<string>, label: string): Array<string> 
 }
 
 function optionBackground(selected: boolean): Resource {
-  return selected ? $r('app.color.surface_blue') : $r('app.color.page_bg')
+  return selected ? $r('app.color.selection_bg') : $r('app.color.page_bg')
 }
 
 @Component
@@ -126,21 +127,21 @@ export struct PendingSummary {
       }
 
       Column({ space: 8 }) {
-        Button('本次允许', { type: ButtonType.Normal }).width('100%').height(46).fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).fontColor(Color.White).backgroundColor($r('app.color.primary_fill')).borderRadius(12)
+        Button('本次允许', { type: ButtonType.Normal }).width('100%').height(46).fontSize(fontH2(this.baseFont)).attributeModifier(widePrimary).borderRadius(12)
           .enabled(this.actionEnabled)
           .onClick(() => {
             this.onAllowOnce()
           })
 
         if (action.allowSessionAvailable) {
-          Button('本会话允许', { type: ButtonType.Normal }).width('100%').height(46).fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).fontColor($r('app.color.primary')).backgroundColor(Color.Transparent).border({ width: 1, color: $r('app.color.primary'), radius: 12 })
+          Button('本会话允许', { type: ButtonType.Normal }).width('100%').height(46).fontSize(fontH2(this.baseFont)).attributeModifier(wideSecondary).borderRadius(12)
             .enabled(this.actionEnabled)
             .onClick(() => {
               this.onAllowSession()
             })
         }
 
-        Button('拒绝', { type: ButtonType.Normal }).width('100%').height(46).fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).fontColor($r('app.color.danger')).backgroundColor(Color.Transparent).border({ width: 1, color: $r('app.color.danger'), radius: 12 })
+        Button('拒绝', { type: ButtonType.Normal }).width('100%').height(46).fontSize(fontH2(this.baseFont)).fontWeight(FontWeight.Medium).fontColor($r('app.color.danger')).backgroundColor(Color.Transparent).border({ width: 1, color: $r('app.color.danger'), radius: 12 })
           .enabled(this.actionEnabled)
           .onClick(() => {
             this.onDeny()
@@ -153,7 +154,7 @@ export struct PendingSummary {
 
   @Builder
   private buildQuestion(question: Question): void {
-    Column({ space: 6 }) {
+    Column({ space: 8 }) {
       Text(question.question)
         .fontSize(fontH2(this.baseFont)).fontWeight(FontWeight.Medium).padding({ bottom: 4 })
         .width('100%')
@@ -173,21 +174,22 @@ export struct PendingSummary {
         ForEach(question.options, (option: QuestionOption, index: number) => {
           Row({ space: 10 }) {
             Text(question.multiSelect ? (this.optionSelected(question.questionId, option.label) ? '✓' : '') : String(index + 1))
-              .fontSize(fontCaption(this.baseFont)).fontWeight(FontWeight.Medium).width(24).height(24).textAlign(TextAlign.Center).margin({ top: 4 })
-              .fontColor(this.optionSelected(question.questionId, option.label) ? Color.White : $r('app.color.text'))
+              .fontSize(fontCaption(this.baseFont)).fontWeight(FontWeight.Medium).width(24).height(24).textAlign(TextAlign.Center)
+              .fontColor(this.optionSelected(question.questionId, option.label) ? $r('app.color.on_primary') : $r('app.color.text'))
               .backgroundColor(this.optionSelected(question.questionId, option.label) ? $r('app.color.primary_fill') : question.multiSelect ? $r('app.color.surface') : $r('app.color.surface_subtle'))
               .border({ width: question.multiSelect ? 1 : 0, color: $r('app.color.border'), radius: 6 })
             Column({ space: 4 }) {
-              Text(option.label).fontSize(fontBase(this.baseFont)).lineHeight(`${Math.round(clampBaseFontSize(this.baseFont) * 1.5)}vp`).fontWeight(FontWeight.Medium).width('100%')
+              Text(option.label).fontColor(this.optionSelected(question.questionId, option.label) ? $r('app.color.selection_text') : $r('app.color.text'))
+                .fontSize(fontBase(this.baseFont)).lineHeight(`${Math.round(clampBaseFontSize(this.baseFont) * 1.5)}vp`).fontWeight(FontWeight.Medium).width('100%')
               if (option.description.length > 0) { Text(option.description).fontSize(fontSub(this.baseFont)).opacity(0.7).width('100%') }
             }.layoutWeight(1).alignItems(HorizontalAlign.Start)
           }
-          .padding(10)
+          .padding({ left: 12, right: 12, top: 8, bottom: 8 })
           .width('100%')
           .alignItems(VerticalAlign.Top)
           .backgroundColor(optionBackground(this.optionSelected(question.questionId, option.label)))
           .border(this.optionSelected(question.questionId, option.label)
-            ? { width: 1, radius: 10, color: $r('app.color.primary') }
+            ? { width: 1, radius: 12, color: $r('app.color.selection_border') }
             : {
               width: { bottom: index < question.options.length - 1 && !this.optionSelected(question.questionId, question.options[index + 1].label) ? 1 : 0 },
               radius: 0,
@@ -238,7 +240,7 @@ export struct PendingSummary {
           }, (question: Question) => question.questionId)
 
           if (this.showSubmit) {
-          Button('提交回答', { type: ButtonType.Normal }).width('100%').height(46).fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).fontColor($r('app.color.primary')).backgroundColor(Color.Transparent).border({ width: 1, color: $r('app.color.primary'), radius: 12 })
+          Button('提交回答', { type: ButtonType.Normal }).width('100%').height(46).fontSize(fontH2(this.baseFont)).attributeModifier(widePrimary).borderRadius(12)
             .enabled(this.actionEnabled && this.answersReady)
             .onClick(() => {
               this.onSubmitAnswers()

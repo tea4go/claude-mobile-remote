@@ -1209,3 +1209,20 @@ test('decodePCSnapshot tolerates long sessionTitle, multiline titleSummary, and 
   assert.equal(snap.turn.display.items[0].block.toolName, 'Bash')
   assert.equal(snap.turn.display.items[1].text, '写入操作没有执行成功')
 })
+
+test('drawer accepts the grabber and title row, leaving content scrolling alone', () => {
+  const { startsOnDrawerHeader } = loader()('ui/drawerDrag')
+  for (const y of [0, 10, 32, 64]) assert.equal(startsOnDrawerHeader(y), true)
+  for (const y of [-1, 65, 160]) assert.equal(startsOnDrawerHeader(y), false)
+})
+
+test('drawer consumes expanded height before allowing a downward dismissal', () => {
+  const { drawerDestination } = loader()('ui/drawerDrag')
+  assert.equal(drawerDestination(-55, false, 0), 'collapse')
+  assert.equal(drawerDestination(-56, false, 0), 'expand')
+  assert.equal(drawerDestination(30, true, 320), 'expand')
+  assert.equal(drawerDestination(100, true, 320), 'collapse')
+  assert.equal(drawerDestination(391, true, 320), 'collapse')
+  assert.equal(drawerDestination(392, true, 320), 'dismiss')
+  assert.equal(drawerDestination(72, false, 0), 'dismiss')
+})

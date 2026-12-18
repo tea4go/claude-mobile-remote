@@ -1,6 +1,7 @@
 import { networkToast, isMobilePlatform, networkReason } from '../protocol/networkBudget'
 import { useEffect, useRef, useState } from 'react'
 import { Button, Toast } from 'antd-mobile'
+import { CloseOutline } from 'antd-mobile-icons'
 import type { PCRemoteConnection } from '../protocol/pcRemote'
 import BottomDrawer from './BottomDrawer'
 import SessionIcon from './SessionIcon'
@@ -73,9 +74,10 @@ export default function PCModelServices({ connection, directory, sessionId }: {
       <SessionIcon name="chooseModel" size={20} />
     </Button>
     <BottomDrawer visible={open} compact onMaskClick={() => setOpen(false)}>
-      <div className="model-services-header">
-        <strong className="model-services-title">模型服务</strong>
-        <Button size="mini" fill="none" aria-label="刷新模型服务" disabled={saving || loading} onClick={() => refresh(n => n + 1)}>刷新</Button>
+      <div className="mobile-sheet-header mobile-sheet-header--bordered">
+        <h3 className="mobile-sheet-title">模型服务</h3>
+        <Button size="mini" fill="none" className="model-services-refresh" aria-label="刷新模型服务" disabled={saving || loading} onClick={() => refresh(n => n + 1)}>刷新</Button>
+        <button type="button" className="mobile-sheet-close" aria-label="关闭" onClick={() => setOpen(false)}><CloseOutline aria-hidden="true" /></button>
       </div>
       <div className="model-services-list">
         {error !== '' && <p role="alert" className="model-services-status">{error}</p>}

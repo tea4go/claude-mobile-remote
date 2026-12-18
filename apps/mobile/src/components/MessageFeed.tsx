@@ -1,7 +1,7 @@
 import './PendingActionCard.css'
 import CopyTextButton from './CopyTextButton'
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { ImageViewer, Tag, Toast } from 'antd-mobile'
+import { ImageViewer, Toast } from 'antd-mobile'
 import MessageMarkdown from './MessageMarkdown'
 import { ActivityConnected } from './activityConnection'
 import ActivityGroup, { ActivitySummary, type Activity } from './ActivityGroup'
@@ -183,13 +183,15 @@ function ClaudeMeta({ text, model, provider, at }: { text: string; model?: strin
   const details = [provider, model].filter(Boolean).join(' · ')
   if (!text && details === '' && time === '') return null
   return <div className="reply-meta reply-meta--claude">
-    {text && <CopyTextButton icon label="复制回复" text={text} />}
-    {(details || time) && <span className="reply-meta-details" style={{ fontSize: FONT_SIZE_COMPACT }}>
-      {details && <span title={details}>{details}</span>}
-      {details && time && ' · '}
-      {time && <time dateTime={at}>{time}</time>}
-    </span>}
     <span className="reply-meta-ai">内容均由AI生成，仅供参考</span>
+    <div className="reply-meta__row">
+      {text && <CopyTextButton icon label="复制回复" text={text} />}
+      {(details || time) && <span className="reply-meta-details" style={{ fontSize: FONT_SIZE_COMPACT }}>
+        {details && <span title={details}>{details}</span>}
+        {details && time && ' · '}
+        {time && <time dateTime={at}>{time}</time>}
+      </span>}
+    </div>
   </div>
 }
 
@@ -383,7 +385,7 @@ export default function MessageFeed({ liveProcessWindow, messages, historyIds, s
         ) : view.collapsed ? (
           <div data-testid="turn-panel" style={TURN_PANEL_STYLE}>
             <div style={{ padding: '4px 0' }}>{steps(turnItem, 'inline')}</div>
-            {view.textIndices.length > 0 && view.textIndices[0] !== view.finalIndex && <div style={{ height: 1, background: '#e8eef6' }} />}
+            {view.textIndices.length > 0 && view.textIndices[0] !== view.finalIndex && <div style={{ height: 1, background: 'var(--divider-color, #e8eef6)' }} />}
             {view.textIndices.map(textIndex => {
               const entry = displayItems[textIndex]
               if (entry?.kind !== 'message' || entry.message.kind !== 'claude' || entry.message.text === '') return null
@@ -405,7 +407,7 @@ export default function MessageFeed({ liveProcessWindow, messages, historyIds, s
           const entry = displayItems[i]
           return entry.kind === 'message' && entry.message.kind === 'claude' ? [entry.message.text] : []
         }).join('\n\n')} model={message.model} provider={message.provider} at={message.messageAt} />}
-        {message?.status === 'cancelled' && <Tag color="warning">已取消</Tag>}
+        {message?.status === 'cancelled' && <span className="status-tag status-tag--warning">已取消</span>}
         {message?.status === 'failed' && message.error !== null && (
           <div style={{ fontSize: FONT_SIZE_COMPACT, color: '#e00' }}>Turn 失败：{message.error.message}</div>
         )}
@@ -504,7 +506,7 @@ export default function MessageFeed({ liveProcessWindow, messages, historyIds, s
             {message.text !== '' && <ClaudeReply text={message.text} />}
             <ClaudeMeta text={message.text} model={message.model} provider={message.provider} at={message.messageAt} />
             {/* 取消生效与“已请求取消”必须可区分（B2 §7）：此标记只在终态出现。 */}
-            {message.status === 'cancelled' && <Tag color="warning">已取消</Tag>}
+            {message.status === 'cancelled' && <span className="status-tag status-tag--warning">已取消</span>}
             {message.status === 'failed' && message.error !== null && (
               <div style={{ fontSize: FONT_SIZE_COMPACT, color: '#e00' }}>Turn 失败：{message.error.message}</div>
             )}

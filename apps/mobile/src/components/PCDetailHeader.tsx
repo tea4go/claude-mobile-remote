@@ -4,8 +4,14 @@ import type { MobileState } from '../session/reducer'
 import type { PermissionMode } from '../protocol/types'
 import BottomDrawer from './BottomDrawer'
 import MiddleEllipsisPath from './MiddleEllipsisPath'
+import SessionIcon from './SessionIcon'
 import { PERMISSION_OPTIONS } from './ui'
 import monitor from '../assets/icons/svgs/session_status.svg?raw'
+import macLight from '../assets/icons/svgs/system/mac-light.svg'
+import macDark from '../assets/icons/svgs/system/mac-dark.svg'
+import otherLight from '../assets/icons/svgs/system/other-light.svg'
+import otherDark from '../assets/icons/svgs/system/other-dark.svg'
+import windows from '../assets/icons/svgs/system/windows.svg'
 
 const monitorIcon = (color: string) => 'data:image/svg+xml,' + encodeURIComponent(monitor.replace('#DE0D0D', color))
 const icons = { online: monitorIcon('#34b46d'), pending: monitorIcon('#e39b21'), offline: monitorIcon('#de0d0d') }
@@ -14,8 +20,32 @@ export interface PCInfo {
   name: string
   address: string
   directory: string
+  pcOS?: string
   connection: '连接中' | '认证中' | '订阅中' | '已连接' | '已断开'
   readOnly: boolean
+}
+
+type StatusTone = 'default' | 'success' | 'warning' | 'danger' | 'info'
+
+function connectionTone(connection: PCInfo['connection']): StatusTone {
+  if (connection === '已连接') return 'success'
+  if (connection === '已断开') return 'default'
+  return 'warning'
+}
+
+function sessionTone(label: string): StatusTone {
+  switch (label) {
+    case '已完成': return 'success'
+    case '运行中':
+    case '正在执行子任务': return 'info'
+    case '启动中':
+    case '等待中':
+    case '已取消': return 'warning'
+    case '会话失败':
+    case '本轮失败':
+    case '已中断': return 'danger'
+    default: return 'default'
+  }
 }
 
 function sessionLabel(pc: PCInfo, state: MobileState) {
@@ -50,6 +80,11 @@ export default function PCDetailHeader({ pc, state, onMode, notice, onReconnect 
   const [open, setOpen] = useState(false)
   const failed = pc.connection === '已断开' || state.sessionStatus === 'failed' || state.sessionStatus === 'stopped'
   const close = () => setOpen(false)
+  const mac = pc.pcOS === 'darwin'
+  const isWindows = pc.pcOS === 'windows'
+  const statusText = sessionLabel(pc, state)
+  const connTone = connectionTone(pc.connection)
+  const sessTone = sessionTone(statusText)
   return <>
     <button className="pc-detail-status" aria-expanded={open} onClick={() => setOpen(true)}>
       <img alt="" width="18" height="18" src={pc.connection === '已连接' ? icons.online : pc.connection === '已断开' ? icons.offline : icons.pending} />
@@ -62,11 +97,20 @@ export default function PCDetailHeader({ pc, state, onMode, notice, onReconnect 
         <button type="button" className="mobile-sheet-close" aria-label="关闭" onClick={close}><CloseOutline aria-hidden="true" /></button>
       </div>
       <section className="pc-detail-info">
-        <div><strong>{pc.name}</strong> · {pc.address}
-        <p>{pc.directory}</p></div>
+        <div className="pc-detail-info__host">
+          <div className="pc-detail-info__host-row">
+            <span className="pc-detail-info__pc-icon" aria-hidden="true">{pc.pcOS ? <picture>
+              {!isWindows && <source media="(prefers-color-scheme: dark)" srcSet={mac ? macDark : otherDark} />}
+              <img width="20" height="20" alt="" src={isWindows ? windows : mac ? macLight : otherLight} />
+            </picture> : <SessionIcon name="pc" size={20} />}</span>
+            <strong>{pc.name}</strong>
+            {pc.address && <><span className="pc-detail-info__sep" aria-hidden="true">·</span><small>{pc.address}</small></>}
+          </div>
+          <p>{pc.directory}</p>
+        </div>
         <dl>
-          <div><dt>电脑连接</dt><dd>{pc.connection}</dd></div>
-          <div><dt>会话状态</dt><dd>{sessionLabel(pc, state)}</dd></div>
+          <div><dt>电脑连接</dt><dd><span className={`status-tag${connTone !== 'default' ? ` status-tag--${connTone}` : ''}`}>{pc.connection}</span></dd></div>
+          <div><dt>会话状态</dt><dd><span className={`status-tag${sessTone !== 'default' ? ` status-tag--${sessTone}` : ''}`}>{statusText}</span></dd></div>
         </dl>
         {notice || failed ? <div>
           {notice || state.sessionError?.message || state.lastError?.message || '连接已断开，请重新连接电脑'}

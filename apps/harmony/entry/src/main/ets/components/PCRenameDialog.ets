@@ -30,7 +30,7 @@ export struct PCRenameDialog {
           .backgroundColor($r('app.color.surface')).fontColor($r('app.color.text')).onClick(() => this.onCancel())
         Button('保存', { type: ButtonType.Normal }).layoutWeight(1).height(44).borderRadius(8)
           .fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium)
-          .backgroundColor($r('app.color.primary_fill')).fontColor(Color.White)
+          .backgroundColor($r('app.color.primary_fill')).fontColor($r('app.color.on_primary'))
           .enabled(!!this.title.trim()).onClick(() => this.onSave())
       }.width('100%')
     }.padding(24).width('90%').backgroundColor($r('app.color.surface')).borderRadius(18)

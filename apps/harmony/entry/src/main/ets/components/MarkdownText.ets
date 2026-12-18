@@ -196,7 +196,7 @@ export struct MarkdownText {
             .fontStyle(part.italic ? FontStyle.Italic : FontStyle.Normal)
             .fontFamily(part.code ? 'monospace' : 'sans-serif').fontSize(`${size}vp`)
             .fontColor(this.onAccent ? Color.White : $r('app.color.text'))
-            .textBackgroundStyle({ color: part.code ? (this.onAccent ? '#153e85' : $r('app.color.surface_subtle')) : Color.Transparent, radius: 4 })
+            .textBackgroundStyle({ color: part.code ? (this.onAccent ? '#333333' : $r('app.color.surface_subtle')) : Color.Transparent, radius: 4 })
             .decoration({ type: part.strike ? TextDecorationType.LineThrough : TextDecorationType.None })
         }
       }, (part: InlineText, index: number) => `${index}-${JSON.stringify(part)}`)
@@ -216,7 +216,7 @@ export struct MarkdownText {
           }.padding(10)
         }.id(this.selection.clipId(index)).scrollable(ScrollDirection.Horizontal).width('100%').align(Alignment.TopStart)
           .onScroll(() => messageSelection.refresh())
-      }.width('100%').backgroundColor(this.onAccent ? '#153e85' : $r('app.color.surface_subtle')).border({ width: 1, color: $r('app.color.border') }).borderRadius(6).clip(true)
+      }.width('100%').backgroundColor(this.onAccent ? '#333333' : $r('app.color.surface_subtle')).border({ width: 1, color: $r('app.color.border') }).borderRadius(6).clip(true)
     } else if (block.kind === 'table') {
       Scroll(this.scrollFor(index)) {
         Column() {
@@ -225,7 +225,7 @@ export struct MarkdownText {
               ForEach(row, (cell: string, column: number) => {
                 Column() { this.inline(cell, index, clampBaseFontSize(this.baseFont), rowIndex === 0, block.alignments[column], rowIndex, column) }
                   .width(this.tableWidths.get(block)?.[column] ?? 180).padding({ left: 8, right: 8, top: 5, bottom: 5 }).border({ width: 0.5, color: $r('app.color.border') })
-                  .backgroundColor(this.onAccent ? (rowIndex === 0 ? '#153e85' : Color.Transparent) : (rowIndex === 0 ? $r('app.color.surface_subtle') : $r('app.color.surface')))
+                  .backgroundColor(this.onAccent ? (rowIndex === 0 ? '#333333' : Color.Transparent) : (rowIndex === 0 ? $r('app.color.surface_subtle') : $r('app.color.surface')))
               }, (cell: string, index: number) => `${index}-${cell}`)
             }.alignItems(VerticalAlign.Top)
           }, (row: Array<string>, index: number) => `${index}-${JSON.stringify(row)}`)
@@ -243,8 +243,8 @@ export struct MarkdownText {
   @Builder
   private selectionHandle(edge: string, handle: SelectionHandle) {
     Stack({ alignContent: Alignment.TopStart }) {
-      Rect().width(2).height(handle.bottom - handle.top).fill('#1677ff').position({ x: 21, y: 12 }).hitTestBehavior(HitTestMode.None)
-      Circle().width(10).height(10).fill('#1677ff').position({ x: 17, y: edge === 'start' ? 3 : handle.bottom - handle.top + 11 }).hitTestBehavior(HitTestMode.None)
+      Rect().width(2).height(handle.bottom - handle.top).fill($r('app.color.primary')).position({ x: 21, y: 12 }).hitTestBehavior(HitTestMode.None)
+      Circle().width(10).height(10).fill($r('app.color.primary')).position({ x: 17, y: edge === 'start' ? 3 : handle.bottom - handle.top + 11 }).hitTestBehavior(HitTestMode.None)
     }.width(44).height(Math.max(44, handle.bottom - handle.top + 24)).backgroundColor(Color.Transparent)
       .position({ x: handle.x - 22, y: handle.top - 12 })
       .accessibilityText(edge === 'start' ? '调整选区起点' : '调整选区终点')

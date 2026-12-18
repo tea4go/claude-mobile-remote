@@ -1,5 +1,5 @@
 import type { ErrorInfo } from '../protocol/types'
-import { BASE_FONT_SIZE_KEY, DEFAULT_BASE_FONT_SIZE, fontBase } from '../ui/typography'
+import { BASE_FONT_SIZE_KEY, DEFAULT_BASE_FONT_SIZE, fontBase, fontCaption } from '../ui/typography'
 import {
   ConnectionStage, hasRunningSubagents,
   createInitialHarmonySessionState,
@@ -92,11 +92,47 @@ export struct StatusBar {
     if (status === 'cancelled') return '已取消'
     return '空闲'
   }
+  private tagColor(value: string, background: boolean): Resource {
+    switch (value) {
+      case '已连接':
+      case '已完成':
+        return background ? $r('app.color.badge_success_surface') : $r('app.color.badge_success_text')
+      case '运行中':
+      case '正在执行子任务':
+        return background ? $r('app.color.info_bg') : $r('app.color.info_text')
+      case '等待中':
+      case '已取消':
+      case '启动中':
+      case '连接中':
+      case '认证中':
+      case '订阅中':
+        return background ? $r('app.color.surface_warning') : $r('app.color.warning')
+      case '会话失败':
+      case '本轮失败':
+      case '已中断':
+        return background ? $r('app.color.surface_danger') : $r('app.color.danger')
+      default:
+        return background ? $r('app.color.surface_subtle') : $r('app.color.text_secondary')
+    }
+  }
+
+  @Builder
+  private statusRow(label: string, value: string, end: boolean) {
+    Flex({ wrap: FlexWrap.Wrap, justifyContent: end ? FlexAlign.End : FlexAlign.Start, alignItems: ItemAlign.Center }) {
+      Text(label).fontSize(fontBase(this.baseFont)).fontColor($r('app.color.text_secondary')).margin({ right: 6 })
+      Row({ space: 4 }) {
+        Circle().width(5).height(5).fill(this.tagColor(value, false))
+        Text(value).fontSize(fontCaption(this.baseFont)).fontWeight(FontWeight.Medium).fontColor(this.tagColor(value, false))
+      }.padding({ left: 10, right: 10, top: 3, bottom: 3 }).borderRadius(20)
+        .backgroundColor(this.tagColor(value, true))
+    }.layoutWeight(1)
+  }
+
   build() {
-    Row({ space: 4 }) {
-      Text('电脑连接  ' + (this.readOnlyDetail ? '已连接' : connectionLabel(this.state.connection))).id('connection-state').fontSize(fontBase(this.baseFont))
-      Blank()
-      Text('会话状态  ' + this.statusText()).fontSize(fontBase(this.baseFont))
-    }.padding(14).width('100%').backgroundColor($r('app.color.surface')).borderRadius(14)
+    Row({ space: 10 }) {
+      this.statusRow('电脑连接', this.readOnlyDetail ? '已连接' : connectionLabel(this.state.connection), false)
+      this.statusRow('会话状态', this.statusText(), true)
+    }.id('connection-state').padding({ left: 16, right: 16, top: 12, bottom: 12 })
+      .width('100%').backgroundColor($r('app.color.surface')).borderRadius(14)
   }
 }

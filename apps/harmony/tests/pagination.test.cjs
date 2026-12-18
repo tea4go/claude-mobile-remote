@@ -19,7 +19,7 @@ function compile(source, imports = () => ({})) {
 const steps = compile(fs.readFileSync(path.join(root, 'session/stepIndex.ets'), 'utf8'))
 const feed = compile(fs.readFileSync(path.join(root, 'ui/feedDataSource.ets'), 'utf8'), () => steps)
 const { MessageList } = compile(ui.slice(0, ui.indexOf('function blockTitle')) + 'export class MessageList {' +
-  component.replace(/@(State|Prop|Link) |@Watch\('[^']+'\) /g, '') + '}', id => {
+  component.replace(/@(State|Prop|Link) |@(Watch|StorageProp)\([^)]+\) /g, '') + '}', id => {
     if (id.endsWith('feedDataSource')) return feed
     if (id.endsWith('stepIndex')) return steps
     if (id.endsWith('feedbackFrame')) return { FeedbackFrame: class { constructor(action) { this.action = action } } }

@@ -1,18 +1,18 @@
 # HANDOFF.md — Claude Mobile Remote 当前交接
 
-更新于 2026-12-17。新会话阅读规则见 [AGENTS.md](AGENTS.md)。本页严格控制在 60 行以内，旧记录已归档。
+更新于 2026-12-18。新会话阅读规则见 [AGENTS.md](AGENTS.md)。本页严格控制在 60 行以内，旧记录已归档。
 
 ## 当前执行
+- **已完成：HarmonyOS 1.2.7 真机安装**：隔离构建 1.2.7（1000078）调试签名包，覆盖安装及启动成功，手机版本已确认；未追加全量测试，界面待用户验收。
+- **已完成：HarmonyOS 最新代码真机安装**：API 24 Debug 签名构建成功，USB 覆盖安装并启动成功；未追加全量测试，待用户复测同步问题及布局。
+- **Harmony 同步后测试问题1 已改，待真机复测**。线框 SVG 移除强制填色，补齐主题资源；PC 目录会话首尾圆角、组内分隔并保留左滑；设置双列圆点标签、权限/模型/问答统一选中色与描边。修正分页测试对常量装饰器的识别。native/parity/typography/pagination 189/189、SVG XML 解析和 git diff --check 通过。已重新构建安装，下一步按图6、7及明暗图标复测。
+- **已完成：HarmonyOS 真机安装**：当前工作区代码 API 24 Debug 签名构建成功，USB 覆盖安装并启动成功（1.2.5 / 1000077，保留数据）；未追加全量测试，界面和交互待用户验收。
+- **布局测试11 已同步，待 Android / HarmonyOS 真机验收**。用户确认 iOS 修改版通过。Android 复用现有共享宽按钮 CSS。HarmonyOS 9 个宽按钮适配明暗主次、阴影和按压，保留红色拒绝、横排按钮与原生通知开关。共享端定向 138/138、HarmonyOS native/parity/typography 180/180、git diff --check 通过。未重新构建安装，下一步检查首页、编辑电脑、目录新建和待办。
 
-- **待同步（iOS 真机验收通过）：移动端 UED 界面间距、行高与布局改造**（[规范文档](docs/ued/ccPocket_界面间距与布局规范.md) · [PDF](docs/ued/ccPocket_界面间距与布局规范.pdf) · [需求](docs/specs/2026-12-17-mobile-ued-upgrade.md)）。
-  - **改动**：1）`app.css` / `ui.ts` 引入 4px 栅格 `--space-*`、6 档圆角 `--radius-*`、6 档行高 `--line-height-*` 与控件高度 Token，全站页边距与顶栏首块缓冲统一 `16px`（极窄屏 `12px`），按钮收敛至 `46px`/`44px`、输入框 `48px`、列表行 `48~50px`；2）首页配对区自然靠顶，下方“全部电脑”保持无圆角扁平分隔列表、收起贴底，标题行固定 `36px` 零抖动、列表项 `padding: 8px` 与上方 `12px` 配对区节奏一致；设置/目录/编辑连接页统一为纯白分组卡；3）`ProjectSessionList` “当前主机”与主机卡间距 `12px`，展开态会话合并为 Inset Grouped 分组白卡、收起态目录保持无背景/无阴影零抖动并补足底栏留白；4）`BottomDrawer` 内置 `36×4px` Grabber，5 类抽屉右上角关闭钮统一 `36×36px` 圆形 `var(--detail-control)` 背景 + `CloseOutline`，AskUserQuestion 选项间距 `8px`，执行过程单条工具项包裹 `.activity-single-card`；5）`MessageFeed`/`MessageMarkdown`/`ToolDetailPage` 落地杂志级段前段后韵律。
-  - **验证**：定向 `vitest` 8 套件（215/215）+ 回归套件（119/119、57/57）、`tsc -b --noEmit`、`git diff --check` 全通过；**iOS 真机验收通过**（含布局问题测试 1–3）。
-  - **下一步**：将本次间距与布局改造，连同问题4/问题5一并同步至 Android（含 `build + cap copy android`）与 HarmonyOS（`ui/spacing.ets` + 各页面组件）。
-- **待验收：移动端 UED 升级 · 后续测试问题5（iOS 优先已完成）**（[需求](docs/specs/2026-12-17-mobile-ued-upgrade.md)）。
-  - **改动**：1）`MiddleEllipsisPath` 新增 `fitContent` 模式（监听父容器宽度并扣除兄弟元素与 `gap` 后调用与 `sessionList` 一致的 `fitPath` 截断），`PCDetailHeader` 改用显式 `.pc-detail-status__arrow` 与 `flex: 0 1 auto`，短路径箭头紧跟目录文本、长路径单行中间省略不换行；2）`ActivityGroup.css` 将 `.activity-list--compact .activity-row` 由 4 列 grid 改为 `flex` 并固定非标题子项不收缩，回复区与抽屉内右侧箭头垂直对齐；3）抽屉列表增加 `.activity-list--drawer`，独立 `.activity-entry` 加 `margin-inline: 6px`、`<details> summary` 水平 padding 收敛至 `4px`、时间轴连线改为 `:has(+ .activity-entry)`；4）`ProjectSessionList` PC 卡片首行（及首页电脑列表同模式）由 `align-items: baseline` 改为 `center`（消除 `overflow: hidden` 导致名称上漂错位），收紧两行 `gap: 4px` 与 `line-height: 1.35`。
-  - **验证**：定向 `vitest` 5 套件 **104/104 通过**、`tsc -b apps/mobile --noEmit` 通过、`git diff --check` 通过；未跑全量测试及原生构建（待用户 iOS 真机编译验收）。
-  - **下一步**：待用户 iOS 真机验收通过后，将问题4 与问题5 统一同步到 Android（含 `build + cap copy android`）和 HarmonyOS。
-- **待同步（iOS 已提交 `fe08791`）：移动端 UED 升级 · 后续测试问题4**（[需求](docs/specs/2026-12-17-mobile-ued-upgrade.md)）：标题层级规范补齐、详情顶栏第二行 `cwd`、顶部与抽屉间距收敛、PC 卡片 `Token`/`● 已连接` 对齐；待问题5 iOS 验收后一并同步至 Android（含重新 `cap copy android`）与 HarmonyOS。
+- **待 Android / HarmonyOS 真机验收**：[UED 需求](docs/specs/2026-12-17-mobile-ued-upgrade.md) “android/harmony同步”之后测试4–5、间距规范和布局1–10，用户确认 iOS 全部通过。Android 复用共享 UI 并同步窗口/WebView 亮暗底色。HarmonyOS 更新配对和左滑探测、会话列表与详情、目录截断、工具行、AI 两行、选择项与标签、黑白主题和抽屉。保留布局3撤回居中、测试10不加高标题。
+  - 验证：共享端 6 套件 130/130、tsc -b --noEmit、Android 离线 compileDebugJavaWithJavac、HarmonyOS native/typography/parity 179/179（含拖动边界）、assembleHap、git diff --check 通过。未发包。下一步两端检查深浅色与键盘、左滑探测、长路径、问答与各类抽屉起拖/滚动/关闭。
+- **已完成：三端 1.2.6 测试发包**：iOS 32 已获 Apple 接收；HarmonyOS 1000076、Android 18 已签名归档，详见 [发包记录](docs/testing/2026-12-17-mobile-1.2.6-test-release.md)。该批包早于本次同步；后台分发与安装待用户处理。
+
 - **已完成（前序阶段）：移动端 UED 界面字号规范三端同步**（[字号规范](docs/ued/ccPocket_界面字号规范.md)）：iOS 真机验收通过；Android（`MainActivity.java` / `AndroidManifest.xml` / `SessionExperiencePlugin.java`）与 HarmonyOS（`ui/typography.ets` + `EntryAbility.ets` + 24 页面组件）同步改造并完成定向测试。
 - **已完成：HarmonyOS 测试问题列表 2 修复**（[12-17 问题清单](docs/testing/2026-12-17-mobile-test-result.md)）：1）`decode.ets` `decodePCSnapshot` 增加 PC 级宽容回退（对齐 iOS，兼容长 `sessionTitle`、含换行 `titleSummary`、非 Z 时区时间戳与扩展字段，解决 `1fa86192` 会话 `subscribe` 成功却被解码拒收误报断线），`PCCatalogPage.ets` 补充订阅失败诊断日志；2）`MessageList.ets` 拆分 `footer` 中 model（`flexShrink(1)` 截断）与时间（`flexShrink(0)` 不截断）及 AI 标识。验证：`check-logic.cjs`（30 文件）+ `parity.test.cjs`（119/119）+ `summary.test.cjs`（2/2）+ `native.test.cjs`（57/57）、`git diff --check` 全通过；待 HarmonyOS 真机验收。
 - **已完成：HarmonyOS 测试问题列表 1 UI 精修**（[12-17 问题清单](docs/testing/2026-12-17-mobile-test-result.md)）：目录头 `+` 对齐、copy 图标左右对齐、底部输入栏单行居中/点击非输入区失焦收起键盘/disabled 态对齐 iOS、AskUserQuestion 选项间距与多余底边修复（56/56 测试通过）。

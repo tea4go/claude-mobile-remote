@@ -161,7 +161,7 @@ it('keeps cached summaries usable offline and never restores message bodies', as
     render(<PCRemotePage native invitation={{ pcId: 'offline-pc', pcName: 'Offline Mac', wsUrl: 'ws://192.0.2.1:8766/pc', deviceId: 'device', token: 'fixture' }}
       onGrant={vi.fn()} onBack={vi.fn()} />)
     await screen.findByText('无法连接电脑或读取目录')
-    expect(screen.queryByRole('button', { name: '重新连接' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '重连' })).toBeNull()
     expect(screen.getByLabelText('当前电脑 Offline Mac')).toBeInTheDocument()
     expect(screen.getByRole('img', { name: '状态待同步' }).querySelector('img')).toHaveAttribute('src', completeIcon)
     fireEvent.click(screen.getByText('离线会话'))
@@ -352,7 +352,7 @@ it('automatically reauthenticates and reloads the directory after a socket disco
     expect(connect).toHaveBeenCalledTimes(2)
     expect(connect).toHaveBeenLastCalledWith(grant, expect.any(Function), undefined, expect.any(Function), expect.any(Function))
     expect(request.mock.calls.filter(([message]) => message.type === 'catalog')).toHaveLength(2)
-    expect(screen.queryByRole('button', { name: '重新连接' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '重连' })).toBeNull()
   } finally {
     connect.mockRestore()
   }

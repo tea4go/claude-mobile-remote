@@ -218,7 +218,7 @@ export default function ProjectSessionList({ expansion, onExpansionChange, sessi
   return <div className={`project-session-list${revisedLayout ? " project-session-list--revised" : ""}`}>
     {compactPCHeader && renamingId !== null && <PairingInputDialog
       title="重命名会话"
-      description={catalogPC ? "请输入电脑上的会话标题，最多 40 个字符" : "请输入本地名称，最多 40 个字符"}
+      description={catalogPC ? "请输入会话标题，最多 40 个字符" : "请输入本地名称，最多 40 个字符"}
       submitText="保存"
       submitDisabled={generating || trimmedName === ''}
       preserveInputFocus
@@ -277,7 +277,7 @@ export default function ProjectSessionList({ expansion, onExpansionChange, sessi
             </span>
             <span className="project-session-list__pc-row">
               <small className="project-session-list__pc-token">Token：{tokenLabel}</small>
-              <span className={`project-session-list__pc-tag project-session-list__pc-tag--${pcStatus}`}>{pcStatus === 'connected' ? '已连接' : pcStatus === 'connecting' ? '连接中' : '暂未连接'}</span>
+              <span className={`project-session-list__pc-tag project-session-list__pc-tag--${pcStatus}`}>{pcStatus === 'connected' ? '已连接' : pcStatus === 'connecting' ? '连接中' : '未连接'}</span>
             </span>
           </span>
         </div>

@@ -247,8 +247,8 @@ export default function SessionDetail({
       <div className={`${topSafeArea ? 'mobile-safe-area-header' : ''} session-detail-header${onHome ? ' session-detail-header--home' : ''}`} style={GLASS_SURFACE_STYLE}>
         <NavBar back="" backIcon={<LeftOutline aria-label="返回" fontSize={24} />} onBack={onBack} right={<div className="session-detail-header-actions">
           {showReconnect && (pc
-            ? <button type="button" className="pc-detail-reconnect" onClick={onReconnect}>重新连接</button>
-            : <Button size="mini" color="primary" onClick={onReconnect}>重新连接</Button>)}
+            ? <button type="button" className="pc-detail-reconnect" onClick={onReconnect}>重连</button>
+            : <Button size="mini" color="primary" onClick={onReconnect}>重连</Button>)}
           {!pc && onHome && <HomeButton onClick={onHome} />}
         </div>}>
           <div className="session-detail-heading">

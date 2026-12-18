@@ -67,7 +67,7 @@ it('在线下拉遇到半开连接断开，等待 0ms 接力重连结果和提�
       disconnect()
     })
     expect(events).toEqual([])
-    await act(() => vi.advanceTimersByTimeAsync(1299))
+    await act(() => vi.advanceTimersByTimeAsync(2299))
     expect(events).toEqual([])
     await act(() => vi.advanceTimersByTimeAsync(1))
     expect(toast).toHaveBeenCalledExactlyOnceWith('连接超时，请检查网络、VPN 或电脑服务')

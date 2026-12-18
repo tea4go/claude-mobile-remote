@@ -60,7 +60,7 @@ export struct MessageComposer {
   @Builder
   private attachment(kind: string, label: string, icon: Resource) {
     Column({ space: 8 }) {
-      Image(icon).width(22).height(22).fillColor(PRIMARY)
+      Image(icon).width(28).height(28).fillColor(PRIMARY)
       Text(label).fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).fontColor($r('app.color.text'))
     }.layoutWeight(1).padding(16).onClick(() => this.chooseAttachment(kind))
   }
@@ -71,7 +71,7 @@ export struct MessageComposer {
       this.attachment('camera', '相机', $r('app.media.attach_camera'))
       this.attachment('photo', '照片', $r('app.media.attach_photo'))
       this.attachment('file', '文件', $r('app.media.attach_document'))
-    }.width('100%').padding({ top: 16, bottom: 26 }).backgroundColor($r('app.color.page_bg'))
+    }.width('100%').padding({ top: 4, bottom: 8 }).backgroundColor($r('app.color.drawer'))
   }
 
   build() {
@@ -147,11 +147,11 @@ export struct MessageComposer {
               Image($r('app.media.composer_paperclip')).width(20).height(20)
             }.width(40).height(44).padding(0).backgroundColor(Color.Transparent).accessibilityText('添加附件')
               .enabled(this.editable()).onClick(() => { this.addMenuOpen = true })
-              .bindSheet($$this.addMenuOpen, this.attachmentMenu(), { height: SheetSize.FIT_CONTENT, showClose: false, dragBar: false })
+              .bindSheet($$this.addMenuOpen, this.attachmentMenu(), { detents: [SheetSize.FIT_CONTENT, SheetSize.LARGE], showClose: false, dragBar: true, backgroundColor: $r('app.color.drawer'), maskColor: $r('app.color.drawer_mask') })
           }
           if (this.running) {
-            Button('■', { type: ButtonType.Normal }).width(32).height(32).padding(0).fontSize(14).fontColor(Color.White)
-              .backgroundColor('#192437').borderRadius(16).accessibilityText('停止当前任务').enabled(this.cancelEnabled).onClick(() => this.onCancel())
+            Button('■', { type: ButtonType.Normal }).width(32).height(32).padding(0).fontSize(14).fontColor($r('app.color.on_primary'))
+              .backgroundColor($r('app.color.primary_fill')).borderRadius(16).accessibilityText('停止当前任务').enabled(this.cancelEnabled).onClick(() => this.onCancel())
           }
           if (this.expanded() && (!this.running || this.draft.text.trim().length > 0 || this.draft.attachments.length > 0)) {
             Button({ type: ButtonType.Normal }) {

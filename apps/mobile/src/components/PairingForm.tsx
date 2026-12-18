@@ -61,7 +61,7 @@ export default function PairingForm({ onPCPair, iosDesign = false, target = null
       /></div></>}
       <div className="pairing-form__target" data-testid="pairing-target" style={{ overflowWrap: 'anywhere' }}>
         <strong>目标 PC 地址（IP / 主机名及端口）</strong>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><SessionIcon name="target" size="1.05em" style={{ color: "#3478f6" }} /><span>{displayedTarget ?? '粘贴或扫码后显示目标地址'}</span></div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><SessionIcon name="target" size="1.05em" style={{ color: "var(--detail-text)" }} /><span>{displayedTarget ?? '粘贴或扫码后显示目标地址'}</span></div>
         <small>请与 PC 配对窗口核对；手机所在网络需要能访问此地址。不同路由器共用宽带不代表设备能够互通。</small>
       </div>
       {error !== null && (

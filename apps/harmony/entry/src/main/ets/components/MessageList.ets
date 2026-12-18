@@ -1,3 +1,4 @@
+import { DragDrawer } from './DragDrawer'
 import { promptAction } from '@kit.ArkUI'
 import { LengthMetrics } from '@kit.ArkUI'
 import { TIMEOUT_MESSAGE } from '../protocol/networkTimeout'
@@ -121,8 +122,9 @@ struct StepRow {
         Text(this.title).fontSize(fontBase(this.baseFont)).layoutWeight(1).maxLines(1).textAlign(TextAlign.Start)
           .wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis })
         if (this.status) {
-          Text(this.status).fontSize(fontCaption(this.baseFont)).fontWeight(FontWeight.Medium).fontColor(Color.White)
-            .backgroundColor(this.status === '成功' ? $r('app.color.badge_success') : this.status === '失败' ? '#e52f42' : '#686868')
+          Text(this.status).fontSize(fontCaption(this.baseFont)).fontWeight(FontWeight.Medium)
+            .fontColor(this.status === '成功' ? $r('app.color.success') : this.status === '失败' ? $r('app.color.danger') : $r('app.color.text_secondary'))
+            .backgroundColor(this.status === '成功' ? $r('app.color.badge_success_surface') : this.status === '失败' ? $r('app.color.surface_danger') : $r('app.color.surface_subtle'))
             .borderRadius(12).padding({ left: 8, right: 8, top: 2, bottom: 2 })
         }
         Text('›').fontSize(18).fontColor($r('app.color.text_secondary'))
@@ -376,26 +378,28 @@ export struct MessageList {
   @Builder
   private copyButton(text: string, align: 'start' | 'end' = 'start') {
     Image($r('app.media.copy')).width(24).height(28)
-      .padding(align === 'start' ? { left: 0, right: 10, top: 7, bottom: 7 } : { left: 10, right: 0, top: 7, bottom: 7 })
+      .padding(align === 'start' ? { left: 0, right: 6, top: 5, bottom: 5 } : { left: 6, right: 0, top: 5, bottom: 5 })
       .accessibilityText('复制').onClick(() => { void copyVisibleText(text) })
   }
 
   @Builder
   private footer(message: ClaudeFeedMessage) {
-    Row({ space: 0 }) {
-      if (message.text) { this.copyButton(message.text, 'start') }
+    Column({ space: 2 }) {
+      Text('内容均由AI生成，仅供参考').fontSize(fontCaption(this.baseFont)).fontColor($r('app.color.text_secondary')).maxLines(1).flexShrink(0).opacity(0.72)
       Row({ space: 0 }) {
-        if (this.replyModelDetails(message).length > 0) {
-          Text(this.replyModelDetails(message)).fontSize(fontCaption(this.baseFont)).fontColor($r('app.color.text_secondary')).maxLines(1)
-            .wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
-        }
-        if (this.messageTime(message.messageAt).length > 0) {
-          Text((this.replyModelDetails(message).length > 0 ? ' · ' : '') + this.messageTime(message.messageAt))
-            .fontSize(fontCaption(this.baseFont)).fontColor($r('app.color.text_secondary')).maxLines(1).flexShrink(0)
-        }
-      }.layoutWeight(1).margin({ right: 8 }).alignItems(VerticalAlign.Center)
-      Text('内容均由AI生成，仅供参考').fontSize(fontCaption(this.baseFont)).fontColor($r('app.color.text_secondary')).maxLines(1).flexShrink(0)
-    }.width('100%').alignItems(VerticalAlign.Center)
+        if (message.text) { this.copyButton(message.text, 'start') }
+        Row({ space: 0 }) {
+          if (this.replyModelDetails(message).length > 0) {
+            Text(this.replyModelDetails(message)).fontSize(fontCaption(this.baseFont)).fontColor($r('app.color.text_secondary')).maxLines(1)
+              .wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
+          }
+          if (this.messageTime(message.messageAt).length > 0) {
+            Text((this.replyModelDetails(message).length > 0 ? ' · ' : '') + this.messageTime(message.messageAt))
+              .fontSize(fontCaption(this.baseFont)).fontColor($r('app.color.text_secondary')).maxLines(1).flexShrink(0)
+          }
+        }.layoutWeight(1).margin({ right: 8 }).alignItems(VerticalAlign.Center)
+      }.width('100%').alignItems(VerticalAlign.Center)
+    }.width('100%').alignItems(HorizontalAlign.Start)
   }
 
   @Builder
@@ -415,7 +419,7 @@ export struct MessageList {
             } else {
               Button({ type: ButtonType.Normal }) {
                 Row({ space: 6 }) {
-                  Image($r('app.media.list_group')).width(iconSize(this.baseFont, 1.1)).height(iconSize(this.baseFont, 1.1)).objectFit(ImageFit.Contain).fillColor($r('app.color.primary'))
+                  Image($r('app.media.list_group')).width(iconSize(this.baseFont, 1.1)).height(iconSize(this.baseFont, 1.1)).objectFit(ImageFit.Contain)
                   Text('执行过程').fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).fontColor($r('app.color.text'))
                   if (stepSummary(part).length > 0) {
                     Text('·  ' + stepSummary(part)).maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis }).fontSize(fontCaption(this.baseFont)).fontColor($r('app.color.text_secondary')).layoutWeight(1)
@@ -424,7 +428,7 @@ export struct MessageList {
                   }
                   Text('›').fontSize(18).fontColor($r('app.color.text_secondary'))
                 }.width('100%').alignItems(VerticalAlign.Center)
-              }.width('100%').constraintSize({ minHeight: 48 }).padding({ left: 0, right: 14 })
+              }.width('100%').constraintSize({ minHeight: 48 }).padding({ left: 4, right: 4 })
                 .backgroundColor(Color.Transparent).accessibilityText(processTitle(part))
                 .onClick(() => this.openActivity(part, -1))
             }
@@ -524,9 +528,9 @@ export struct MessageList {
             Button({ type: ButtonType.Normal }) {
               Row() {
                 Text(`☷  ${processTitle(message)}`).fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).fontColor($r('app.color.text')).layoutWeight(1).textAlign(TextAlign.Start)
-                Text('›').fontSize(20).fontColor($r('app.color.text_secondary'))
+                Text('›').fontSize(18).fontColor($r('app.color.text_secondary'))
               }.width('100%').alignItems(VerticalAlign.Center)
-            }.width('100%').height(48).padding({ left: 0, right: 14 }).backgroundColor($r('app.color.surface')).borderRadius(14)
+            }.width('100%').height(48).padding({ left: 4, right: 4 }).backgroundColor($r('app.color.surface')).borderRadius(14)
               .onClick(() => { this.openActivity(message, -1) })
           } else if (message.kind === 'block') {
             Text('步骤').fontSize(fontCaption(this.baseFont))
@@ -784,8 +788,9 @@ export struct ActivityOverlay {
   private mark(item: BlockFeedMessage): void {
     if (this.status(item) === '执行中') LoadingProgress().width(18).height(18).color(PRIMARY).accessibilityText('执行中')
     else if (this.status(item).length > 0) {
-      Text(this.status(item)).fontSize(fontCaption(this.baseFont)).fontWeight(FontWeight.Medium).fontColor(Color.White)
-        .backgroundColor(this.status(item) === '成功' ? $r('app.color.badge_success') : $r('app.color.badge_warning'))
+      Text(this.status(item)).fontSize(fontCaption(this.baseFont)).fontWeight(FontWeight.Medium)
+        .fontColor(this.status(item) === '成功' ? $r('app.color.success') : this.status(item) === '失败' ? $r('app.color.danger') : $r('app.color.text_secondary'))
+        .backgroundColor(this.status(item) === '成功' ? $r('app.color.badge_success_surface') : this.status(item) === '失败' ? $r('app.color.surface_danger') : $r('app.color.surface_subtle'))
         .borderRadius(12).padding({ left: 8, right: 8, top: 2, bottom: 2 })
     }
   }
@@ -818,7 +823,7 @@ export struct ActivityOverlay {
             } })
         }, (item: BlockFeedMessage) => JSON.stringify([item.requestId, item.block.id]))
       }
-    }.width('100%').padding(visibleSteps(group).length > 1 ? 10 : 0)
+    }.width('100%').padding(10)
       .backgroundColor(visibleSteps(group).length > 1 ? $r('app.color.surface') : Color.Transparent).borderRadius(16)
   }
 
@@ -879,27 +884,29 @@ export struct ActivityOverlay {
         if (this.selectedStep >= 0 && this.selectedStep < visibleSteps(this.selectedActivity as ActivityFeedGroup).length) {
           this.detailPage(visibleSteps(this.selectedActivity as ActivityFeedGroup)[this.selectedStep])
         } else {
-          Column().width('100%').height('100%').backgroundColor('#66000000').onClick(() => { this.selectedActivity = null; this.selectedStep = -1 })
-          Column() {
-            Row({ space: 8 }) {
-              Text(processTitle(this.selectedActivity as ActivityFeedGroup)).maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis }).fontSize(fontH1(this.baseFont)).fontWeight(FontWeight.Medium).layoutWeight(1)
-              Button({ type: ButtonType.Normal }) { Image($r('app.media.drawer_close')).width(18).height(18) }
-                .width(40).height(40).padding(0).border({ width: 1, color: $r('app.color.border'), radius: 20 })
-                .backgroundColor($r('app.color.surface')).accessibilityText('关闭步骤')
-                .onClick(() => { this.selectedActivity = null; this.selectedStep = -1 })
-            }.width('100%').padding({ left: 20, right: 20, top: 14, bottom: 14 })
-            Divider().color($r('app.color.border'))
-            Scroll() {
-              Column({ space: 12 }) {
-                if (this.selectedActivity?.timeline) {
-                  ForEach(this.selectedActivity?.timeline ?? [], (part: ActivityFeedGroup | ClaudeFeedMessage) => {
-                    if (part.kind === 'activity') { this.steps(part) }
-                    else if (part.text) { MarkdownText({ text: part.text }).width('100%') }
-                  }, (part: ActivityFeedGroup | ClaudeFeedMessage, index: number) => feedRenderKey(part, index))
-                } else { this.steps(this.selectedActivity as ActivityFeedGroup) }
-              }.width('100%').padding({ left: 20, right: 20, top: 12, bottom: 12 })
-            }.width('100%').constraintSize({ maxHeight: this.pageHeight * 0.72 }).align(Alignment.TopStart)
-          }.padding({ bottom: 16 }).width('100%').backgroundColor($r('app.color.page_bg')).borderRadius({ topLeft: 24, topRight: 24 })
+          Column().width('100%').height('100%').backgroundColor($r('app.color.drawer_mask')).onClick(() => { this.selectedActivity = null; this.selectedStep = -1 })
+          DragDrawer({ available: this.pageHeight, onClose: () => { this.selectedActivity = null; this.selectedStep = -1 } }) {
+            Column() {
+              Row({ space: 8 }) {
+                Text(processTitle(this.selectedActivity as ActivityFeedGroup)).maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis }).fontSize(fontH1(this.baseFont)).fontWeight(FontWeight.Medium).layoutWeight(1)
+                Button({ type: ButtonType.Normal }) { Image($r('app.media.drawer_close')).width(20).height(20) }
+                  .width(40).height(40).padding(0).border({ width: 1, color: $r('app.color.border'), radius: 20 })
+                  .backgroundColor($r('app.color.surface')).accessibilityText('关闭步骤')
+                  .onClick(() => { this.selectedActivity = null; this.selectedStep = -1 })
+              }.width('100%').padding({ left: 20, right: 20, top: 2, bottom: 8 })
+              Divider().color($r('app.color.border'))
+              Scroll() {
+                Column({ space: 12 }) {
+                  if (this.selectedActivity?.timeline) {
+                    ForEach(this.selectedActivity?.timeline ?? [], (part: ActivityFeedGroup | ClaudeFeedMessage) => {
+                      if (part.kind === 'activity') { this.steps(part) }
+                      else if (part.text) { MarkdownText({ text: part.text }).width('100%') }
+                    }, (part: ActivityFeedGroup | ClaudeFeedMessage, index: number) => feedRenderKey(part, index))
+                  } else { this.steps(this.selectedActivity as ActivityFeedGroup) }
+                }.width('100%').padding({ left: 20, right: 20, top: 12, bottom: 12 })
+              }.width('100%').constraintSize({ maxHeight: this.pageHeight * 0.92 - 84 }).align(Alignment.TopStart)
+            }.padding({ bottom: 8 }).width('100%').backgroundColor($r('app.color.drawer')).borderRadius({ topLeft: 24, topRight: 24 })
+          }
         }
       }
     }.width('100%').height('100%')

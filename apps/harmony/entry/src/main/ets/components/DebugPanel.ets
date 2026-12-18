@@ -118,7 +118,7 @@ export struct DebugPanel {
           Text('最低级别').fontSize(fontBase(this.baseFont))
           ForEach(this.levels, (level: string, index: number) => {
             Button(level, { type: ButtonType.Normal }).fontSize(fontCaption(this.baseFont)).fontWeight(FontWeight.Medium).padding({ left: 8, right: 8, top: 4, bottom: 4 }).constraintSize({ minHeight: 30 })
-              .fontColor(index === this.level ? Color.White : $r('app.color.text'))
+              .fontColor(index === this.level ? $r('app.color.on_primary') : $r('app.color.text'))
               .backgroundColor(index === this.level ? $r('app.color.primary_fill') : $r('app.color.surface_subtle'))
               .onClick(() => { this.level = index })
           })

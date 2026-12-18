@@ -4,7 +4,6 @@ import { useMemo, useEffect, useRef, useState, isValidElement, type ReactNode } 
 import { Button, Input, PullToRefresh, SpinLoading, Toast } from 'antd-mobile'
 import { parsePairingInput, parsePairingJson } from '../protocol/pairing'
 import { nativeExperience } from '../native/experience'
-import pasteIcon from '../assets/icons/svgs/session/paste_pari.svg'
 import SessionIcon from './SessionIcon'
 import { findPairingPC } from '../native/pcManualPairing'
 import type { PCAddress, PCInvitation } from '../protocol/pcRemote'
@@ -181,7 +180,7 @@ export default function QuickPairForm({ heading, onPCPair, onPair, disabled = fa
       <div className="quick-pair-ios__address">
       <div className="quick-pair-ios__input" onPaste={event => { event.preventDefault(); acceptInput(event.clipboardData.getData('text')) }}>
         <input className="quick-pair-ios__ip" aria-label="PC IP" placeholder="请输入IP" type="text" inputMode="url" autoCapitalize="none" autoCorrect="off" autoComplete="off" spellCheck={false} value={ip} onInput={event => editAddress(event.currentTarget.value)} onChange={event => { if (event.currentTarget.value !== ip) editAddress(event.currentTarget.value) }} onCompositionEnd={event => editAddress(event.currentTarget.value)} onFocus={() => { clearTimeout(blurTimer.current); setFocused(true) }} onBlur={event => { rememberAddress(event.currentTarget.value); blurTimer.current = setTimeout(() => { if (!touchingSuggestions.current) setFocused(false) }, 300) }} disabled={phase !== 'idle' || disabled}/>
-        <button type="button" aria-label="粘贴配对信息" onClick={() => void paste()} disabled={phase !== 'idle' || disabled}><img src={pasteIcon} alt="" /></button>
+        <button type="button" aria-label="粘贴配对信息" onClick={() => void paste()} disabled={phase !== 'idle' || disabled}><SessionIcon name="paste" size={32} /></button>
       </div>
       {focused && phase === 'idle' && !disabled && matchingAddresses.length > 0 && <div className="quick-pair-ios__suggestions" role="listbox" aria-label="最近连接地址" onTouchStart={() => { touchingSuggestions.current = true }} onTouchEnd={() => { touchingSuggestions.current = false; clearTimeout(blurTimer.current); blurTimer.current = setTimeout(() => setFocused(false), 300) }} onTouchCancel={() => { touchingSuggestions.current = false; setFocused(false) }}>
         <div className="quick-pair-ios__history-header"><span>历史记录</span><button type="button" aria-label="清空历史记录" onMouseDown={event => event.preventDefault()} onClick={() => { suppressRemember.current = true; void clearRecentPairingAddresses().then(() => setRecent([])).catch(() => setError('清空历史记录失败，请重试')) }}>清空</button></div>

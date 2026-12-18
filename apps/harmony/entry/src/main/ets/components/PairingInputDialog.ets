@@ -22,8 +22,8 @@ export struct PairingInputDialog {
         .defaultFocus(this.rename).selectAll(this.rename)
         .onChange((v: string) => { this.value = this.rename ? v : v.replace(/\D/g, '') }).height(52).width('100%')
       if (this.error.length > 0) {
-        Text(this.error).width('100%').padding(12).fontSize(fontCaption(this.baseFont)).fontColor('#a42c26')
-          .backgroundColor('#fff4f3').borderRadius(12)
+        Text(this.error).width('100%').padding(12).fontSize(fontCaption(this.baseFont)).fontColor($r('app.color.danger'))
+          .backgroundColor($r('app.color.surface_danger')).borderRadius(12)
       }
       Row({ space: 12 }) {
         Button('取消', { type: ButtonType.Normal }).layoutWeight(1).borderRadius(8)
@@ -32,7 +32,7 @@ export struct PairingInputDialog {
           .backgroundColor($r('app.color.surface')).fontColor($r('app.color.text')).onClick(() => this.onCancel())
         Button(this.rename ? '保存' : '验证并连接', { type: ButtonType.Normal }).layoutWeight(1)
           .fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium)
-          .borderRadius(8).backgroundColor($r('app.color.primary_fill')).fontColor(Color.White).enabled(this.rename ? this.value.trim().length > 0 : this.value.length === this.digits).onClick(() => this.onVerify())
+          .borderRadius(8).backgroundColor($r('app.color.primary_fill')).fontColor($r('app.color.on_primary')).enabled(this.rename ? this.value.trim().length > 0 : this.value.length === this.digits).onClick(() => this.onVerify())
       }.width('100%')
     }.padding(24).width('90%').backgroundColor($r('app.color.surface')).borderRadius(18)
   }

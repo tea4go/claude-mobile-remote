@@ -1485,7 +1485,7 @@ export struct AppShell {
     }
     if (this.debugOpen) {
       Stack({ alignContent: Alignment.Center }) {
-        Column().width('100%').height('100%').backgroundColor('#66000000').onClick(() => { this.debugOpen = false })
+        Column().width('100%').height('100%').backgroundColor($r('app.color.drawer_mask')).onClick(() => { this.debugOpen = false })
         DebugPanel({ sessions: this.sessions, profiles: this.pcProfiles, onClose: () => { this.debugOpen = false } }).width('100%').height('100%').zIndex(1)
       }.width('100%').height('100%').zIndex(1).transition(pageFade())
         .parallelGesture(PanGesture({ direction: PanDirection.Right, distance: 12 })

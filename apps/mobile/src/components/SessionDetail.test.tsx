@@ -346,8 +346,8 @@ describe('SessionDetail：错误与重新连接', () => {
       />,
     )
 
-    expect(screen.getByTestId('detail-scroll')).not.toContainElement(screen.getByRole('button', { name: '重新连接' }))
-    fireEvent.click(screen.getByRole('button', { name: '重新连接' }))
+    expect(screen.getByTestId('detail-scroll')).not.toContainElement(screen.getByRole('button', { name: '重连' }))
+    fireEvent.click(screen.getByRole('button', { name: '重连' }))
 
     expect(onReconnect).toHaveBeenCalledOnce()
   })
@@ -370,7 +370,7 @@ describe('SessionDetail：错误与重新连接', () => {
     )
 
     expect(screen.getByText(/配对已失效/)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '重新连接' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '重连' })).not.toBeInTheDocument()
   })
 
   test('凭证仍有效时鉴权失败可手动重试', () => {
@@ -379,7 +379,7 @@ describe('SessionDetail：错误与重新连接', () => {
       turnStatus="idle" pairingInvalid canRetryPairing cancelTarget={null} onResolveAction={noop}
       onCancelTurn={noop} onCancelQueued={noop} onBack={noop} onReconnect={onReconnect} onSend={noop} />)
     expect(screen.getByText(/配对验证未通过/)).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '重新连接' }))
+    fireEvent.click(screen.getByRole('button', { name: '重连' }))
     expect(onReconnect).toHaveBeenCalledOnce()
   })
 
@@ -461,8 +461,9 @@ test('PC 详情断线隐藏过期轮次并提供重新连接，恢复后显示�
   expect(settings.querySelector('.middle-ellipsis-path')).not.toBeNull()
   expect(settings.querySelector('.pc-detail-status__arrow')).not.toBeNull()
   fireEvent.click(settings)
-  expect(screen.getByText('已断开')).toBeInTheDocument()
-  expect(screen.getByText('已中断')).toBeInTheDocument()
+  expect(screen.getByText('已断开')).toHaveClass('status-tag')
+  expect(screen.getByText('已中断')).toHaveClass('status-tag', 'status-tag--danger')
+  expect(screen.getByText('会话设置').closest('.mobile-drawer-sheet')!.querySelector('.pc-detail-info__pc-icon')).not.toBeNull()
   expect(screen.queryByText('权限模式')).toBeNull()
   fireEvent.click(screen.getByText('会话设置').closest('.mobile-drawer-sheet')!.querySelector('.settings-retry')!)
   expect(props.onReconnect).toHaveBeenCalledOnce()
@@ -471,9 +472,9 @@ test('PC 详情断线隐藏过期轮次并提供重新连接，恢复后显示�
   expect(attachment.closest('.composer-shell')).toHaveAttribute('data-disabled', 'false')
   expect(settings.textContent).toBe('/project')
   expect(screen.queryByPlaceholderText('设备离线，无法继续对话')).toBeNull()
-  expect(screen.getByText('已连接')).toBeInTheDocument()
-  expect(screen.getByText('运行中')).toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: '重新连接' })).toBeNull()
+  expect(screen.getByText('已连接')).toHaveClass('status-tag', 'status-tag--success')
+  expect(screen.getByText('运行中')).toHaveClass('status-tag', 'status-tag--info')
+  expect(screen.queryByRole('button', { name: '重连' })).toBeNull()
   view.rerender(<SessionDetail {...props} pc={{ ...pc, directory: '', connection: '已连接' }} />)
   expect(settings.textContent).toBe('开发机')
 })

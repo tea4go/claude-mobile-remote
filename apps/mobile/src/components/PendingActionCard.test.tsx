@@ -144,12 +144,12 @@ describe('PendingActionCard：底部抽屉与关闭语义（D53）', () => {
     expect(drawerState()).toBe('closed')
   })
 
-  test('抽屉使用详情页主题背景和浅色遮罩', () => {
+  test('抽屉使用详情页主题背景和主题遮罩', () => {
     render(<Card action={approval()} />)
     const mask = document.querySelector('.mobile-drawer-mask') as HTMLElement
     const sheet = document.querySelector('.mobile-drawer-sheet') as HTMLElement
-    expect(mask.style.background).toContain('0.16')
-    expect(sheet.style.background).toBe('var(--detail-bg)')
+    expect(mask.style.background).toContain('var(--drawer-mask-bg')
+    expect(sheet.style.background).toBe('var(--drawer-bg, var(--detail-bg))')
   })
 
   test('决议不可发时仍可收起', () => {

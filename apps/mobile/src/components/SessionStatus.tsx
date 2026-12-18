@@ -1,4 +1,3 @@
-import { Tag } from 'antd-mobile'
 import type { ConnectionState } from '../session/reducer'
 import type { ErrorInfo } from '../protocol/types'
 import { FONT_SIZE_COMPACT, FONT_SIZE_SECONDARY } from './ui'
@@ -73,25 +72,25 @@ export default function SessionStatus({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
       {variant === 'full' && <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-        <Tag color={connection === 'connected' ? 'success' : 'default'}>
+        <span className={`status-tag${connection === 'connected' ? ' status-tag--success' : connection !== 'disconnected' ? ' status-tag--warning' : ''}`}>
           {CONNECTION_LABELS[connection]}
-        </Tag>
+        </span>
         {sessionStatus !== null && (
-          <Tag color={sessionStatus === 'failed' ? 'danger' : 'default'}>
+          <span className={`status-tag${sessionStatus === 'failed' ? ' status-tag--danger' : sessionStatus === 'starting' ? ' status-tag--warning' : ''}`}>
             会话：{SESSION_LABELS[sessionStatus] ?? sessionStatus}
-          </Tag>
+          </span>
         )}
-        <Tag>{`Turn：${TURN_LABELS[turnStatus] ?? turnStatus}`}</Tag>
-        {queueDepthHint > 0 && <Tag color="warning">连接时有 {queueDepthHint} 条等待任务</Tag>}
+        <span className="status-tag">{`Turn：${TURN_LABELS[turnStatus] ?? turnStatus}`}</span>
+        {queueDepthHint > 0 && <span className="status-tag status-tag--warning">连接时有 {queueDepthHint} 条等待任务</span>}
       </div>}
       {terminalBanner !== undefined && (
         <div
           data-testid="session-terminal-banner"
           style={{
             fontSize: FONT_SIZE_SECONDARY,
-            color: '#8a5a00',
-            background: '#fff7e6',
-            border: '1px solid #ffe0a3',
+            color: 'var(--warning-text, #8a5a00)',
+            background: 'var(--warning-bg, #fff7e6)',
+            border: '1px solid var(--warning-border, #ffe0a3)',
             borderRadius: 6,
             padding: '6px 8px',
           }}

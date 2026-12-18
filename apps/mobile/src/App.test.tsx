@@ -201,7 +201,7 @@ test.each(['ios', 'android'])('%s 显示等待和实际模型，子代理工具�
   act(() => socket.serverMessage({ ...identity, type: 'tool_detail_result', seq: 0, commandId: second.commandId, payload: { toolUseId: 'read', detail: { output } } }))
   const detail = await screen.findByRole('dialog', { name: '子代理 · 分析目录' })
   await waitFor(() => expect(detail.querySelector('.subtool-detail__body pre code')?.textContent).toBe(output))
-  expect(within(detail).getByText('成功')).toHaveClass('adm-tag')
+  expect(within(detail).getByText('成功')).toHaveClass('status-tag', 'status-tag--success')
   // Growing a long turn compacts its inline groups while the drawer is open.
   let seq = 13
   for (let index = 0; index < 7; index += 1) {
@@ -417,7 +417,7 @@ describe('App：断线与重连', () => {
     // 不自动重连：仍只有一个 WebSocket 实例
     expect(FakeWebSocket.instances).toHaveLength(1)
 
-    fireEvent.click(screen.getByRole('button', { name: '重新连接' }))
+    fireEvent.click(screen.getByRole('button', { name: '重连' }))
     await waitFor(() => {
       expect(FakeWebSocket.instances).toHaveLength(2)
     })
@@ -908,7 +908,7 @@ describe('App：unauthorized 配对失效', () => {
     await waitFor(() => {
       expect(screen.getByTestId('pairing-error')).toBeInTheDocument()
     })
-    expect(screen.queryByRole('button', { name: '重新连接' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '重连' })).not.toBeInTheDocument()
     // 配对失效后通过返回列表重新配对。
     expect(screen.queryByTestId('session-list-item')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '连接' })).toBeEnabled()
@@ -940,7 +940,7 @@ describe('App：unauthorized 配对失效', () => {
       expect(screen.getByRole('button', { name: '发送' })).toBeDisabled()
       expect(screen.getByText(/结果未知/)).toBeInTheDocument()
     })
-    fireEvent.click(screen.getByRole('button', { name: '重新连接' }))
+    fireEvent.click(screen.getByRole('button', { name: '重连' }))
     const retry = FakeWebSocket.instances.at(-1)!
     expect(retry).not.toBe(socket)
     completeHandshake(retry)
@@ -1129,7 +1129,7 @@ describe('App：B2 工具审批', () => {
     await waitFor(() => {
       expect(screen.getByText('已断开')).toBeInTheDocument()
     })
-    fireEvent.click(screen.getByRole('button', { name: '重新连接' }))
+    fireEvent.click(screen.getByRole('button', { name: '重连' }))
     await waitFor(() => {
       expect(FakeWebSocket.instances).toHaveLength(2)
     })

@@ -656,7 +656,7 @@ test('回复的厂商、模型和时间显示在正文下方', () => {
   render(<MessageFeed messages={[claude({ text: '回复内容', status: 'done', model: 'm-1', provider: 'Prov', messageAt })]} />)
   expect(screen.getByRole('button', { name: '复制回复' })).toBeInTheDocument()
   const time = screen.getByText('14:38')
-  const meta = time.closest('div')!
+  const meta = time.closest('.reply-meta')!
   expect(meta.textContent).toContain('Prov · m-1')
   expect(meta.previousElementSibling?.textContent).toContain('回复内容')
 })
@@ -707,7 +707,7 @@ test('长提问按实测高度展开和收起', () => {
   }
 })
 
-test('AI 生成提示不再展示在消息流顶部，而是放在每条 Claude 回复下方元数据行最右侧', () => {
+test('AI 生成提示不再展示在消息流顶部，而是放在每条 Claude 回复下方第一行，复制/模型/时间在第二行', () => {
   render(<MessageFeed messages={[
     input({ requestId: 't1', text: '第一问' }),
     claude({ requestId: 't1', text: '第一答', model: 'claude-sonnet-4', messageAt: '2026-12-17T02:00:00Z' }),
@@ -718,8 +718,9 @@ test('AI 生成提示不再展示在消息流顶部，而是放在每条 Claude 
   const metas = Array.from(document.querySelectorAll('.reply-meta--claude'))
   expect(metas).toHaveLength(2)
   for (const meta of metas) {
-    const ai = meta.lastElementChild as HTMLElement
+    const ai = meta.firstElementChild as HTMLElement
     expect(ai).toHaveClass('reply-meta-ai')
     expect(ai.textContent).toBe('内容均由AI生成，仅供参考')
+    expect(meta.lastElementChild).toHaveClass('reply-meta__row')
   }
 })

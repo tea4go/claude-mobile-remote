@@ -1,3 +1,5 @@
+import { DragDrawer } from '../components/DragDrawer'
+import { FittedPath } from '../components/FittedPath'
 import { networkReason } from '../protocol/networkTimeout'
 import { promptAction } from '@kit.ArkUI'
 import { HomeButton } from '../components/HomeButton'
@@ -69,6 +71,7 @@ export struct SessionPage {
   @State private previewImage: string = ''
   @State private now: number = Date.now()
   private clock: number = -1
+  @Prop pcOS: string = ''
   @Prop pcName: string = ''
   @Prop pcAddress: string = ''
   @Prop workingDirectory: string = ''
@@ -303,46 +306,61 @@ export struct SessionPage {
   @Builder
   private mode(mode: PermissionMode, label: string) {
     Row() {
-      Text(label).fontSize(fontBase(this.baseFont)).fontColor(this.state.permissionMode === mode ? PRIMARY : $r('app.color.text')).layoutWeight(1)
+      Text(label).fontSize(fontBase(this.baseFont)).fontColor(this.state.permissionMode === mode ? $r('app.color.selection_text') : $r('app.color.text')).layoutWeight(1)
       if (this.state.permissionMode === mode) { Text('✓').fontSize(fontBase(this.baseFont)).fontColor(PRIMARY) }
     }.width('100%').height(46).padding({ left: 12, right: 12 }).borderRadius(10).alignItems(VerticalAlign.Center)
-      .backgroundColor(this.state.permissionMode === mode ? $r('app.color.surface_blue') : Color.Transparent)
+      .backgroundColor(this.state.permissionMode === mode ? $r('app.color.selection_bg') : Color.Transparent)
+      .borderWidth(1).borderColor(this.state.permissionMode === mode ? $r('app.color.selection_border') : Color.Transparent)
       .enabled(this.commandReady() && this.state.canSend && this.state.pendingAction === null && (this.state.sessionStatus === 'ready' || this.state.sessionStatus === 'starting'))
       .onClick(() => { this.onPermissionMode(mode); this.closeSheet() })
+  }
+  @Builder
+  private closeButton() {
+    Button({ type: ButtonType.Normal }) {
+      Image($r('app.media.drawer_close')).width(20).height(20)
+    }.width(36).height(36).padding(0).borderRadius(18).backgroundColor($r('app.color.surface')).accessibilityText('关闭')
+      .onClick(() => { if (this.modelsOpen) this.modelsOpen = false; else this.closeSheet() })
   }
   @Builder
   private settingsDrawer() {
     Scroll() {
       Column({ space: 10 }) {
-        Text('会话设置').fontSize(fontH1(this.baseFont)).fontWeight(FontWeight.Medium).width('100%')
+        Row() {
+          Text('会话设置').fontSize(fontH1(this.baseFont)).fontWeight(FontWeight.Medium).layoutWeight(1)
+          this.closeButton()
+        }.width('100%')
         Column({ space: 5 }) {
-          Text(this.pcName + (this.pcAddress ? ' · ' + this.pcAddress : '')).fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium)
+          Row({ space: 6 }) {
+            Image(this.pcOS === 'darwin' ? $r('app.media.host_mac') : this.pcOS === 'windows' ? $r('app.media.host_windows') : $r('app.media.pc_host_tight')).width(20).height(20)
+            Text(this.pcName).fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
+            if (this.pcAddress) { Text('· ' + this.pcAddress).fontSize(fontCaption(this.baseFont)).fontColor(SECONDARY).maxLines(1) }
+          }.width('100%')
           if (this.workingDirectory) { Text(this.workingDirectory).fontSize(fontCaption(this.baseFont)).fontColor(SECONDARY) }
         }.alignItems(HorizontalAlign.Start).width('100%').padding(14).backgroundColor($r('app.color.surface')).borderRadius(14)
         StatusBar({ state: this.state, readOnlyDetail: this.readOnlyDetail, pcTurns: this.pcTurns })
         if (!this.pcTurns && !this.textOnly) {
-          Button('会话操作').width('100%').fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).backgroundColor($r('app.color.surface')).fontColor($r('app.color.text'))
+          Button('会话操作').width('100%').fontSize(fontH2(this.baseFont)).fontWeight(FontWeight.Medium).backgroundColor($r('app.color.surface')).fontColor($r('app.color.text'))
             .onClick(() => { this.closeSheet(); this.menuController.open() })
         }
         if (this.settingsNotice()) {
           Text(this.settingsNotice()).fontSize(fontCaption(this.baseFont)).width('100%')
           if (this.showReconnect()) {
-            Button('重新连接').width('100%').fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).fontColor($r('app.color.text')).backgroundColor($r('app.color.surface'))
+            Button('重新连接').width('100%').fontSize(fontH2(this.baseFont)).fontWeight(FontWeight.Medium).fontColor($r('app.color.text')).backgroundColor($r('app.color.surface'))
               .onClick(() => { this.closeSheet(); this.onReconnect() })
           }
         } else if (this.state.sessionStatus === 'failed' || this.state.sessionStatus === 'stopped') {
           Text(this.state.sessionError?.message || '当前会话不可用').fontSize(fontCaption(this.baseFont)).width('100%')
         } else if (!this.textOnly && this.state.connection === ConnectionStage.READY) {
-          Column() {
-            Text('权限模式').fontSize(fontH2(this.baseFont)).fontWeight(FontWeight.Medium).padding(10).width('100%')
+          Column({ space: 4 }) {
+            Text('权限模式').fontSize(fontH2(this.baseFont)).fontWeight(600).padding({ left: 4, bottom: 8 }).width('100%')
             this.mode('default', '默认')
             this.mode('acceptEdits', '自动接受编辑')
             this.mode('plan', '计划')
             this.mode('bypassPermissions', '绕过权限')
-          }.width('100%').padding(8).backgroundColor($r('app.color.surface')).borderRadius(14)
+          }.width('100%').padding(12).backgroundColor($r('app.color.surface')).borderRadius(14)
         }
-      }.width('100%').padding(20)
-    }.width('100%').constraintSize({ maxHeight: this.pageHeight * 0.8 }).backgroundColor(PAGE_BACKGROUND)
+      }.width('100%').padding({ left: 16, right: 16, bottom: 12 })
+    }.width('100%').constraintSize({ maxHeight: this.pageHeight * 0.92 - 20 }).backgroundColor($r('app.color.drawer'))
       .borderRadius({ topLeft: 26, topRight: 26 }).clip(true)
   }
   @Builder
@@ -367,16 +385,16 @@ export struct SessionPage {
               } })
           }
         }.padding(16).width('100%')
-      }.constraintSize({ maxHeight: Math.max(80, this.pageHeight * 0.75 -
+      }.constraintSize({ maxHeight: Math.max(80, this.pageHeight * 0.92 - 20 -
         (this.sheet === 'action' && this.state.pendingAction?.kind === 'ask_user_question' ? 136 : 68)) }).width('100%').align(Alignment.TopStart)
       if (this.sheet === 'action' && this.state.pendingAction?.kind === 'ask_user_question') {
         Row({ space: 8 }) {
-          Button('收起', { type: ButtonType.Normal }).height(48).layoutWeight(1).fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium)
+          Button('收起', { type: ButtonType.Normal }).height(48).layoutWeight(1).fontSize(fontH2(this.baseFont)).fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.text')).backgroundColor($r('app.color.surface')).borderRadius(14).onClick(() => this.closeSheet())
           Button('取消提问', { type: ButtonType.Normal }).height(48).layoutWeight(1)
             .fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).fontColor($r('app.color.text')).backgroundColor($r('app.color.surface'))
             .border({ width: 1, color: $r('app.color.border'), radius: 16 }).enabled(this.commandReady()).onClick(() => this.cancelAction())
-          Button('提交', { type: ButtonType.Normal }).height(48).layoutWeight(1).fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).fontColor('#ffffff').backgroundColor($r('app.color.primary_fill')).borderRadius(16)
+          Button('提交', { type: ButtonType.Normal }).height(48).layoutWeight(1).fontSize(fontH2(this.baseFont)).fontWeight(FontWeight.Medium).fontColor($r('app.color.on_primary')).backgroundColor($r('app.color.primary_fill')).borderRadius(16)
             .enabled(this.state.canResolveAction && this.answersReady()).onClick(() => this.onSubmitAnswers())
         }.width('100%').padding({ left: 16, right: 16, top: 8, bottom: 12 })
       } else if (this.sheet === 'action' && this.state.pendingAction !== null) {
@@ -387,7 +405,7 @@ export struct SessionPage {
             .onClick(() => this.closeSheet())
         }.width('100%').padding({ left: 16, right: 16, top: 8, bottom: 12 })
       }
-    }.width('100%').backgroundColor(PAGE_BACKGROUND).borderRadius({ topLeft: 26, topRight: 26 }).transition(pageFade())
+    }.width('100%').backgroundColor($r('app.color.drawer')).borderRadius({ topLeft: 26, topRight: 26 }).transition(pageFade())
   }
   @Builder
   private modelsDrawer() {
@@ -398,6 +416,7 @@ export struct SessionPage {
           .fontColor(PRIMARY).backgroundColor(Color.Transparent).borderRadius(8).hoverEffect(HoverEffect.Highlight).clip(true)
           .accessibilityText('刷新模型服务').enabled(!this.modelsLoading && !this.modelsSaving)
           .onClick(() => { void this.loadModels() })
+        this.closeButton()
       }.width('100%').padding({ left: 16, right: 16, top: 4, bottom: 8 }).alignItems(VerticalAlign.Center)
       if (this.modelsError.length > 0) {
         Text(this.modelsError).fontSize(fontCaption(this.baseFont)).fontColor($r('app.color.danger')).width('100%').padding({ left: 16, right: 16, bottom: 8 })
@@ -415,6 +434,7 @@ export struct SessionPage {
                 Row({ space: 10 }) {
                   Column({ space: 2 }) {
                     Text(item.name).fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).width('100%')
+                      .fontColor(item.id === this.modelServices.selectedId ? $r('app.color.selection_text') : $r('app.color.text'))
                       .maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis })
                     if (item.model.length > 0) {
                       Text(item.model).fontSize(fontCaption(this.baseFont)).fontColor(SECONDARY).width('100%')
@@ -426,7 +446,8 @@ export struct SessionPage {
                   }
                 }.width('100%').alignItems(VerticalAlign.Center)
               }.width('100%').padding({ left: 12, right: 12, top: 10, bottom: 10 })
-                .backgroundColor(item.id === this.modelServices.selectedId ? $r('app.color.surface_blue') : Color.Transparent)
+                .backgroundColor(item.id === this.modelServices.selectedId ? $r('app.color.selection_bg') : Color.Transparent)
+                .borderWidth(1).borderColor(item.id === this.modelServices.selectedId ? $r('app.color.selection_border') : Color.Transparent)
                 .borderRadius(12).enabled(!this.modelsSaving)
                 .onClick(() => { void this.chooseModel(item.id) })
             }, (item: ModelServiceInfo) => item.id)
@@ -434,9 +455,9 @@ export struct SessionPage {
               Text('正在切换…').fontSize(fontCaption(this.baseFont)).fontColor(SECONDARY).width('100%').padding({ left: 12, top: 6 })
             }
           }.width('100%').padding({ left: 8, right: 8, bottom: 12 })
-        }.width('100%').constraintSize({ maxHeight: this.pageHeight * 0.6 }).align(Alignment.TopStart)
+        }.width('100%').constraintSize({ maxHeight: this.pageHeight * 0.92 - 128 }).align(Alignment.TopStart)
       }
-    }.width('100%').backgroundColor(PAGE_BACKGROUND).borderRadius({ topLeft: 26, topRight: 26 }).transition(pageFade())
+    }.width('100%').backgroundColor($r('app.color.drawer')).borderRadius({ topLeft: 26, topRight: 26 }).transition(pageFade())
   }
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
@@ -446,16 +467,11 @@ export struct SessionPage {
           Column({ space: 3 }) {
             Text(this.title).onClick(() => this.onRefreshHistory()).fontSize(fontH1(this.baseFont)).fontWeight(FontWeight.Medium).maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
             Row({ space: 5 }) {
-              Stack({ alignContent: Alignment.TopEnd }) {
-                Image($r('app.media.session_status')).width(16).height(14)
-                Circle().width(6).height(6).fill((this.readOnlyDetail || this.state.connection === ConnectionStage.READY) ? '#34b46d' : this.showReconnect() ? '#de0d0d' : '#e39b21')
-              }
-              Text(this.pcName || '当前电脑').fontSize(fontCaption(this.baseFont)).fontColor(SECONDARY).maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
-              Text('›').fontSize(fontCaption(this.baseFont)).fontColor(SECONDARY)
-            }.width('100%').height(32).alignItems(VerticalAlign.Center).onClick(() => { this.sheet = 'settings' })
+              FittedPath({ path: this.workingDirectory || this.pcName || '当前电脑', compact: true }).layoutWeight(1)
+            }.width('100%').height(24).alignItems(VerticalAlign.Center).onClick(() => { this.sheet = 'settings' })
           }.layoutWeight(1).alignItems(HorizontalAlign.Start)
           if (this.showReconnect()) {
-            Text('重新连接').height(44).padding(4).fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).fontColor($r('app.color.text')).onClick(() => this.onReconnect())
+            Text('重连').height(44).padding(4).fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).fontColor($r('app.color.text')).onClick(() => this.onReconnect())
           }
         }.padding({ left: 20, right: 20, top: 8, bottom: 6 }).width('100%').alignItems(VerticalAlign.Center).backgroundColor(PAGE_BACKGROUND)
           .onTouch((event: TouchEvent) => { if (event.type === TouchType.Down) this.getUIContext().getFocusController().clearFocus() })
@@ -481,7 +497,7 @@ export struct SessionPage {
             Row({ space: 6 }) {
               LoadingProgress().width(14).height(14).color(PRIMARY)
               Text(`${progressLabel(this.state.progress.phase)}${this.state.progress.toolName ? ' · ' + this.state.progress.toolName : ''}（${formatTurnElapsed(this.now, this.state.progress.startedAt)}${this.state.progress.tokensKnown || this.state.progress.outputTokens > 0 ? ' · ↓ ' + (this.state.progress.tokensEstimated ? '约 ' : '') + this.state.progress.outputTokens + ' tokens' : ''}）`)
-                .fontSize(fontCaption(this.baseFont)).fontColor(SECONDARY).layoutWeight(1)
+                .fontSize(fontCaption(this.baseFont)).fontColor(SECONDARY).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
             }.width('100%').padding({ left: 8, right: 8 }).alignItems(VerticalAlign.Center)
           }
           if ((this.state.steeringRequests?.length ?? 0) > 0) {
@@ -515,12 +531,16 @@ export struct SessionPage {
         ActivityOverlay({ connected: this.state.connection === ConnectionStage.READY, selectedActivity: $selectedActivity, selectedStep: $selectedStep, messages: projectSubagentBlocks(this.state.messages, this.state.subagentTasks ?? []), tasks: this.state.subagentTasks ?? [], load: this.loadToolDetail, pageHeight: this.pageHeight, debugEnabled: this.debugEnabled, onDebugOpen: this.onDebugOpen })
       }
       if (this.sheet.length > 0) {
-        Column().width('100%').height('100%').backgroundColor('#66000000').onClick(() => { this.closeSheet() }).transition(pageFade())
-        if (this.sheet === 'settings') { this.settingsDrawer() } else { this.drawer() }
+        Column().width('100%').height('100%').backgroundColor($r('app.color.drawer_mask')).onClick(() => { this.closeSheet() }).transition(pageFade())
+        DragDrawer({ available: this.pageHeight, onClose: () => this.closeSheet() }) {
+          if (this.sheet === 'settings') { this.settingsDrawer() } else { this.drawer() }
+        }
       }
       if (this.modelsOpen) {
-        Column().width('100%').height('100%').backgroundColor('#66000000').onClick(() => { this.modelsOpen = false }).transition(pageFade())
-        this.modelsDrawer()
+        Column().width('100%').height('100%').backgroundColor($r('app.color.drawer_mask')).onClick(() => { this.modelsOpen = false }).transition(pageFade())
+        DragDrawer({ available: this.pageHeight, onClose: () => { this.modelsOpen = false } }) {
+          this.modelsDrawer()
+        }
       }
       if (this.previewImage.length > 0) {
         Column() {
