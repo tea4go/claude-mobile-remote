@@ -1,8 +1,11 @@
 # HANDOFF.md — Claude Mobile Remote 当前交接
 
-更新于 2026-12-18。新会话阅读规则见 [AGENTS.md](AGENTS.md)。本页严格控制在 60 行以内，旧记录已归档。
+更新于 2026-12-21。新会话阅读规则见 [AGENTS.md](AGENTS.md)。本页严格控制在 60 行以内，旧记录已归档。
 
 ## 当前执行
+- **已完成 iOS 真机验收：iOS 测试问题列表 1（第 1–3 点）与列表 2（第 1–2 点）已通过验证（[12-21 问题清单](docs/testing/2026-12-21-mobile-test-result.md)）**。1）网络预算分层（探测/建连 2.5s、锁屏唤醒 3.0s、历史/翻页/工具详情 8.0s），首页冷启动/回前台走轻量 `GET /pc` 并支持唤醒瞬时失败 300ms 重试；2）修复 `PCRemotePage` 重连详情竞态与短预算截断，唤醒探活改用轻量 `ping`（兼容旧版 `unknown_request`）并新增 25s 前台心跳，`pcremote/service.go` 新增 RFC 6455 Ping/Pong（25s/70s）、无状态 `ping` 与有界异步 `history`；3）收紧 `SessionDetail` Claude 回复 AI 标识间距，修复新版 iOS 首页左滑探测后点击 PC 无反应，修复 Markdown 表格圆角边框被裁切（外框圆角 + 内表 `border-style: hidden`）；4）修复 `internal/transport/protocol.go` `validateQuestions` 误拒绝省略 `header` 的 `AskUserQuestion`（`PendingActionCard.tsx` 补正文兜底；WhaleTerm `session_host.go` 需同步放宽该规则）。验证：`go test -race ./pcremote`、`go test ./internal/transport`、前端定向单测、`tsc -b --noEmit`、`git diff --check` 全通过；下一步按需同步 HarmonyOS 与 WhaleTerm。
+- **待 HarmonyOS 真机验收：Light 宽按钮样式与新 `home.svg` 已同步至 HarmonyOS**。共享端（iOS/Android）Light 宽按钮按 `ios-light.png` 精修已确认；HarmonyOS 同步更新 `base/element/color.json`（主宽按钮 `#FFFFFF` / `#565769` 框 / `#525B64` 字 / `#00000000` 无阴影；次宽按钮透明 / `#D8D7DC` 框 / `#575B66` 字；Dark 不变）、`base/media/{pair_scan,test_connect_in_button}.svg` 同步 `#575B66`、`{base,dark}/media/nav_home.svg` 同步新版 `home.svg`（Light `#242424` / Dark `#eeeeee`）。验证：HarmonyOS `parity.test.cjs` + `native.test.cjs` 181/181、SVG XML / `color.json` 校验、`git diff --check` 全通过；未构建真机包，待用户编译上机复测 Light/Dark 宽按钮与首页图标。
+- **已完成：三端 1.2.7 测试发包**：源码 2d2a4f6；iOS 33 已获 Apple 接收，HarmonyOS 1000079、Android 19 已签名归档；详见 [发包记录](docs/testing/2026-12-18-mobile-1.2.7-test-release.md)，分发及真机验收待用户处理。
 - **已完成：HarmonyOS 1.2.7 真机安装**：隔离构建 1.2.7（1000078）调试签名包，覆盖安装及启动成功，手机版本已确认；未追加全量测试，界面待用户验收。
 - **已完成：HarmonyOS 最新代码真机安装**：API 24 Debug 签名构建成功，USB 覆盖安装并启动成功；未追加全量测试，待用户复测同步问题及布局。
 - **Harmony 同步后测试问题1 已改，待真机复测**。线框 SVG 移除强制填色，补齐主题资源；PC 目录会话首尾圆角、组内分隔并保留左滑；设置双列圆点标签、权限/模型/问答统一选中色与描边。修正分页测试对常量装饰器的识别。native/parity/typography/pagination 189/189、SVG XML 解析和 git diff --check 通过。已重新构建安装，下一步按图6、7及明暗图标复测。

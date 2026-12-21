@@ -1,10 +1,14 @@
 import { Capacitor } from '@capacitor/core'
 
 export const isMobilePlatform = () => ['ios', 'android'].includes(Capacitor.getPlatform())
-export const networkTimeoutMs = 1500
-// 前后台唤醒/锁屏恢复总预算（< 3s）：旧连接半开探测最多 600ms，留足 1.9s 给 VPN 唤醒与新连接握手同步。
-export const wakeTimeoutMs = 2500
+export const networkTimeoutMs = 2500
+// 前后台唤醒/锁屏恢复总预算（3s）：旧连接轻量 ping 探活最多 600ms，留足 2.4s 给 VPN 唤醒与新连接握手同步。
+export const wakeTimeoutMs = 3000
 export const wakeProbeTimeoutMs = 600
+// 已连接后的数据读取（会话历史、向上翻页、工具详情）独立超时，不与短建连预算互相挤压。
+export const dataReadTimeoutMs = 8000
+// 前台空闲心跳保活周期（与服务端 25s Ping 对齐）。
+export const heartbeatIntervalMs = 25000
 export const networkLimit = (original: number) => isMobilePlatform() ? Math.min(original, networkTimeoutMs) : original
 export const networkDeadline = () => isMobilePlatform() ? Date.now() + networkTimeoutMs : undefined
 export const wakeDeadline = () => isMobilePlatform() ? Date.now() + wakeTimeoutMs : undefined

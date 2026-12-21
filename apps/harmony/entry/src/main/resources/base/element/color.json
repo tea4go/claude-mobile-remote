@@ -26,7 +26,7 @@
     },
     {
       "name": "wide_fill",
-      "value": "#F5FFFFFF"
+      "value": "#FFFFFF"
     },
     {
       "name": "wide_pressed",
@@ -34,23 +34,23 @@
     },
     {
       "name": "wide_border",
-      "value": "#47596273"
+      "value": "#565769"
     },
     {
       "name": "wide_text",
-      "value": "#18181B"
+      "value": "#525B64"
     },
     {
       "name": "wide_shadow",
-      "value": "#120F172A"
+      "value": "#00000000"
     },
     {
       "name": "wide_secondary_border",
-      "value": "#240F172A"
+      "value": "#D8D7DC"
     },
     {
       "name": "wide_secondary_text",
-      "value": "#18181B"
+      "value": "#575B66"
     },
     {
       "name": "wide_secondary_pressed",

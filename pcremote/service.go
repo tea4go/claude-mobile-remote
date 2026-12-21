@@ -28,6 +28,11 @@ import (
 
 var denied = errors.New("unauthorized")
 
+const (
+	defaultWSPingInterval = 25 * time.Second
+	defaultWSPongWait     = 70 * time.Second
+)
+
 // Service is an HTTP handler. Mount it on the PC service's dedicated listener.
 // Paired phones are verified with a stateless token derived from one per-PC
 // pairing secret; the service keeps no device list.
@@ -49,6 +54,8 @@ type Service struct {
 	connectionCount uint64
 	connections     map[*websocket.Conn]string
 	closed          bool
+	pingInterval    time.Duration
+	pongWait        time.Duration
 }
 
 func NewService(pcID, keyPath string) (*Service, error) {
@@ -337,12 +344,26 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var browsedDirectory string
 	browser, _ := s.creator.(DirectoryBrowsingHost)
 	canBrowse := browser != nil && browser.AllowDirectoryBrowsing()
+	pingInterval := s.pingInterval
+	if pingInterval == 0 {
+		pingInterval = defaultWSPingInterval
+	}
+	pongWait := s.pongWait
+	if pongWait == 0 {
+		pongWait = defaultWSPongWait
+	}
 	titleSlot := make(chan struct{}, 1)
+	historySlot := make(chan struct{}, 2)
+	connDone := make(chan struct{})
+	defer close(connDone)
 	authenticated := false
 	for {
 		var req request
 		if c.ReadJSON(&req) != nil {
 			return
+		}
+		if authenticated && pongWait > 0 {
+			_ = c.SetReadDeadline(time.Now().Add(pongWait))
 		}
 		response := map[string]any{"version": 1, "requestId": req.RequestID}
 		terminate := false
@@ -400,7 +421,35 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					data["directoryBrowsing"] = true
 				}
 				response["data"] = data
-				c.SetReadDeadline(time.Time{})
+				if pongWait > 0 {
+					_ = c.SetReadDeadline(time.Now().Add(pongWait))
+					c.SetPongHandler(func(string) error {
+						return c.SetReadDeadline(time.Now().Add(pongWait))
+					})
+				} else {
+					_ = c.SetReadDeadline(time.Time{})
+				}
+				if pingInterval > 0 {
+					go func() {
+						ticker := time.NewTicker(pingInterval)
+						defer ticker.Stop()
+						for {
+							select {
+							case <-connDone:
+								return
+							case <-ticker.C:
+								writes.Lock()
+								_ = c.SetWriteDeadline(time.Now().Add(15 * time.Second))
+								err := c.WriteMessage(websocket.PingMessage, nil)
+								writes.Unlock()
+								if err != nil {
+									c.Close()
+									return
+								}
+							}
+						}
+					}()
+				}
 			}
 		default:
 			s.mu.Lock()
@@ -582,13 +631,39 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				default:
 					response["error"] = "title_busy"
 				}
+			case "ping":
+				response["data"] = map[string]any{"pong": true}
 			case "history":
-				page, e := catalog.History(req.Directory, req.SessionID, req.Before, req.Limit)
-				if e != nil {
-					response["error"] = "history_unavailable"
-				} else {
-					response["data"] = page
+				snap := Catalog{
+					drafts:    make(map[string]string, 1),
+					locations: make(map[string]string, 1),
 				}
+				if p, ok := catalog.drafts[req.SessionID]; ok {
+					snap.drafts[req.SessionID] = p
+				}
+				if p, ok := catalog.locations[req.SessionID]; ok {
+					snap.locations[req.SessionID] = p
+				}
+				reqCopy := req
+				respCopy := response
+				go func() {
+					select {
+					case historySlot <- struct{}{}:
+					case <-connDone:
+						return
+					}
+					defer func() { <-historySlot }()
+					page, e := snap.History(reqCopy.Directory, reqCopy.SessionID, reqCopy.Before, reqCopy.Limit)
+					if e != nil {
+						respCopy["error"] = "history_unavailable"
+					} else {
+						respCopy["data"] = page
+					}
+					if write(respCopy) != nil {
+						c.Close()
+					}
+				}()
+				continue
 			default:
 				response["error"] = "unknown_request"
 			}

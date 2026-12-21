@@ -221,7 +221,7 @@ function InputText({ text }: { text: string }) {
 }
 
 function ClaudeReply({ text }: { text: string }) {
-  return <div style={{ padding: '4px 0', color: 'var(--detail-text, #253148)', wordBreak: 'break-word' }}>
+  return <div style={{ padding: '4px 0 0', color: 'var(--detail-text, #253148)', wordBreak: 'break-word' }}>
     <SelectableMessage><MessageMarkdown text={text} /></SelectableMessage>
   </div>
 }

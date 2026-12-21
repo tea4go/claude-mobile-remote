@@ -316,7 +316,7 @@ test('仅有 PC 级授权时首页可打开电脑、测试、刷新并移除本�
   fireEvent.click(screen.getByRole('img', { name: '删除' }))
   fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '删除' }))
   await waitFor(() => expect(remove).toHaveBeenCalledOnce())
-  fireEvent.click(computer)
+  fireEvent.click(screen.getByRole('button', { name: /^Test Mac/ }))
   expect(open).toHaveBeenCalledOnce()
 })
 
@@ -329,7 +329,7 @@ test.each(['ios', 'android'])('%s 手动刷新失败只提示一次，重试成�
     render(<PCList sessions={[session]} onSelect={vi.fn()} onEdit={vi.fn()} onRemove={vi.fn()} onTest={probe}/>)
     const button = screen.getByRole('button', { name: '刷新电脑状态' })
     fireEvent.click(button)
-    await act(() => vi.advanceTimersByTimeAsync(1499))
+    await act(() => vi.advanceTimersByTimeAsync(2499))
     expect(button).toBeDisabled()
     await act(() => vi.advanceTimersByTimeAsync(1))
     expect(button).toBeEnabled()
@@ -358,17 +358,17 @@ test('iOS 首页多台电脑同时探测，1.5 秒内每次进入与回前台失
       onSelect={vi.fn()} onEdit={vi.fn()} onRemove={vi.fn()} onTest={vi.fn()} />)
     expect(probe).toHaveBeenCalledTimes(3)
     expect(screen.getByRole('button', { name: '刷新电脑状态' })).toBeEnabled()
-    await act(() => vi.advanceTimersByTimeAsync(1500))
+    await act(() => vi.advanceTimersByTimeAsync(2500))
     expect(toast).toHaveBeenCalledTimes(1)
     expect(toast).toHaveBeenLastCalledWith('连接超时，请检查网络、VPN 或电脑服务')
     act(() => { foregroundEvents.dispatchEvent(new Event('resume')) })
     expect(probe).toHaveBeenCalledTimes(6)
     expect(screen.getByRole('button', { name: '刷新电脑状态' })).toBeEnabled()
-    await act(() => vi.advanceTimersByTimeAsync(1500))
+    await act(() => vi.advanceTimersByTimeAsync(2500))
     expect(toast).toHaveBeenCalledTimes(2)
     expect(toast).toHaveBeenLastCalledWith('连接超时，请检查网络、VPN 或电脑服务')
     fireEvent.click(screen.getByRole('button', { name: '刷新电脑状态' }))
-    await act(() => vi.advanceTimersByTimeAsync(1500))
+    await act(() => vi.advanceTimersByTimeAsync(2500))
     expect(toast).toHaveBeenCalledTimes(3)
     expect(toast).toHaveBeenLastCalledWith('连接超时，请检查网络、VPN 或电脑服务')
     expect(screen.getByRole('button', { name: '刷新电脑状态' })).toBeEnabled()
@@ -393,11 +393,11 @@ test('iOS 首页批量探测只要有任意一台成功就不弹错误 Toast，�
         { id: 'bad-pc', name: 'PC Bad', address: '192.0.2.2', directories: [], open: vi.fn(), test: failProbe },
       ]}
       onSelect={vi.fn()} onEdit={vi.fn()} onRemove={vi.fn()} onTest={vi.fn()} />)
-    await act(() => vi.advanceTimersByTimeAsync(1500))
+    await act(() => vi.advanceTimersByTimeAsync(2500))
     expect(toast).not.toHaveBeenCalled()
     // 手动点刷新，仍然一台成功一台失败 -> 依旧不弹 Toast
     fireEvent.click(screen.getByRole('button', { name: '刷新电脑状态' }))
-    await act(() => vi.advanceTimersByTimeAsync(1500))
+    await act(() => vi.advanceTimersByTimeAsync(2500))
     expect(toast).not.toHaveBeenCalled()
   } finally {
     Toast.clear()
@@ -413,6 +413,7 @@ test('停留首页时定时静默轮询走轻量 ping 感知 PC 断开与恢复�
   const toast = vi.spyOn(Toast, 'show')
   const fullProbe = vi.fn().mockResolvedValue([{ sessionId: '', ok: true, port: '8766', token: '', message: '电脑连接成功' }])
   const lightPing = vi.fn()
+    .mockResolvedValueOnce([{ sessionId: '', ok: true, port: '8766', token: '', message: '电脑服务在线' }])
     .mockResolvedValueOnce([{ sessionId: '', ok: false, port: '8766', token: '', message: '无法连接电脑服务' }])
     .mockResolvedValueOnce([{ sessionId: '', ok: true, port: '8766', token: '', message: '电脑服务在线' }])
   try {
@@ -422,28 +423,50 @@ test('停留首页时定时静默轮询走轻量 ping 感知 PC 断开与恢复�
       ]}
       onSelect={vi.fn()} onEdit={vi.fn()} onRemove={vi.fn()} onTest={vi.fn()} /></div>)
     await act(() => vi.advanceTimersByTimeAsync(0))
-    expect(fullProbe).toHaveBeenCalledTimes(1)
-    expect(lightPing).not.toHaveBeenCalled()
+    expect(fullProbe).not.toHaveBeenCalled()
+    expect(lightPing).toHaveBeenCalledTimes(1)
     const icon = () => document.querySelector('.pairing-pc-item__select > span') as HTMLElement
     expect(icon().style.color).toBe('rgb(49, 165, 119)')
     // PC 断开远程服务后，5 秒轮询走轻量 ping 自动静默更新为未连接且不弹 Toast
     await act(() => vi.advanceTimersByTimeAsync(5000))
-    expect(fullProbe).toHaveBeenCalledTimes(1)
-    expect(lightPing).toHaveBeenCalledTimes(1)
+    expect(fullProbe).not.toHaveBeenCalled()
+    expect(lightPing).toHaveBeenCalledTimes(2)
     expect(icon().style.color).toBe('rgb(215, 53, 62)')
     expect(toast).not.toHaveBeenCalled()
     // PC 恢复远程服务后，下一轮 5 秒轻量 ping 自动恢复在线
     await act(() => vi.advanceTimersByTimeAsync(5000))
-    expect(lightPing).toHaveBeenCalledTimes(2)
+    expect(lightPing).toHaveBeenCalledTimes(3)
     expect(icon().style.color).toBe('rgb(49, 165, 119)')
     // 进入下级页面后首页处于 inert 状态，停止轮询
     view.getByTestId('home-wrapper').setAttribute('inert', '')
     await act(() => vi.advanceTimersByTimeAsync(10000))
-    expect(lightPing).toHaveBeenCalledTimes(2)
+    expect(lightPing).toHaveBeenCalledTimes(3)
   } finally {
     Toast.clear()
     toast.mockRestore()
     os.mockRestore()
     vi.useRealTimers()
   }
+})
+
+test('新版首页左滑探测完成后重置滑动容器，点击 PC 条目仍可正常进入会话列表', async () => {
+  const open = vi.fn()
+  const probe = vi.fn(async () => [{ sessionId: '', ok: true, port: '8766', token: '', message: '电脑连接成功，目录已同步' }])
+  render(<PCList revisedHome pairingHome sessions={[]}
+    catalogComputers={[{
+      id: 'home-pc',
+      name: 'Office Mac',
+      address: '192.0.2.1',
+      directories: ['/work/app'],
+      open,
+      test: probe,
+      remove: vi.fn(),
+    }]}
+    onSelect={vi.fn()} onEdit={vi.fn()} onRemove={vi.fn()} onTest={vi.fn()} />)
+  const beforeSwipe = document.querySelector('.pairing-pc-swipe')
+  fireEvent.click(screen.getByRole('img', { name: '测试连接 Office Mac' }))
+  await waitFor(() => expect(probe).toHaveBeenCalledOnce())
+  await waitFor(() => expect(document.querySelector('.pairing-pc-swipe')).not.toBe(beforeSwipe))
+  fireEvent.click(screen.getByRole('button', { name: /^Office Mac/ }))
+  expect(open).toHaveBeenCalledOnce()
 })

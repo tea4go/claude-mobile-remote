@@ -596,7 +596,7 @@ it.each(['ios', 'android'])('%s 配对等待首轮目录，超时返回且忽略
     expect(request).toHaveBeenCalledOnce()
     expect(screen.getByLabelText('正在配对')).toBeInTheDocument()
     expect(screen.queryByText('会话列表')).toBeNull()
-    await act(() => vi.advanceTimersByTimeAsync(500))
+    await act(() => vi.advanceTimersByTimeAsync(1500))
     expect(onBack).toHaveBeenCalledOnce()
     expect(close).toHaveBeenCalledOnce()
     await act(async () => finish({ directories: [] }))
@@ -720,12 +720,12 @@ it.each(['ios', 'android'])('%s 断线后反复回前台失败，每次在唤醒
   vi.spyOn(PCRemoteConnection, 'connect').mockImplementation(() => new Promise(() => {}))
   try {
     render(<PCRemotePage invitation={grant} foregroundEvents={events} native={false} onGrant={vi.fn()} onBack={vi.fn()} />)
-    await act(() => vi.advanceTimersByTimeAsync(1500))
+    await act(() => vi.advanceTimersByTimeAsync(2500))
     expect(toast).toHaveBeenCalledTimes(1)
     expect(toast).toHaveBeenLastCalledWith('连接超时，请检查网络、VPN 或电脑服务')
     for (const expectedCount of [2, 3]) {
       act(() => { events.dispatchEvent(new Event('resume')) })
-      await act(() => vi.advanceTimersByTimeAsync(2499))
+      await act(() => vi.advanceTimersByTimeAsync(2999))
       expect(toast).toHaveBeenCalledTimes(expectedCount - 1)
       await act(() => vi.advanceTimersByTimeAsync(1))
       expect(toast).toHaveBeenCalledTimes(expectedCount)
@@ -784,9 +784,9 @@ it.each(['online', 'offline'])('唤醒探活中旧连接断开立即在同一 2.
       expect(create).toBeEnabled()
       expect(toast).not.toHaveBeenCalled()
     } else {
-      // 共享原 2500ms 唤醒预算，还剩 2200ms；期间保持上次在线状态且不提前弹 Toast
+      // 共享原 3000ms 唤醒预算，还剩 2700ms；期间保持上次在线状态且不提前弹 Toast
       expect(create).toBeEnabled()
-      await act(() => vi.advanceTimersByTimeAsync(2199))
+      await act(() => vi.advanceTimersByTimeAsync(2699))
       expect(toast).not.toHaveBeenCalled()
       await act(() => vi.advanceTimersByTimeAsync(1))
       expect(create).toBeDisabled()
@@ -831,7 +831,7 @@ it('后台断线不弹 Toast 且不挂 1 秒重试，回前台立即在唤醒预
     visibility.mockReturnValue('visible')
     await act(async () => { events.dispatchEvent(new Event('resume')) })
     expect(connect).toHaveBeenCalledTimes(2)
-    await act(() => vi.advanceTimersByTimeAsync(2500))
+    await act(() => vi.advanceTimersByTimeAsync(3000))
     expect(toast).toHaveBeenCalledExactlyOnceWith('连接超时，请检查网络、VPN 或电脑服务')
   } finally {
     Toast.clear()

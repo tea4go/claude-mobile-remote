@@ -44,6 +44,7 @@ interface SessionTarget {
 }
 
 type PCRequest =
+  | { type: 'ping' }
   | { type: 'browse_directory'; directory?: string }
   | { type: 'catalog'; created?: string[] }
   | ({ type: 'history'; before?: string; limit?: number } & SessionTarget)
@@ -91,6 +92,7 @@ export function parsePCInvitation(input: string, now = Date.now()): PCInvitation
 }
 
 const operationNames = {
+  ping: '检测连接',
   browse_directory: '浏览电脑目录',
   auth: '验证授权', pair: '扫码配对', catalog: '同步目录', history: '读取历史', create: '新建会话',
   create_status: '查询新建结果', subscribe: '订阅会话', unsubscribe: '取消订阅', rename_session: '重命名会话',
@@ -255,6 +257,16 @@ export class PCRemoteConnection {
 
   request(request: PCRequest, requestId = String(++this.nextRequest), timeoutMs = request.type === 'catalog' ? pcProbeLimit() : request.type === 'suggest_title' ? 50000 : 15000, exactTimeout = false): Promise<unknown> {
     return this.send(request, requestId, exactTimeout ? timeoutMs : networkLimit(timeoutMs))
+  }
+
+  async ping(timeoutMs = 3000): Promise<void> {
+    try {
+      await this.send({ type: 'ping' }, String(++this.nextRequest), timeoutMs)
+    } catch (cause) {
+      // 旧版 PC 服务尚未实现 ping，返回 unknown_request 同样证明当前 WebSocket 往返存活。
+      if (cause instanceof PCRemoteRequestError && cause.code === 'unknown_request') return
+      throw cause
+    }
   }
 
   onDisconnect(callback: () => void): void {

@@ -973,7 +973,7 @@ func validatePendingAction(action protocol.PendingAction, requestID string) erro
 func validateQuestions(questions []protocol.Question) error {
 	seen := make(map[string]struct{}, len(questions))
 	for _, question := range questions {
-		if question.QuestionID == "" || question.Header == "" || question.Question == "" {
+		if question.QuestionID == "" || (question.Header == "" && question.Question == "") {
 			return protocolError(CodeInvalidMessage, "invalid question")
 		}
 		if _, duplicate := seen[question.QuestionID]; duplicate {

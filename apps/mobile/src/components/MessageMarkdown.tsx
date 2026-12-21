@@ -40,13 +40,16 @@ const inlineCodeStyle: React.CSSProperties = {
 }
 
 // 表格必须自己提供底色：正文区没有气泡背景，单元格透明时页面底色会
-// 直接透上来，表格就和背景糊成一片。外层不画边框，避免与最外圈单元格边框叠成双线。
+// 直接透上来，表格就和背景糊成一片。外层容器负责画圆角边框，内层 table
+// 用 border-collapse: collapse + border-style: hidden 消除最外圈单元格边框，
+// 避免圆角裁切边框或与外框叠成双线。
 const TABLE_LINE = 'var(--table-border, #e3e6ec)'
 
 const tableWrapStyle: React.CSSProperties = {
   overflowX: 'auto',
   margin: '10px 0',
   background: 'var(--table-bg, #fff)',
+  border: `1px solid ${TABLE_LINE}`,
   borderRadius: 10,
   boxShadow: 'var(--card-shadow, 0 1px 2px rgba(15, 23, 42, 0.05))',
 }
@@ -81,7 +84,7 @@ const components: Components = {
     ),
   table: ({ children }) => (
     <div style={tableWrapStyle}>
-      <table style={{ borderCollapse: 'collapse', fontSize: FONT_SIZE_BODY, background: 'var(--table-bg, #fff)', color: 'var(--detail-text, #1f2937)' }}>
+      <table style={{ borderCollapse: 'collapse', borderStyle: 'hidden', minWidth: '100%', fontSize: FONT_SIZE_BODY, background: 'var(--table-bg, #fff)', color: 'var(--detail-text, #1f2937)' }}>
         {children}
       </table>
     </div>

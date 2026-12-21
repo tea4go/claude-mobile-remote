@@ -2,7 +2,7 @@
 <svg viewBox="0 0 15 14" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
     <title>qr-code</title>
     <g id="Claude-Mobile-Remote" stroke="none" stroke-width="1" fill="none" fill-rule="evenodd" stroke-linecap="round" stroke-linejoin="round">
-        <g id="03-连接会话" transform="translate(-131, -669)" stroke="#18181B" stroke-width="1.8">
+        <g id="03-连接会话" transform="translate(-131, -669)" stroke="#575B66" stroke-width="1.8">
             <g id="次按钮" transform="translate(24, 650)">
                 <g id="qr-code" transform="translate(106.5, 18)">
                     <rect id="qr-code-1" x="2" y="2" width="3.33333333" height="3.33333333" rx="0.666666667"></rect>

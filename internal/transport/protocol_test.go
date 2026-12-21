@@ -622,6 +622,13 @@ func TestValidateEnvelopeRejectsInvalidPendingActions(t *testing.T) {
 			}
 		})
 	}
+
+	// header 与 question 不同时为空即可通过：部分模型调用 AskUserQuestion 会省略 header。
+	headerlessQuestion := question()
+	headerlessQuestion.Questions[0].Header = ""
+	if err := validateEventEnvelope(t, withAction(projectsession.TurnWaiting, headerlessQuestion)); err != nil {
+		t.Fatalf("ValidateEnvelope() rejected headerless question: %v", err)
+	}
 }
 
 // TestValidateEnvelopeUnsupportedMessage covers §4.2: unsupported travels as its

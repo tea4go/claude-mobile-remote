@@ -61,6 +61,10 @@ describe('MessageMarkdown：受限语法', () => {
     expect(table).not.toBeNull()
     const wrapper = table?.parentElement as HTMLElement
     expect(wrapper?.style.overflowX).toBe('auto')
+    expect(wrapper?.style.borderRadius).toBe('10px')
+    expect(wrapper?.style.border).toContain('1px solid')
+    expect(table?.style.borderCollapse).toBe('collapse')
+    expect(table?.style.borderStyle).toBe('hidden')
     const td = container.querySelector('td')
     expect(td).not.toBeNull()
     expect(td?.style.whiteSpace).toBe('nowrap')

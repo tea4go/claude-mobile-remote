@@ -1,4 +1,4 @@
-import { describeNetworkError, isNetworkOffline, offlineMessage, timeoutMessage, networkToast, isMobilePlatform, networkDeadline, wakeDeadline, wakeProbeTimeoutMs, networkReason, remaining } from '../protocol/networkBudget'
+import { dataReadTimeoutMs, describeNetworkError, heartbeatIntervalMs, isNetworkOffline, offlineMessage, timeoutMessage, networkToast, isMobilePlatform, networkDeadline, wakeDeadline, wakeProbeTimeoutMs, networkReason, remaining } from '../protocol/networkBudget'
 import { RightOutline } from 'antd-mobile-icons'
 import MiddleEllipsisPath from './MiddleEllipsisPath'
 import { recordConnection, recordDomainDiagnostic } from '../debug/log'
@@ -43,7 +43,7 @@ function pageHasReadingContent(page: HistoryPage) {
 const historyPageSize = 8
 
 function requestBudget(deadline?: number | null): [requestId?: string, timeoutMs?: number, exactTimeout?: boolean] {
-  if (deadline === null) return [undefined, 8000, true]
+  if (deadline === null) return isMobilePlatform() ? [undefined, dataReadTimeoutMs, true] : []
   return deadline === undefined ? [] : [undefined, remaining(deadline, 15000), true]
 }
 
@@ -295,10 +295,24 @@ export function PCRemotePage({ foregroundEvents, invitation, savedGrant, native,
         const deadlineArg: [] | [number] = deadline === undefined ? [] : [deadline]
         const onAuth = () => { phase = 'auth'; if (!disposed && !attempt.silent) setAuthenticating(true) }
         phase = 'connect'
-        const { connection, grant } = await PCRemoteConnection.connect(candidate, onEvent, undefined, onCatalogChanged, onAuth, ...deadlineArg).catch(cause => {
+        const connectWithRetry = async (targetCredential: PCInvitation | PCGrant) => {
+          try {
+            return await PCRemoteConnection.connect(targetCredential, onEvent, undefined, onCatalogChanged, onAuth, ...deadlineArg)
+          } catch (cause) {
+            const transportFail = cause instanceof Error && cause.message === '电脑连接失败'
+            if (!disposed && isMobilePlatform() && transportFail && !isNetworkOffline() && deadline !== undefined && deadline - Date.now() > 900) {
+              await new Promise(resolve => setTimeout(resolve, 300))
+              if (!disposed && !isNetworkOffline() && deadline - Date.now() > 300) {
+                return PCRemoteConnection.connect(targetCredential, onEvent, undefined, onCatalogChanged, onAuth, deadline)
+              }
+            }
+            throw cause
+          }
+        }
+        const { connection, grant } = await connectWithRetry(candidate).catch(cause => {
           if (disposed || candidate === original ||
               !(cause instanceof PCRemoteRequestError) || cause.code !== 'authorization_failed') throw cause
-          return PCRemoteConnection.connect(original, onEvent, undefined, onCatalogChanged, onAuth, ...deadlineArg)
+          return connectWithRetry(original)
         })
         open = connection
         if (disposed) { open.close(); return }
@@ -359,7 +373,7 @@ export function PCRemotePage({ foregroundEvents, invitation, savedGrant, native,
         if (disposed) return
         if (disconnected) return
         const restoreTarget = currentTarget.current
-        if (!initialPair && !attempt.silent) setConnection(connection)
+        if (!initialPair && !attempt.silent && !restoreTarget) setConnection(connection)
         try {
           phase = 'catalog'
           const result = await fetchCatalog(connection, deadline)
@@ -407,18 +421,24 @@ export function PCRemotePage({ foregroundEvents, invitation, savedGrant, native,
             }
             return
           }
-          if (initialPair) {
-            setConnection(connection)
-            setPairing(false)
-          }
           const session = currentTarget.current
           if (session && session === restoreTarget) {
+            phase = 'subscribe'
             try {
               await openSession(connection, session, deadline)
             } catch (cause) {
-              if (!disposed && !disconnected && currentTarget.current === session) reportError(isMobilePlatform() ? '无法恢复会话连接：' + networkReason(cause) : '无法恢复会话连接')
+              if (disposed || disconnected) return
+              clearTimeout(timer)
+              setConnection(connection)
+              if (initialPair) setPairing(false)
+              if (currentTarget.current === session) reportError(isMobilePlatform() ? '无法恢复会话连接：' + networkReason(cause) : '无法恢复会话连接')
+              return
             }
+            if (disposed || disconnected) return
           }
+          clearTimeout(timer)
+          setConnection(connection)
+          if (initialPair) setPairing(false)
         } catch (cause) {
           if (disposed || disconnected) return
           if (initialPair) { failPair(cause); return }
@@ -487,7 +507,11 @@ export function PCRemotePage({ foregroundEvents, invitation, savedGrant, native,
         }
       } : undefined,
     }
-    const task = fetchCatalog(socket, probeDeadline).then(async result => {
+    const probeMs = probeDeadline === undefined ? wakeProbeTimeoutMs : Math.max(1, probeDeadline - Date.now())
+    const check = typeof socket.ping === 'function'
+      ? socket.ping(probeMs).then(() => fetchCatalog(socket, deadline))
+      : fetchCatalog(socket, probeDeadline)
+    const task = check.then(async result => {
       if (activeCheck.current !== entry || entry.handedOff) return
       await applyCatalog(result)
       if (session && !session.draft && currentTarget.current === session && !pagingTarget.current) {
@@ -558,6 +582,29 @@ export function PCRemotePage({ foregroundEvents, invitation, savedGrant, native,
     document.addEventListener('visibilitychange', resume)
     return () => { window.removeEventListener('online', resume); document.removeEventListener('visibilitychange', resume) }
   }, [foregroundEvents])
+
+  useEffect(() => {
+    if (!connection || refreshing || typeof connection.ping !== 'function') return
+    const socket = connection
+    let active = true
+    let inFlight = false
+    const timer = setInterval(() => {
+      if (!active || inFlight || document.visibilityState !== 'visible' || isNetworkOffline() || activeCheck.current) return
+      inFlight = true
+      void socket.ping(3000).catch(() => {
+        if (!active || activeCheck.current || isNetworkOffline()) return
+        if (isMobilePlatform()) {
+          autoRetryUsed.current = false
+          suppressedDisconnect.current = socket
+          lastAttemptStarted.current = Date.now()
+          socket.close()
+          setRefreshing(true)
+          setAttempt({ silent: true, deadline: wakeDeadline() })
+        }
+      }).finally(() => { inFlight = false })
+    }, heartbeatIntervalMs)
+    return () => { active = false; clearInterval(timer) }
+  }, [connection, refreshing])
 
   useEffect(() => {
     if (!connection || target || refreshing || busy) return
@@ -717,7 +764,7 @@ export function PCRemotePage({ foregroundEvents, invitation, savedGrant, native,
       }
       return
     }
-    void read(socket, next, undefined, !!cached?.history, deadline).then(loaded => {
+    void read(socket, next, undefined, !!cached?.history, null).then(loaded => {
       if (currentTarget.current !== next) return
       if (!cached?.baseline) {
         const ids = new Set(loaded.messages.map(message => message.id))
@@ -734,7 +781,7 @@ export function PCRemotePage({ foregroundEvents, invitation, savedGrant, native,
     pagingTarget.current = target
     setLoadingOlder(true)
     try {
-      await read(connection, target, history.before)
+      await read(connection, target, history.before, false, null)
     } catch {
       if (currentTarget.current === target) Toast.show('加载更早的消息失败，请重试')
     } finally {
@@ -940,7 +987,7 @@ export function PCRemotePage({ foregroundEvents, invitation, savedGrant, native,
 
   const loadToolDetail = useCallback(async (turnRequestId: string, toolUseId: string, signal: AbortSignal) => {
     if (!connection || !target) throw new Error('请连接电脑后读取工具详情')
-    const detail = await connection.request({ type: 'tool_detail_get', directory: target.directory, sessionId: target.sessionId, turnRequestId, toolUseId }).catch(cause => {
+    const detail = await connection.request({ type: 'tool_detail_get', directory: target.directory, sessionId: target.sessionId, turnRequestId, toolUseId }, undefined, dataReadTimeoutMs, true).catch(cause => {
       if (isMobilePlatform() && !signal.aborted) Toast.show(networkToast('读取工具详情失败：' + networkReason(cause)))
       throw cause
     })

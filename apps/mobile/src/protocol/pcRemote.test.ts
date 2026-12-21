@@ -106,29 +106,29 @@ describe('PC remote protocol', () => {
   })
 })
 
-it.each(['ios', 'android'])('%s shares a 1.5-second deadline across connect, auth and catalog', async os => {
+it.each(['ios', 'android'])('%s shares a 2.5-second deadline across connect, auth and catalog', async os => {
   vi.useFakeTimers()
   const platform = vi.spyOn(Capacitor, 'getPlatform').mockReturnValue(os)
   const socket = new FakeSocket()
   try {
     const deadline = networkDeadline()
     const connecting = PCRemoteConnection.connect(grant, undefined, () => socket as unknown as WebSocket, undefined, undefined, deadline)
-    await vi.advanceTimersByTimeAsync(700)
+    await vi.advanceTimersByTimeAsync(1100)
     socket.open()
-    await vi.advanceTimersByTimeAsync(400)
+    await vi.advanceTimersByTimeAsync(600)
     socket.reply({ requestId: 'auth', data: null })
     const { connection } = await connecting
     const result = connection.request({ type: 'catalog' }, undefined, remaining(deadline, 15000))
     const rejected = expect(result).rejects.toThrow('电脑请求结果未知')
-    await vi.advanceTimersByTimeAsync(400)
+    await vi.advanceTimersByTimeAsync(800)
     await rejected
     const long = expect(connection.request({ type: 'catalog' }, undefined, 15000)).rejects.toThrow('电脑请求结果未知')
-    await vi.advanceTimersByTimeAsync(1500)
+    await vi.advanceTimersByTimeAsync(2500)
     await long
     const timeoutEntry = debugLog.getSnapshot().entries.findLast(entry => entry.code === 'pc_request_timeout')
     expect(timeoutEntry).toMatchObject({
       stage: 'catalog',
-      timeoutMs: 1500,
+      timeoutMs: 2500,
       readyState: 1,
       online: true,
       reason: expect.stringContaining('同步目录等待响应超时'),
@@ -138,4 +138,23 @@ it.each(['ios', 'android'])('%s shares a 1.5-second deadline across connect, aut
     platform.mockRestore()
     vi.useRealTimers()
   }
+})
+
+it('ping treats both pong reply and legacy unknown_request as live', async () => {
+  const socket = new FakeSocket()
+  const connecting = PCRemoteConnection.connect(grant, undefined, () => socket as unknown as WebSocket)
+  socket.open()
+  socket.reply({ requestId: 'auth', data: null })
+  const { connection } = await connecting
+  const p1 = connection.ping(600)
+  const req1 = JSON.parse(socket.send.mock.calls.at(-1)![0] as string)
+  expect(req1.type).toBe('ping')
+  socket.reply({ requestId: req1.requestId, data: { pong: true } })
+  await expect(p1).resolves.toBeUndefined()
+
+  const p2 = connection.ping(600)
+  const req2 = JSON.parse(socket.send.mock.calls.at(-1)![0] as string)
+  socket.reply({ requestId: req2.requestId, error: 'unknown_request' })
+  await expect(p2).resolves.toBeUndefined()
+  connection.close()
 })

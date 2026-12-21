@@ -380,6 +380,7 @@ body {
 .pairing-pc-list { display: grid; gap: 10px; margin: 6px 0 18px; }
 .pairing-pc-list__all { justify-self: start; border: 0; background: transparent; color: var(--detail-text); padding: 8px 0; font: inherit; }
 .pairing-pc-swipe.adm-swipe-action { --background: transparent; border-radius: 10px; overflow: hidden; }
+.pairing-pc-swipe .adm-swipe-action-content > div { pointer-events: auto !important; }
 .pairing-pc-item { display: flex; align-items: center; gap: 8px; border: 1px solid #dfe7f5; border-radius: 10px; padding: 8px; background: var(--detail-control); min-height: 62px; }
 .pairing-pc-item button { font: inherit; border: 0; }
 .pairing-pc-item__select { display: flex; align-items: flex-start; gap: 10px; flex: 1; min-width: 0; background: transparent; text-align: left; color: var(--detail-text); padding: 4px 0; }
@@ -736,7 +737,7 @@ body {
 .message-markdown > :last-child { margin-bottom: 0 !important; }
 .message-markdown li + li { margin-top: 6px; }
 .message-markdown li > ul, .message-markdown li > ol { margin-top: 4px !important; margin-bottom: 0 !important; }
-.reply-meta--claude { margin-top: 6px; flex-direction: column; align-items: stretch; gap: 4px; }
+.reply-meta--claude { margin-top: 2px; flex-direction: column; align-items: stretch; gap: 2px; }
 .reply-meta__row { display: flex; align-items: center; gap: var(--space-2); min-width: 0; flex-wrap: nowrap; }
 .reply-meta__row > span:first-child button { margin-left: -4px; }
 .reply-meta-details { display: flex; flex: 1 1 auto; min-width: 0; align-items: center; gap: 4px; white-space: nowrap; overflow: hidden; }
@@ -796,19 +797,19 @@ body {
 .pc-pairing-overlay { position: fixed; inset: 0; display: grid; place-items: center; background: #0002; z-index: 100; }
 
 /* 宽按钮体系（Light 无黑底大按钮、Dark 无白底大按钮）：
-   - 主宽按钮（连接/确认/新建会话/本次允许/提交回答/通知开关）：实底（Light 带浅灰细边框+轻投影，Dark 无边框）+ 高对比粗字；
-   - 次宽按钮（扫描二维码/测试连接/本会话允许等 outline 宽按钮）：透明无底色 + 细边框 + 与主按钮同色文字，与主按钮清晰分层。 */
+   - 主宽按钮（连接/确认/新建会话/本次允许/提交回答/通知开关）：Light 纯白底 + `#565769` 边框 + `#525b64` 粗字 + 无投影；Dark 10%微透暗底无边框 + 纯白粗字；
+   - 次宽按钮（扫描二维码/测试连接/本会话允许等 outline 宽按钮）：透明无底色 + 细边框（Light `#d8d7dc` + `#575b66` 字，Dark 18%白框 + `#b4bac6` 字）。 */
 :root {
-  --wide-glass-single-bg: rgba(255, 255, 255, 0.96);
+  --wide-glass-single-bg: #ffffff;
   --wide-glass-single-active-bg: #f1f3f6;
-  --wide-glass-single-border: rgba(89, 98, 115, 0.28);
-  --wide-glass-single-text: #18181b;
-  --wide-glass-single-shadow: 0 2px 8px rgba(15, 23, 42, 0.07), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --wide-glass-single-border: #565769;
+  --wide-glass-single-text: #525b64;
+  --wide-glass-single-shadow: none;
 
   --wide-secondary-bg: transparent;
   --wide-secondary-active-bg: rgba(15, 23, 42, 0.05);
-  --wide-secondary-border: rgba(15, 23, 42, 0.14);
-  --wide-secondary-text: var(--wide-glass-single-text);
+  --wide-secondary-border: #d8d7dc;
+  --wide-secondary-text: #575b66;
 }
 
 @media (prefers-color-scheme: dark) {

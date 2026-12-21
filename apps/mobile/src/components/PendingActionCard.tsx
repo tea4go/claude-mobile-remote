@@ -184,7 +184,7 @@ export default function PendingActionCard({
       </div>
       {action.questions.slice(tab, tab + 1).map((question) => (
         <div key={question.questionId} className="pending-question">
-          <div style={{ fontSize: FONT_SIZE_H2, fontWeight: 600, lineHeight: 1.4, wordBreak: 'break-word' }}>{question.question}</div>
+          <div style={{ fontSize: FONT_SIZE_H2, fontWeight: 600, lineHeight: 1.4, wordBreak: 'break-word' }}>{question.question || question.header}</div>
           {question.inputType === 'text' ? (
             <TextArea
               data-testid={`question-text-${question.questionId}`}

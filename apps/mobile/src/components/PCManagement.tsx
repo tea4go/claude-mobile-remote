@@ -107,6 +107,7 @@ const HOME_PROBE_INTERVAL_MS = 5000
 export function PCList({ foregroundEvents, catalogComputers = [], claimInitialRefresh, allowInitialRefresh = true, revisedHome, pairingHome, pressOnly = false, selectedPC, sessions, disabled, refreshOnEntry, onSelect, onEdit, onRemove, onTest, onFeedback, probeResults, onProbeResultsChange }: { foregroundEvents?: EventTarget; catalogComputers?: CatalogComputer[]; claimInitialRefresh?: () => boolean; allowInitialRefresh?: boolean; revisedHome?: boolean; pairingHome?: boolean; pressOnly?: boolean; selectedPC?: string | null; sessions: SessionListItem[]; disabled?: boolean; refreshOnEntry?: boolean; onSelect: (key: string | null) => void; onEdit: (key: string) => void; onRemove: (pc: PCGroup<SessionListItem>) => Promise<void>; onTest: TestPC; onFeedback?: (feedback: PCFeedback | null) => void; probeResults?: PCProbeResults; onProbeResultsChange?: React.Dispatch<React.SetStateAction<PCProbeResults>> }) {
   const [collapsed, setCollapsed] = useState(false)
   const [testing, setTesting] = useState<string | null>(null)
+  const [swipeReset, setSwipeReset] = useState<Record<string, number>>({})
   const [refreshing, setRefreshing] = useState(false)
   const [feedback, setFeedback] = useState<PCFeedback | null>(null)
   const [localProbeResults, setLocalProbeResults] = useState<PCProbeResults>({})
@@ -144,13 +145,47 @@ export function PCList({ foregroundEvents, catalogComputers = [], claimInitialRe
     if (!silent) setRefreshing(true)
     try {
       const failures = await Promise.all(targets.map(async target => {
-        try {
+        const started = Date.now()
+        const runProbe = async (limit: number) => {
           const probe = lightweight && target.ping ? target.ping : target.test
           const task = probe(current.signal)
-          const results = await (isMobilePlatform() ? bounded(task, networkTimeoutMs) : task)
+          return isMobilePlatform() ? bounded(task, limit) : task
+        }
+        const shouldRetry = (results?: PCConnectionResult[], cause?: unknown) => {
+          if (!lightweight || !isMobilePlatform() || current.signal.aborted || isNetworkOffline()) return false
+          if (Date.now() - started >= 1000 || networkTimeoutMs - (Date.now() - started) < 700) return false
+          if (cause) {
+            if (cause instanceof Error && ('code' in cause && cause.code === 'authorization_failed')) return false
+            return true
+          }
+          return Boolean(results && results.length > 0 && results.every(item => !item.ok && item.reason === 'network_error'))
+        }
+        try {
+          let results = await runProbe(networkTimeoutMs)
+          if (shouldRetry(results)) {
+            await new Promise(resolve => setTimeout(resolve, 300))
+            if (!current.signal.aborted) {
+              const left = Math.max(300, networkTimeoutMs - (Date.now() - started))
+              results = await runProbe(left)
+            }
+          }
           if (!current.signal.aborted) recordProbe(target, results)
           return results.length ? results.find(item => !item.ok)?.message : '电脑未响应'
         } catch (cause) {
+          if (shouldRetry(undefined, cause)) {
+            await new Promise(resolve => setTimeout(resolve, 300))
+            if (!current.signal.aborted) {
+              try {
+                const left = Math.max(300, networkTimeoutMs - (Date.now() - started))
+                const results = await runProbe(left)
+                if (!current.signal.aborted) recordProbe(target, results)
+                return results.length ? results.find(item => !item.ok)?.message : '电脑未响应'
+              } catch (retryCause) {
+                if (!current.signal.aborted) recordProbe(target, [])
+                return networkReason(retryCause)
+              }
+            }
+          }
           if (!current.signal.aborted) recordProbe(target, [])
           return networkReason(cause)
         }
@@ -197,6 +232,7 @@ export function PCList({ foregroundEvents, catalogComputers = [], claimInitialRe
       publishFeedback({ pcName: target.label, ip: target.ip, testing: false, results: final })
     } finally {
       if (!current.signal.aborted) setTesting(null)
+      setSwipeReset(previous => ({ ...previous, [target.key]: (previous[target.key] ?? 0) + 1 }))
     }
   }
 
@@ -213,17 +249,17 @@ export function PCList({ foregroundEvents, catalogComputers = [], claimInitialRe
       if (!allowInitialRefresh) return
       let mounted = true
       queueMicrotask(() => {
-        if (mounted && claimInitialRefresh() && probes.length > 0) void refresh(probes, true)
+        if (mounted && claimInitialRefresh() && probes.length > 0) void refresh(probes, true, true, true)
       })
       return () => { mounted = false }
     }
     if (probes.length === 0) return
     refreshedOnEntry.current = true
-    void refresh(probes, true)
+    void refresh(probes, true, true, true)
   }, [refreshOnEntry, disabled, probes, refresh, claimInitialRefresh, allowInitialRefresh])
   useEffect(() => {
     const resume = () => {
-      if (refreshOnEntry && !disabled && !testing && !refreshing && probes.length && !list.current?.closest('[inert]')) void refresh(probes, true)
+      if (refreshOnEntry && !disabled && !testing && !refreshing && probes.length && !list.current?.closest('[inert]')) void refresh(probes, true, true, true)
     }
     const offline = () => {
       if (!refreshOnEntry || !probes.length || list.current?.closest('[inert]')) return
@@ -288,14 +324,15 @@ export function PCList({ foregroundEvents, catalogComputers = [], claimInitialRe
           onClick: () => { if (!disabled && testing === null && !refreshing) void test(target) },
         }] : []),
         ...(computer.edit ? [{ key: 'edit', text: <span role="img" aria-label="编辑电脑" className="pairing-pc-action-icon"><MoreOutline aria-hidden="true"/></span>, color: '#ff8a30', onClick: computer.edit }] : []),
-        ...(computer.remove && !refreshing && testing === null ? [{ key: 'delete', text: <span role="img" aria-label="删除" className="pairing-pc-action-icon"><DeleteOutline aria-hidden="true"/></span>, color: 'danger', onClick: async () => {
+        ...(computer.remove ? [{ key: 'delete', text: <span role="img" aria-label="删除" className="pairing-pc-action-icon"><DeleteOutline aria-hidden="true"/></span>, color: 'danger', onClick: async () => {
+          if (refreshing || testing !== null) return
           if (await Dialog.confirm({ content: `删除 ${target.label} 的本机配对？`, confirmText: '删除', cancelText: '取消' })) {
             publishFeedback(null)
             await computer.remove?.()
           }
         } }] : []),
       ]
-      return <SwipeAction key={computer.id} className="pairing-pc-swipe" rightActions={disabled ? [] : actions}>
+      return <SwipeAction key={`${computer.id}:${swipeReset[target.key] ?? 0}`} className="pairing-pc-swipe" stopPropagation={['touchstart']} rightActions={disabled ? [] : actions}>
         <div className="pairing-pc-item">
           <button type="button" className="pairing-pc-item__select" disabled={disabled} onClick={computer.open}>
             <SessionIcon name="pcStatus" size={28} style={{ color: reachable ? '#31a577' : probe ? '#d7353e' : '#8e9cb0' }} />
@@ -315,7 +352,7 @@ export function PCList({ foregroundEvents, catalogComputers = [], claimInitialRe
         ? projectGroups(pc.sessions).flatMap(group => group.cwd ? [group.cwd] : [])
         : [...new Set(pc.sessions.map(s => s.runtimeState?.projectCwd).filter((cwd): cwd is string => Boolean(cwd)))]
       const legacyTarget = legacyProbes[index]
-      return <SwipeAction key={pc.key} className="pairing-pc-swipe" rightActions={disabled ? [] : [
+      return <SwipeAction key={`${pc.key}:${swipeReset[legacyTarget.key] ?? 0}`} className="pairing-pc-swipe" stopPropagation={['touchstart']} rightActions={disabled ? [] : [
         ...(pairingHome ? [{
           key: 'test',
           text: <span role="img" aria-label={`测试连接 ${legacyTarget.label}`} className="pairing-pc-action-icon"><SessionIcon name="testConnectButton" size={22} /></span>,

@@ -453,3 +453,66 @@ func TestPCMultiplexesSessions(t *testing.T) {
 		t.Fatal(reply)
 	}
 }
+
+func TestPCPingAndKeepalive(t *testing.T) {
+	svc, err := NewService("pc-ping", filepath.Join(t.TempDir(), "key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.pingInterval = 40 * time.Millisecond
+	svc.pongWait = 200 * time.Millisecond
+	code, _, err := svc.IssuePairCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(svc)
+	defer srv.Close()
+
+	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http")+"/pc", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+
+	pingCh := make(chan struct{}, 2)
+	conn.SetPingHandler(func(appData string) error {
+		select {
+		case pingCh <- struct{}{}:
+		default:
+		}
+		return conn.WriteControl(websocket.PongMessage, []byte(appData), time.Now().Add(time.Second))
+	})
+
+	if err := conn.WriteJSON(map[string]any{"version": 1, "requestId": "pair", "type": "pair", "pcId": "pc-ping", "code": code}); err != nil {
+		t.Fatal(err)
+	}
+	var paired map[string]any
+	if err := conn.ReadJSON(&paired); err != nil || paired["error"] != nil {
+		t.Fatalf("pair failed: %v (%v)", paired, err)
+	}
+	if err := conn.WriteJSON(map[string]any{"version": 1, "requestId": "ping-1", "type": "ping"}); err != nil {
+		t.Fatal(err)
+	}
+	var pong map[string]any
+	if err := conn.ReadJSON(&pong); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := pong["data"].(map[string]any)
+	if pong["requestId"] != "ping-1" || data["pong"] != true {
+		t.Fatalf("unexpected ping reply: %v", pong)
+	}
+	// Trigger a second read after ping interval so gorilla/websocket invokes SetPingHandler.
+	time.Sleep(60 * time.Millisecond)
+	if err := conn.WriteJSON(map[string]any{"version": 1, "requestId": "ping-2", "type": "ping"}); err != nil {
+		t.Fatal(err)
+	}
+	var pong2 map[string]any
+	if err := conn.ReadJSON(&pong2); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-pingCh:
+	default:
+		t.Fatal("expected server WebSocket Ping frame")
+	}
+}
