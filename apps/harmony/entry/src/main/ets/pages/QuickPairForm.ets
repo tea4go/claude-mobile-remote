@@ -223,6 +223,7 @@ export struct QuickPairForm {
   }
   private probe: http.HttpRequest | null = null
   private probeTimeout: number = -1
+  private pcListScroller: ListScroller = new ListScroller()
 
   private cancelProbe(): void {
     clearTimeout(this.probeTimeout)
@@ -267,8 +268,28 @@ export struct QuickPairForm {
       this.testResultOK = reachable
     }
     if (computer.address) {
-      void lookupPC(host, computer.secure, Date.now() + NETWORK_TIMEOUT_MS, quiet).then((pc: PCAddress) => finish(pc.pcId === computer.key ? 'PC 探测连接成功' : '该地址属于另一台电脑', pc.pcId === computer.key))
-        .catch((cause: Error) => finish(cause.message))
+      const deadline = Date.now() + NETWORK_TIMEOUT_MS
+      const runLookup = (retried: boolean): void => {
+        const started = Date.now()
+        void lookupPC(host, computer.secure, deadline, quiet)
+          .then((pc: PCAddress) => finish(pc.pcId === computer.key ? 'PC 探测连接成功' : '该地址属于另一台电脑', pc.pcId === computer.key))
+          .catch((cause: Error) => {
+            const elapsed = Date.now() - started
+            const left = deadline - Date.now()
+            const msg = cause.message
+            const retryable = silent && !retried && !isNetworkOffline() && elapsed < 1000 && left >= 700 &&
+              !msg.includes('超时') && !/^HTTP [0-9]{3}$/.test(msg) && msg !== '电脑身份无效'
+            if (retryable) {
+              setTimeout(() => {
+                if (generation !== this.refreshGeneration) return
+                runLookup(true)
+              }, 300)
+              return
+            }
+            finish(msg)
+          })
+      }
+      runLookup(false)
       return
     }
     const url = 'http://' + (/^\[.*\]:\d+$|^[^:]+:\d+$/.test(host) ? host : host + ':7330') + '/healthz'
@@ -614,6 +635,7 @@ export struct QuickPairForm {
         }
       }.width(54).height('100%').padding(0).borderRadius(0).backgroundColor($r('app.color.surface_subtle'))
         .accessibilityText('测试连接').onClick(() => {
+          this.pcListScroller.closeAllSwipeActions()
           if (!this.refreshing && this.testingPC.length === 0) this.onRequireAccount(() => this.testComputer(computer))
         })
       Button({ type: ButtonType.Normal }) {
@@ -814,7 +836,7 @@ export struct QuickPairForm {
         Column() {
           if (this.computers.length > 0 && !this.computersCollapsed) {
             Refresh({ refreshing: $$this.refreshing }) {
-            List() {
+            List({ scroller: this.pcListScroller }) {
               ListItem() { Text('连接 Claude 会话').fontSize(fontH2(this.baseFont)).fontWeight(FontWeight.Medium).width('100%') }.padding({ top: 16, bottom: 12 })
               ListItem() { this.pairingInput() }.padding({ bottom: 10 })
               ListItem() { this.pairingActions() }.padding({ bottom: 24 })

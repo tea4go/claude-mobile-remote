@@ -459,6 +459,13 @@ export struct SessionPage {
       }
     }.width('100%').backgroundColor($r('app.color.drawer')).borderRadius({ topLeft: 26, topRight: 26 }).transition(pageFade())
   }
+  private connectionDotColor(): string {
+    if (this.state.connection === ConnectionStage.READY) return '#34b46d'
+    if (this.state.connection === ConnectionStage.CONNECTING ||
+      this.state.connection === ConnectionStage.AUTHENTICATING ||
+      this.state.connection === ConnectionStage.SUBSCRIBING) return '#e39b21'
+    return '#de0d0d'
+  }
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
       Column() {
@@ -467,6 +474,10 @@ export struct SessionPage {
           Column({ space: 3 }) {
             Text(this.title).onClick(() => this.onRefreshHistory()).fontSize(fontH1(this.baseFont)).fontWeight(FontWeight.Medium).maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
             Row({ space: 5 }) {
+              Stack({ alignContent: Alignment.TopEnd }) {
+                Image($r('app.media.session_status')).width(18).height(16).objectFit(ImageFit.Contain)
+                Circle({ width: 5, height: 5 }).fill(this.connectionDotColor()).margin({ top: 1, right: 1 })
+              }.width(18).height(16)
               FittedPath({ path: this.workingDirectory || this.pcName || '当前电脑', compact: true }).layoutWeight(1)
             }.width('100%').height(24).alignItems(VerticalAlign.Center).onClick(() => { this.sheet = 'settings' })
           }.layoutWeight(1).alignItems(HorizontalAlign.Start)
@@ -487,12 +498,14 @@ export struct SessionPage {
           if (this.state.connection === ConnectionStage.READY && this.state.pendingAction !== null && this.sheet !== 'action') {
             Button({ type: ButtonType.Normal }) {
               Row({ space: 8 }) {
-                Text('···').fontSize(18).fontColor(PRIMARY)
-                Text(this.pendingLabel()).fontSize(fontBase(this.baseFont)).fontColor(PRIMARY).layoutWeight(1).maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis })
-                Text('›').fontSize(18).fontColor(PRIMARY)
+                Text('···').fontSize(18).fontColor($r('app.color.selection_text'))
+                Text(this.pendingLabel()).fontSize(fontBase(this.baseFont)).fontColor($r('app.color.selection_text')).layoutWeight(1).maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis })
+                Text('›').fontSize(18).fontColor($r('app.color.selection_text'))
               }.width('100%').alignItems(VerticalAlign.Center)
             }.width('100%').height(40).padding({ left: 12, right: 12 })
-              .fontColor(PRIMARY).backgroundColor($r('app.color.surface_blue')).borderRadius(12).onClick(() => { this.sheet = 'action' })
+              .fontColor($r('app.color.selection_text')).backgroundColor($r('app.color.selection_bg'))
+              .border({ width: 1, color: $r('app.color.selection_border'), radius: 12 })
+              .borderRadius(12).onClick(() => { this.sheet = 'action' })
           } else if (this.state.progress !== undefined && this.state.connection === ConnectionStage.READY) {
             Row({ space: 6 }) {
               LoadingProgress().width(14).height(14).color(PRIMARY)

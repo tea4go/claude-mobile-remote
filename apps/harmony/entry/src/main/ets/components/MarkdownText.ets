@@ -224,13 +224,14 @@ export struct MarkdownText {
             Row() {
               ForEach(row, (cell: string, column: number) => {
                 Column() { this.inline(cell, index, clampBaseFontSize(this.baseFont), rowIndex === 0, block.alignments[column], rowIndex, column) }
-                  .width(this.tableWidths.get(block)?.[column] ?? 180).padding({ left: 8, right: 8, top: 5, bottom: 5 }).border({ width: 0.5, color: $r('app.color.border') })
+                  .width(this.tableWidths.get(block)?.[column] ?? 180).padding({ left: 8, right: 8, top: 5, bottom: 5 })
+                  .border({ width: { top: rowIndex > 0 ? 1 : 0, left: column > 0 ? 1 : 0, right: 0, bottom: 0 }, color: $r('app.color.border') })
                   .backgroundColor(this.onAccent ? (rowIndex === 0 ? '#333333' : Color.Transparent) : (rowIndex === 0 ? $r('app.color.surface_subtle') : $r('app.color.surface')))
               }, (cell: string, index: number) => `${index}-${cell}`)
             }.alignItems(VerticalAlign.Top)
           }, (row: Array<string>, index: number) => `${index}-${JSON.stringify(row)}`)
         }.alignItems(HorizontalAlign.Start)
-      }.id(this.selection.clipId(index)).scrollable(ScrollDirection.Horizontal).width('100%').borderRadius(8).clip(true)
+      }.id(this.selection.clipId(index)).scrollable(ScrollDirection.Horizontal).width('100%').border({ width: 1, color: $r('app.color.border') }).borderRadius(8).clip(true)
         .onScroll(() => messageSelection.refresh())
     } else if (block.kind === 'rule') {
       Divider().color($r('app.color.border')).margin({ top: 8, bottom: 8 })

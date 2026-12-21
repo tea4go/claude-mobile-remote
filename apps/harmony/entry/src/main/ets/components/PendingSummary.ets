@@ -155,7 +155,7 @@ export struct PendingSummary {
   @Builder
   private buildQuestion(question: Question): void {
     Column({ space: 8 }) {
-      Text(question.question)
+      Text(question.question || question.header)
         .fontSize(fontH2(this.baseFont)).fontWeight(FontWeight.Medium).padding({ bottom: 4 })
         .width('100%')
 

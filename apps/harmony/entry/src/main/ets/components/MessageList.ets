@@ -441,7 +441,7 @@ export struct MessageList {
               Text('最终回答').fontSize(fontCaption(this.baseFont)).fontColor($r('app.color.text_secondary')).margin({ top: 10 })
             }
             MarkdownText({ text: part.text, scrollController: this.scroller }).width('100%')
-              .padding({ top: 6, bottom: 8 })
+              .padding({ top: 6, bottom: 2 })
           }
         }, (part: ActivityFeedGroup | ClaudeFeedMessage, index: number) => feedRenderKey(part, index))
       }.width('100%').alignItems(HorizontalAlign.Start)
@@ -535,7 +535,7 @@ export struct MessageList {
           } else if (message.kind === 'block') {
             Text('步骤').fontSize(fontCaption(this.baseFont))
           } else if (message.text.trim().length > 0 || message.status === 'streaming' || message.status === 'failed' || message.status === 'cancelled') {
-            Column({ space: 8 }) {
+            Column({ space: 2 }) {
               if (message.text.trim().length > 0) {
                 MarkdownText({ text: message.text, scrollController: this.scroller }).width('100%')
                 this.footer(message)

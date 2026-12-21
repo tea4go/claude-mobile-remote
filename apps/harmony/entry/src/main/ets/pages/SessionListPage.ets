@@ -323,7 +323,7 @@ export struct SessionListPage {
               Column({ space: 6 }) {
                 Row() {
                   Text('调试日志').fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).layoutWeight(1)
-                  Toggle({ type: ToggleType.Switch, isOn: this.debugEnabled }).onChange((value: boolean) => this.onDebug(value))
+                  Toggle({ type: ToggleType.Switch, isOn: this.debugEnabled }).selectedColor(PRIMARY).onChange((value: boolean) => this.onDebug(value))
                 }.width('100%').alignItems(VerticalAlign.Center)
                 Text('开启后显示悬浮按钮。日志始终在本次运行中记录，最多保留 200 条；退出 App 后清除。').fontSize(fontCaption(this.baseFont)).fontColor(SECONDARY).width('100%')
               }.padding({ left: 12, right: 12, top: 12, bottom: 12 }).width('100%').backgroundColor($r('app.color.surface')).borderRadius(16).alignItems(HorizontalAlign.Start)

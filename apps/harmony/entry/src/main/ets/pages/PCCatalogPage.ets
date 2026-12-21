@@ -1,5 +1,5 @@
 import { widePrimary } from '../components/WideButton'
-import { describeNetworkError, HISTORY_TIMEOUT_MS, isNetworkOffline, LIST_REFRESH_MS, NETWORK_TIMEOUT_MS, networkReason, networkToast, OFFLINE_MESSAGE, remainingTimeout, TIMEOUT_MESSAGE, WAKE_PROBE_TIMEOUT_MS, WAKE_TIMEOUT_MS } from '../protocol/networkTimeout'
+import { describeNetworkError, HEARTBEAT_INTERVAL_MS, HISTORY_TIMEOUT_MS, isNetworkOffline, LIST_REFRESH_MS, NETWORK_TIMEOUT_MS, networkReason, networkToast, OFFLINE_MESSAGE, remainingTimeout, TIMEOUT_MESSAGE, WAKE_PROBE_TIMEOUT_MS, WAKE_TIMEOUT_MS } from '../protocol/networkTimeout'
 import { PCRenameDialog } from '../components/PCRenameDialog'
 import { FittedPath } from '../components/FittedPath'
 import { maskPairToken } from '../session/projectGroups'
@@ -277,6 +277,8 @@ export struct PCCatalogPage {
   private suspend(): void {
     clearTimeout(this.pullTimer)
     clearTimeout(this.retry)
+    clearTimeout(this.backoffTimer)
+    this.backoffTimer = -1
     this.refreshPending = false
     this.refreshAgain = false
     this.manualRefreshPending = false
@@ -296,6 +298,8 @@ export struct PCCatalogPage {
     this.refreshPending = false
     this.loadingEarlier = false
     clearTimeout(this.retry)
+    clearTimeout(this.backoffTimer)
+    this.backoffTimer = -1
     const socket = this.socket
     this.socket = null
     this.connectionDeadline = 0
@@ -340,17 +344,30 @@ export struct PCCatalogPage {
     this.saveDetail()
     this.renameDialog.close()
     clearInterval(this.catalogTimer)
+    clearInterval(this.heartbeatTimer)
+    this.heartbeatTimer = -1
     this.mounted = false
     this.unsubscribeLifecycle?.()
     nativeLifecycle.pcBack = null
     void this.speech.cancel()
     this.stop()
   }
+  private heartbeatTimer: number = -1
+  private backoffTimer: number = -1
   aboutToAppear(): void {
     this.mounted = true
     this.catalogTimer = setInterval(() => {
       if (nativeLifecycle.foreground && this.ready && !this.selected && !this.choosingDirectory && !this.refreshPending) void this.refresh(false)
     }, 10000)
+    this.heartbeatTimer = setInterval(() => {
+      if (!nativeLifecycle.foreground || !this.ready || !this.socket || this.checkingSocket || isNetworkOffline()) return
+      const active = this.socket
+      void this.pingSocket(Date.now() + NETWORK_TIMEOUT_MS, NETWORK_TIMEOUT_MS).catch(() => {
+        if (!this.mounted || !nativeLifecycle.foreground || this.socket !== active || this.checkingSocket) return
+        this.suspend()
+        this.connect(Date.now() + WAKE_TIMEOUT_MS, true)
+      })
+    }, HEARTBEAT_INTERVAL_MS)
     this.pcOS = this.grant?.pcOS ?? this.invitation.pcOS ?? ''
     this.projects = catalogCache.get(this.invitation.pcId) ?? []
     if (this.projects.length) this.expanded = [this.projects[0].path]
@@ -392,6 +409,15 @@ export struct PCCatalogPage {
     else this.toast('连接电脑失败：' + formatted)
     this.connectionReported = true
   }
+  private async pingSocket(deadline: number, maxMs: number): Promise<void> {
+    try {
+      await this.send(this.request('ping'), deadline, maxMs)
+    } catch (cause) {
+      // 兼容旧版未实现 ping 的服务端：收到 unknown_request 说明链路双向可达。
+      if ((cause as Error).message === 'unknown_request') return
+      throw cause as Error
+    }
+  }
   private async checkConnection(deadline: number = Date.now() + NETWORK_TIMEOUT_MS, allowHandoff: boolean = false): Promise<void> {
     const socket = this.socket
     if (!socket || !this.ready) { this.connect(deadline, true); return }
@@ -402,8 +428,12 @@ export struct PCCatalogPage {
     const maxBudget = allowHandoff ? WAKE_TIMEOUT_MS : NETWORK_TIMEOUT_MS
     const limit = remainingTimeout(deadline, maxBudget)
     const probeDeadline = allowHandoff ? Math.min(deadline, started + WAKE_PROBE_TIMEOUT_MS) : deadline
+    const probeMaxMs = allowHandoff ? WAKE_PROBE_TIMEOUT_MS : NETWORK_TIMEOUT_MS
     try {
-      await this.refresh(false, false, probeDeadline)
+      // 先用轻量 ping 验证 WebSocket 存活，避免慢速磁盘目录扫描误杀健康连接。
+      await this.pingSocket(probeDeadline, probeMaxMs)
+      if (this.checkingSocket !== socket || this.socket !== socket) return
+      await this.refresh(false, false, deadline)
       if (this.checkingSocket !== socket || this.socket !== socket) return
       if (this.selected && !this.choosingDirectory) void this.history(false, false, true)
     } catch (cause) {
@@ -436,9 +466,11 @@ export struct PCCatalogPage {
       }
     }
   }
-  private connect(deadline: number = Date.now() + NETWORK_TIMEOUT_MS, silent: boolean = false): void {
+  private connect(deadline: number = Date.now() + NETWORK_TIMEOUT_MS, silent: boolean = false, retried: boolean = false): void {
     if (this.socket || !this.mounted) return
     clearTimeout(this.retry)
+    clearTimeout(this.backoffTimer)
+    this.backoffTimer = -1
     this.silentAttempt = silent
     const socket = webSocket.createWebSocket()
     this.socket = socket
@@ -470,6 +502,16 @@ export struct PCCatalogPage {
         }
         reason = TIMEOUT_MESSAGE
         code = 'connect_timeout'
+      }
+      if (!retried && phase === 'connect' && code === 'connect_failed' && !isNetworkOffline() && this.mounted && nativeLifecycle.foreground && remainingTimeout(deadline, maxBudget) > 900) {
+        const wasManual = this.manualRefreshPending
+        this.suspend()
+        this.manualRefreshPending = wasManual
+        this.backoffTimer = setTimeout(() => {
+          this.backoffTimer = -1
+          if (this.mounted && nativeLifecycle.foreground && !this.socket) this.connect(deadline, silent, true)
+        }, 300)
+        return
       }
       debugLog.connection(this.connectionId, this.invitation.wsUrl, phase, Date.now() - started, code, code === 'connect_timeout' ? limit : 0, '', this.selected, {
         timeoutMs: limit, online: !isNetworkOffline(), closeCode, reason: describeNetworkError(reason)
@@ -570,7 +612,7 @@ export struct PCCatalogPage {
     // Keep the last confirmed view until the new connection has populated it.
     await this.refresh(false, true, this.connectionDeadline)
     if (socket !== this.socket) return
-    if (silent && this.selected && !this.choosingDirectory) {
+    if (this.selected && !this.choosingDirectory) {
       const gen = ++this.generation
       this.buffered = []
       let readonly = false
@@ -821,8 +863,8 @@ export struct PCCatalogPage {
     const saved = transcripts.get(key)
     if (!this.ready || (earlier && !saved?.before)) return
     try {
-      const maxMs = silentRefresh ? HISTORY_TIMEOUT_MS : NETWORK_TIMEOUT_MS
-      const deadline = silentRefresh ? Date.now() + HISTORY_TIMEOUT_MS : (this.connectionDeadline || Date.now() + NETWORK_TIMEOUT_MS)
+      const maxMs = HISTORY_TIMEOUT_MS
+      const deadline = Date.now() + HISTORY_TIMEOUT_MS
       const req = this.target('history')
       req.before = earlier ? saved?.before : undefined
       let pages = 0
@@ -1271,7 +1313,7 @@ export struct PCCatalogPage {
           const req = this.target('tool_detail_get')
           req.turnRequestId = id
           req.toolUseId = tool
-          const reply = JSON.parse(await this.send(req)) as ToolReply
+          const reply = JSON.parse(await this.send(req, Date.now() + HISTORY_TIMEOUT_MS, HISTORY_TIMEOUT_MS)) as ToolReply
           return reply.data
         } })
     } else if (name === 'browse') {
@@ -1354,7 +1396,12 @@ export struct PCCatalogPage {
         if (this.pendingCreate) {
           Button('查询新建结果').fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).enabled(this.ready && !this.creating).onClick(() => { void this.create(this.pendingDirectory, true) })
         }
-        Button('＋ 新建会话', { type: ButtonType.Normal }).height(48).fontSize(fontH2(this.baseFont)).attributeModifier(widePrimary).borderRadius(14).width('100%').enabled(this.ready && !this.creating && !this.pendingCreate).onClick(() => {
+        Button({ type: ButtonType.Normal }) {
+          Row({ space: 6 }) {
+            Text('+').fontSize(fontH1(this.baseFont) + 2).fontWeight(FontWeight.Medium).fontColor($r('app.color.wide_text'))
+            Text('新建会话').fontSize(fontH2(this.baseFont)).fontWeight(FontWeight.Medium).fontColor($r('app.color.wide_text'))
+          }.alignItems(VerticalAlign.Center)
+        }.height(48).attributeModifier(widePrimary).borderRadius(14).width('100%').accessibilityText('新建会话').enabled(this.ready && !this.creating && !this.pendingCreate).onClick(() => {
           this.onRequireAccount(() => {
             if (!this.ready) this.toast('请先连接电脑')
             else { this.choosingDirectory = true; this.routes.pushPathByName('picker', null) }
