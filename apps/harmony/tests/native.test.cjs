@@ -1015,7 +1015,34 @@ test('HTTP timeout covers the whole request even if the native client never reso
   await rejected
 })
 
-test('a stalled online catalog pull ends at 1.5s without waiting for background reconnection', async t => {
+test('catalog failure interrupts cached active rows until an identical successful refresh', async () => {
+  const page = pcPageForTest()
+  page.testLifecycle.active(true); page.testLifecycle.setAccountAuthorized(true)
+  page.mounted = page.ready = true
+  page.socket = {}
+  page.invitation = { pcId: 'pc' }
+  const sessions = ['processing', 'need_check', 'complete'].map(status => ({ sessionId: status, status }))
+  const success = async () => JSON.stringify({ data: { directories: [{ path: '/work', sessions }] } })
+  const { visibleSessionStatus } = loader()('session/pcCatalog')
+  const statuses = () => sessions.map(({ sessionId }) => {
+    const item = page.projects[0].sessions.find(row => row.sessionId === sessionId)
+    return visibleSessionStatus(item.status, page.isProjectSynced('/work'))
+  })
+  page.send = success
+  await page.refresh(false)
+  assert.deepEqual(statuses(), ['processing', 'needCheck', 'complete'])
+  for (const fail of [async () => { throw new Error('timeout') }, async () => '{"data":{}}']) {
+    page.send = fail
+    await page.refresh(false)
+    assert.equal(page.ready, true)
+    assert.deepEqual(statuses(), ['interrupted', 'interrupted', 'complete'])
+  }
+  page.send = success
+  await page.refresh(false)
+  assert.deepEqual(statuses(), ['processing', 'needCheck', 'complete'])
+})
+
+test('a stalled online catalog pull ends at 2.5s without waiting for background reconnection', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const page = pcPageForTest()
   page.testLifecycle.active(true); page.testLifecycle.setAccountAuthorized(true)

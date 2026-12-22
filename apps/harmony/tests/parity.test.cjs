@@ -1583,7 +1583,8 @@ test('wide actions resolve both themes and preserve destructive controls', () =>
   }
   assert.match(style, /applyPressedAttribute[\s\S]*wide_pressed.*wide_secondary_pressed/)
   const actions = ['pages/QuickPairForm.ets', 'pages/PCCatalogPage.ets', 'components/PendingSummary.ets'].map(read).join('\n')
-  for (const label of ['连接', '确认', '使用这个目录', '新建会话', '本次允许', '提交回答']) {
+  assert.match(actions, /Text\('新建会话'\).*\n.*\n.*attributeModifier\(widePrimary\).*accessibilityText\('新建会话'\)/)
+  for (const label of ['连接', '确认', '使用这个目录', '本次允许', '提交回答']) {
     assert.ok(actions.split('\n').some(line => line.includes("Button('" + label + "'") && line.includes('attributeModifier(widePrimary)')), label)
   }
   for (const label of ['扫描二维码', '测试连接', '本会话允许']) {

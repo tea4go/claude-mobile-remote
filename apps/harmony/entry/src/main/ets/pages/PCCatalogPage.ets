@@ -164,6 +164,7 @@ export struct PCCatalogPage {
   @State private expanded: string[] = []
   @State private selected: string = ''
   @State private title: string = ''
+  @State private catalogSynced: boolean = false
   @State private ready: boolean = false
   @State private pcOS: string = ''
   @State private hiddenDirectories: boolean = false
@@ -307,6 +308,7 @@ export struct PCCatalogPage {
     this.checkingSocket = null
     this.checkDeadline = 0
     this.silentAttempt = false
+    this.catalogSynced = false
     this.ready = false
     if (this.choosingDirectory) {
       this.pickerNeedsValidation = true
@@ -439,6 +441,7 @@ export struct PCCatalogPage {
       if (this.selected && !this.choosingDirectory) void this.history(false, false, true)
     } catch (cause) {
       if (this.checkingSocket !== socket) return
+      this.catalogSynced = false
       if (allowHandoff && !isNetworkOffline() && this.mounted && nativeLifecycle.foreground && remainingTimeout(deadline, WAKE_TIMEOUT_MS) > 0) {
         this.checkingSocket = null
         this.checkDeadline = 0
@@ -717,6 +720,9 @@ export struct PCCatalogPage {
   private refreshAgain: boolean = false
   private manualRefreshPending: boolean = false
   private pullTimer: number = -1
+  private isProjectSynced(path: string): boolean {
+    return this.ready && this.catalogSynced && this.onlinePaths.includes(path)
+  }
   private pullCatalog(): void {
     if (!nativeLifecycle.foreground || !this.mounted) { this.refreshing = false; return }
     if (this.manualRefreshPending) return
@@ -728,7 +734,8 @@ export struct PCCatalogPage {
       this.reportConnection(isNetworkOffline() ? OFFLINE_MESSAGE : TIMEOUT_MESSAGE)
       this.refreshing = false
       this.manualRefreshPending = false
-      if (this.socket && (this.refreshPending || !this.ready)) this.stop()
+      this.catalogSynced = false
+      if (this.socket && (this.checkingSocket === this.socket || this.refreshPending || !this.ready)) this.stop()
     }, LIST_REFRESH_MS)
     if (!this.ready || !this.socket) {
       this.connect(deadline, true)
@@ -747,7 +754,7 @@ export struct PCCatalogPage {
       req.created = (createdSessions.get(this.invitation.pcId) ?? []).slice()
       const data = (JSON.parse(await this.send(req, deadline)) as Reply).data
       if (socket !== this.socket) return
-      if (!data) throw new Error('catalog_unavailable')
+      if (!data || (data.directories !== null && !Array.isArray(data.directories))) throw new Error('catalog_unavailable')
       const ids = new Set<string>()
       for (const project of data.directories ?? []) {
         for (const session of project.sessions ?? []) ids.add(session.sessionId)
@@ -791,8 +798,10 @@ export struct PCCatalogPage {
       }
       catalogCache.set(this.invitation.pcId, this.projects)
       if (changed) this.persist()
+      this.catalogSynced = true
       this.connectionReported = false
     } catch (cause) {
+      if (socket === this.socket) this.catalogSynced = false
       if ((initial || this.checkingSocket === socket) && socket === this.socket) throw new Error((cause as Error).message)
       if (socket === this.socket && this.mounted && nativeLifecycle.foreground) {
         const reason = networkReason((cause as Error).message)
@@ -1392,7 +1401,7 @@ export struct PCCatalogPage {
                   ForEach(project.sessions ?? [], (item: SessionSummary, index: number) => {
                     ListItem() {
                       Row({ space: 8 }) {
-                        this.sessionIcon(item, this.ready && this.onlinePaths.includes(project.path))
+                        this.sessionIcon(item, this.isProjectSynced(project.path))
                         Text(item.title || item.sessionId).fontSize(fontBase(this.baseFont)).layoutWeight(1).maxLines(1).wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis })
                         if (item.lastModified > 0 && item.lastModified <= 8.64e15) {
                           Text(formatPCActivityTime(new Date(item.lastModified).toISOString())).fontSize(fontCaption(this.baseFont)).fontColor($r('app.color.text_secondary'))
@@ -1408,7 +1417,7 @@ export struct PCCatalogPage {
                 }
               }.divider({ strokeWidth: 1, startMargin: 16, endMargin: 16, color: $r('app.color.session_divider') })
                 .margin({ left: 16, right: 16 })
-            }, (project: Project) => JSON.stringify(project))
+            }, (project: Project) => JSON.stringify(project) + String(this.isProjectSynced(project.path)))
           }.height('100%').onAppear(() => { this.catalogScroller.scrollTo({ xOffset: 0, yOffset: this.listOffset }) }).onDidScroll(() => { this.listOffset = this.catalogScroller.currentOffset().yOffset })
         }.width('calc(100% + 24vp)').layoutWeight(1).onRefreshing(() => this.pullCatalog())
         if (this.pendingCreate) {
