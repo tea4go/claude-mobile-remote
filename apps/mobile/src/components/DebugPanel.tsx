@@ -155,26 +155,66 @@ function EnabledDebugPanel({ pageKey, sessions }: { pageKey?: string; sessions: 
     const overlay = overlayRef.current
     if (!overlay) return
     let pinch: { distance: number; scale: number; inEntries: boolean } | null = null
+    let swipe: { x: number; y: number; cancelled: boolean } | null = null
     const distance = (touches: TouchList) => Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY)
     const start = (event: TouchEvent) => {
-      if (event.touches.length !== 2) return
-      pinch = { distance: distance(event.touches), scale: logScaleRef.current, inEntries: !!(event.target as Element).closest('.debug-entries') }
-      event.preventDefault()
+      event.stopPropagation()
+      if (event.touches.length === 2) {
+        swipe = null
+        pinch = { distance: distance(event.touches), scale: logScaleRef.current, inEntries: !!(event.target as Element).closest('.debug-entries') }
+        event.preventDefault()
+        return
+      }
+      if (event.touches.length === 1) {
+        const touch = event.touches[0]
+        const entries = (event.target as Element | null)?.closest('.debug-entries')
+        const scrolledHorizontally = !!entries && entries.scrollLeft > 0
+        if (!scrolledHorizontally) {
+          swipe = { x: touch.clientX, y: touch.clientY, cancelled: false }
+        }
+      }
     }
     const move = (event: TouchEvent) => {
-      if (event.touches.length < 2) return
-      event.preventDefault()
-      if (!pinch?.inEntries || !pinch.distance) return
-      const next = Math.max(0.7, Math.min(2.5, pinch.scale * distance(event.touches) / pinch.distance))
-      logScaleRef.current = next
-      setLogScale(next)
+      event.stopPropagation()
+      if (event.touches.length >= 2) {
+        swipe = null
+        event.preventDefault()
+        if (!pinch?.inEntries || !pinch.distance) return
+        const next = Math.max(0.7, Math.min(2.5, pinch.scale * distance(event.touches) / pinch.distance))
+        logScaleRef.current = next
+        setLogScale(next)
+        return
+      }
+      if (!swipe || swipe.cancelled || event.touches.length !== 1) return
+      const dx = event.touches[0].clientX - swipe.x
+      const dy = Math.abs(event.touches[0].clientY - swipe.y)
+      if (dy > 16 && dy > Math.abs(dx)) { swipe.cancelled = true; return }
+      if (dx > 8 && dx > dy * 1.2 && event.cancelable) event.preventDefault()
     }
-    const end = (event: TouchEvent) => { if (event.touches.length < 2) pinch = null }
+    const end = (event: TouchEvent) => {
+      event.stopPropagation()
+      if (event.touches.length < 2) pinch = null
+      if (swipe && !swipe.cancelled && event.changedTouches.length === 1) {
+        const touch = event.changedTouches[0]
+        const dx = touch.clientX - swipe.x
+        const dy = Math.abs(touch.clientY - swipe.y)
+        if (dx >= 64 && dx > dy * 1.5) {
+          if (event.cancelable) event.preventDefault()
+          setOpen(false)
+        }
+      }
+      swipe = null
+    }
+    const cancel = (event: TouchEvent) => {
+      event.stopPropagation()
+      pinch = null
+      swipe = null
+    }
     overlay.addEventListener('touchstart', start, { passive: false })
     overlay.addEventListener('touchmove', move, { passive: false })
     overlay.addEventListener('touchend', end)
-    overlay.addEventListener('touchcancel', end)
-    return () => { overlay.removeEventListener('touchstart', start); overlay.removeEventListener('touchmove', move); overlay.removeEventListener('touchend', end); overlay.removeEventListener('touchcancel', end) }
+    overlay.addEventListener('touchcancel', cancel)
+    return () => { overlay.removeEventListener('touchstart', start); overlay.removeEventListener('touchmove', move); overlay.removeEventListener('touchend', end); overlay.removeEventListener('touchcancel', cancel) }
   }, [open])
   useEffect(() => {
     if (!open) return

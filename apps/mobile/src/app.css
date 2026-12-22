@@ -803,13 +803,13 @@ body {
   --wide-glass-single-bg: #ffffff;
   --wide-glass-single-active-bg: #f1f3f6;
   --wide-glass-single-border: #565769;
-  --wide-glass-single-text: #525b64;
+  --wide-glass-single-text: #18181b;
   --wide-glass-single-shadow: none;
 
   --wide-secondary-bg: transparent;
   --wide-secondary-active-bg: rgba(15, 23, 42, 0.05);
-  --wide-secondary-border: #d8d7dc;
-  --wide-secondary-text: #575b66;
+  --wide-secondary-border: #c5c6cc;
+  --wide-secondary-text: #18181b;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -822,14 +822,15 @@ body {
 
     --wide-secondary-bg: transparent;
     --wide-secondary-active-bg: rgba(255, 255, 255, 0.07);
-    --wide-secondary-border: rgba(255, 255, 255, 0.18);
-    --wide-secondary-text: #b4bac6;
+    --wide-secondary-border: rgba(255, 255, 255, 0.24);
+    --wide-secondary-text: #e5e7eb;
   }
 }
 
 .adm-button-primary:is(.pairing-form__primary, .adm-button-block):not(.adm-button-fill-outline, .adm-button-fill-none, .pending-footer-actions > *) {
   background: var(--wide-glass-single-bg);
   --background-color: transparent;
+  --border-width: 1.5px;
   --border-color: var(--wide-glass-single-border);
   --text-color: var(--wide-glass-single-text);
   box-shadow: var(--wide-glass-single-shadow);
@@ -847,6 +848,7 @@ body {
 .adm-button-fill-outline:is(.pairing-form__scan, .adm-button-block):not(.adm-button-danger, .pending-footer-actions > *) {
   background: var(--wide-secondary-bg);
   --background-color: transparent;
+  --border-width: 1.5px;
   --border-color: var(--wide-secondary-border);
   --text-color: var(--wide-secondary-text);
   box-shadow: none;
@@ -860,7 +862,7 @@ body {
 
 .notification-settings__toggle {
   background: var(--wide-glass-single-bg);
-  border: 1px solid var(--wide-glass-single-border);
+  border: 1.5px solid var(--wide-glass-single-border);
   color: var(--wide-glass-single-text);
   box-shadow: var(--wide-glass-single-shadow);
   -webkit-backdrop-filter: blur(14px) saturate(150%);

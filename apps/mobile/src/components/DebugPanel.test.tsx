@@ -122,3 +122,22 @@ test('电脑检测和同地址不同会话心跳显示正确地址及会话标�
   expect(heartbeats[1].closest('article')).toHaveTextContent('[session]: private-session-a')
   expect(debugLog.exportText()).not.toContain('secret-token')
 })
+
+test('日志面板支持右滑关闭且不向底层页面透传触摸事件', () => {
+  const onParentTouchEnd = vi.fn()
+  document.body.addEventListener('touchend', onParentTouchEnd)
+  try {
+    debugLog.setEnabled(true)
+    render(<DebugPanel />)
+    fireEvent.click(screen.getByRole('button', { name: '打开调试日志' }))
+    const overlay = document.querySelector('.debug-overlay') as HTMLElement
+    expect(overlay).not.toBeNull()
+    fireEvent.touchStart(overlay, { touches: [{ clientX: 16, clientY: 200 }] })
+    fireEvent.touchMove(overlay, { touches: [{ clientX: 100, clientY: 205 }] })
+    fireEvent.touchEnd(overlay, { touches: [], changedTouches: [{ clientX: 110, clientY: 205 }] })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(onParentTouchEnd).not.toHaveBeenCalled()
+  } finally {
+    document.body.removeEventListener('touchend', onParentTouchEnd)
+  }
+})

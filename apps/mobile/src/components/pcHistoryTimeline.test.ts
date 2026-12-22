@@ -76,3 +76,17 @@ it('joins the initial snapshot with a slightly later transcript timestamp and re
   expect(merged).toHaveLength(2)
   expect(merged[1]).toMatchObject({ model: 'actual-model' })
 })
+
+it('deduplicates repeated prompt when the latest persisted turn is still streaming without text reply', () => {
+  const prompt = '请你询问我三个问题，AskUserQuestion'
+  const rows = [
+    { id: 'u1', role: 'user', text: prompt, messageAt: '2026-12-21T02:50:00Z' },
+    { id: 'a1', role: 'assistant', text: '需要继续测下一个场景吗？', messageAt: '2026-12-21T02:50:30Z' },
+    { id: 'u2', role: 'user', text: prompt, messageAt: '2026-12-21T05:44:00Z' },
+    { id: 'a2', role: 'assistant', text: '', blocks: [{ id: 'b1', kind: 'tool_use' as const, toolUseId: 't1', toolClass: 'builtin' as const, toolName: 'AskUserQuestion', mcpServer: '', detailAvailable: false }] },
+  ]
+  const live = [input('live-turn', prompt), reply('live-turn', '')]
+  const merged = mergePCHistory(rows, live, new Set(rows.map(row => row.id)))
+  const inputs = merged.filter(message => message.kind === 'input')
+  expect(inputs).toHaveLength(2)
+})

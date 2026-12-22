@@ -92,9 +92,13 @@ function reconcileCurrentTurn(history: HistoryMessage[], live: Message[], baseli
   const sameReply = (!stored?.messageAt || !input.messageAt || sameTime) && history.filter(row => row.role === 'user' && row.text === input.text).length === 1 &&
     recorded.some(item => item.kind === 'claude' && observed.some(other => other.kind === 'claude' && other.text.startsWith(item.text) && matches(item, other)))
   // SDK history timestamps and the host input clock can differ on a fresh subscription.
+  // 当历史末尾的同类用户输入尚未产生文本回复（例如仅执行了工具/正在等待问答），
+  // 即使历史更早位置曾发过相同文案，也应与当前 streaming 轮次合并，避免出现重复用户气泡。
+  const uniqueInput = history.filter(row => row.role === 'user' && row.text === input.text).length === 1
+  const pendingWithoutReply = !recorded.some(item => item.kind === 'claude' && !!item.text)
   const initialTurn = !!baseline?.has(stored?.id ?? '') && nextInput < 0 &&
     observed.some(message => message.kind === 'claude' && message.status === 'streaming') &&
-    history.filter(row => row.role === 'user' && row.text === input.text).length === 1 &&
+    (uniqueInput || pendingWithoutReply) &&
     (!stored?.messageAt || !input.messageAt || Math.abs(Date.parse(stored.messageAt) - Date.parse(input.messageAt)) <= 5000)
   if (!sameTime && !sharedTool && !sameReply && !initialTurn) return
   const merged = stored ? historyFeed(history.slice(0, boundary)) : []
