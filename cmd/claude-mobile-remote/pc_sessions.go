@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"github.com/tea4go/claude-mobile-remote/push"
 	"sync"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 )
 
 type pcSessions struct {
+	notice      func(string)
 	ctx         context.Context
 	build       func(cliConfig) (session.Host, string, error)
 	mu          sync.Mutex
@@ -57,6 +59,19 @@ func (s *pcSessions) CreateSession(_ context.Context, dir string) (string, error
 	s.mu.Lock()
 	if s.directories == nil {
 		s.directories = make(map[string]string)
+	}
+	if s.notice != nil {
+		if _, events, err := controller.Subscribe(s.ctx, 256); err == nil {
+			go func() {
+				for event := range events {
+					if event.SessionID == id {
+						if kind := push.Kind(event); kind != "" {
+							s.notice(kind)
+						}
+					}
+				}
+			}()
+		}
 	}
 	s.directories[id] = dir
 	s.mu.Unlock()

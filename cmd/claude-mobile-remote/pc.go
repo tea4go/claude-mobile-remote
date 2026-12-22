@@ -63,6 +63,8 @@ func runPC(ctx context.Context, args []string, input io.Reader, output, errOut i
 	}
 	service, err := pcremote.NewServiceWithCreator(id, keyPath, sessions)
 	if err == nil {
+		service.EnableNotifications(keyPath)
+		sessions.notice = service.NotifyPC
 		err = servePC(ctx, ln, service, "ws://"+net.JoinHostPort(*host, "8766")+"/pc", input, output)
 	}
 	if err != nil {

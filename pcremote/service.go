@@ -37,6 +37,7 @@ const (
 // Paired phones are verified with a stateless token derived from one per-PC
 // pairing secret; the service keeps no device list.
 type Service struct {
+	notices         *pcNotices
 	creator         SessionCreator
 	creations       map[createKey]createResult
 	mu              sync.Mutex
@@ -158,6 +159,9 @@ func (s *Service) Close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.closed = true
+	if s.notices != nil {
+		s.notices.cancel()
+	}
 	for c := range s.connections {
 		c.Close()
 	}
@@ -239,6 +243,7 @@ func (s *Service) authenticate(c *websocket.Conn, r request) (map[string]string,
 		s.pairCount++
 		s.connectionCount++
 		s.connections[c] = id
+		s.rememberTopic(id)
 		reply["deviceId"], reply["token"] = id, s.tokenFor(id)
 		return reply, nil
 	case "auth":
@@ -246,6 +251,7 @@ func (s *Service) authenticate(c *websocket.Conn, r request) (map[string]string,
 			return nil, denied
 		}
 		s.connections[c] = r.DeviceID
+		s.rememberTopic(r.DeviceID)
 		s.connectionCount++
 		return reply, nil
 	}

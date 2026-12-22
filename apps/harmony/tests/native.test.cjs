@@ -323,6 +323,14 @@ test('Harmony push registers scoped routes, retries uncertain PUT and removes th
   assert.equal(calls[0].body.platform, 'hmos'); assert.equal(calls[0].body.topic, 'cmr_c0ffbb23aa5fec6594bfcf4b6b452eb0')
   assert.equal(JSON.parse(state).applied.length, 1); assert.equal(push.ready, false)
   await push.refresh(); assert.equal(push.ready, true); assert.equal(push.session(calls[0].body.topic), 'fixture-session')
+  const token = crypto.randomUUID()
+  const target = 'cmr_' + crypto.createHash('sha256').update('cmr-push-v1\0pc:device\0' + token).digest('hex').slice(0, 32)
+  await push.syncSessions([], [{ deviceId: 'device', token }])
+  assert.equal(calls.at(-1).body.topic, target)
+  assert.equal(push.session(target), 'pc:device')
+  await push.syncSessions([], [])
+  assert.equal(push.session(target), '')
+  assert.equal(calls.at(-1).method, 'DELETE')
   await push.setEnabled(false); assert.equal(calls.at(-1).method, 'DELETE'); assert.equal(push.session(calls[0].body.topic), '')
   push.dispose()
 })
@@ -1225,4 +1233,23 @@ test('drawer consumes expanded height before allowing a downward dismissal', () 
   assert.equal(drawerDestination(391, true, 320), 'collapse')
   assert.equal(drawerDestination(392, true, 320), 'dismiss')
   assert.equal(drawerDestination(72, false, 0), 'dismiss')
+})
+
+test('PC notification opens only a unique waiting session after authentication', async () => {
+  for (const count of [0, 1, 2]) {
+    const page = pcPageForTest()
+    page.testLifecycle.active(true)
+    page.testLifecycle.setAccountAuthorized(true)
+    page.invitation = { pcId: 'notice' + count, deviceId: 'device', token: crypto.randomUUID() }
+    page.pendingNotice = true
+    page.mounted = true
+    page.socket = {}
+    const sessions = Array.from({ length: count }, (_, i) => ({ sessionId: 's' + i, title: 'question', status: 'needCheck', lastModified: 5 }))
+    page.send = async () => JSON.stringify({ data: { directories: [{ path: '/work', sessions }] } })
+    const opened = []
+    page.open = (path, id) => opened.push([path, id])
+    await page.authenticate(page.socket)
+    assert.deepEqual(opened, count === 1 ? [['/work', 's0']] : [])
+    assert.equal(page.pendingNotice, false)
+  }
 })

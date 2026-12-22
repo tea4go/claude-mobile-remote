@@ -99,8 +99,9 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
   const pcRemoteEnabled = true
   const remoteBack = useRef<(() => void) | null>(null)
   const [pairingComplete, setPairingComplete] = useState(false)
-  const [pcRemote, setPCRemote] = useState<PCInvitation | PCGrant>()
+  const [pcRemote, setPCRemote] = useState<(PCInvitation | PCGrant) & { noticeAt?: number }>()
   const [editingPCGrant, setEditingPCGrant] = useState<PCGrant>()
+  const [pushDay, setPushDay] = useState(() => Math.floor(Date.now() / 86400000))
   const [pairedComputers, setPairedComputers] = useState<PCGrant[]>([])
   const rememberComputer = useCallback((grant: PCGrant) => {
     setPairedComputers(previous => previous.some(item => item.pcId === grant.pcId)
@@ -572,6 +573,7 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
         ...(record.pcId === undefined ? {} : { pcId: record.pcId }),
         ...(record.pcName === undefined ? {} : { pcName: record.pcName }),
       })), now, (plan) => {
+      setPushDay(Math.floor(Date.now() / 86400000))
       foregroundEvents.dispatchEvent(new Event('resume'))
       for (const sessionId of plan.needsPairingSessionIds) {
         runtime.closeSession(sessionId)
@@ -687,8 +689,10 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
     if (experience?.syncPushSessions === undefined || restoring) return
     const sessions = pairings.records.filter((record) => !pairingInvalidBySession[record.sessionId] && Date.parse(record.expiresAt) > now())
       .map(({ sessionId, pairToken, expiresAt }) => ({ sessionId, pairToken, expiresAt }))
+    const expiresAt = new Date((pushDay + 29) * 86400000).toISOString()
+    for (const pc of pairedComputers) sessions.push({ sessionId: 'pc:' + pc.deviceId, pairToken: pc.token, expiresAt })
     void experience.syncPushSessions({ sessions, viewedSession: view === 'detail' ? currentSessionId ?? '' : '' }).catch(() => undefined)
-  }, [experience, restoring, pairings, pairingInvalidBySession, view, currentSessionId, now])
+  }, [experience, restoring, pairings, pairingInvalidBySession, view, currentSessionId, now, pairedComputers, pushDay])
 
   useEffect(() => {
     if (experience === null || restoring) return
@@ -699,7 +703,12 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
     let disposed = false
     const listener = experience.addListener('notificationOpened', ({ sessionId }) => {
       if (!disposed) {
-        openSession(sessionId)
+        if (sessionId.startsWith('pc:')) {
+          void pcGrants.list().then(items => {
+            const target = items.find(pc => 'pc:' + pc.deviceId === sessionId)
+            if (target) setPCRemote({ ...target, noticeAt: Date.now() })
+          }).catch(() => undefined)
+        } else openSession(sessionId)
         void experience.clearNotifications({ sessionId }).catch(() => undefined)
       }
     }).catch(() => null)
@@ -1049,7 +1058,7 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
     if (!pairing) route = 'pc-remote'
     direction = 'forward'
     const currentGrant = pairedComputers.find(grant => grant.pcId === pcRemote.pcId)
-    remotePage = <PCRemotePage foregroundEvents={native ? foregroundEvents : undefined} androidBack={remoteBack} key={pcRemote.pcId} addressEditor={addressEditor} onCloseEditor={closeEditor} invitation={pcRemote} savedGrant={currentGrant} native={isNativeMobile} experience={experience}
+    remotePage = <PCRemotePage foregroundEvents={native ? foregroundEvents : undefined} androidBack={remoteBack} key={pcRemote.pcId + (pcRemote.noticeAt ?? "")} fromNotice={!!pcRemote.noticeAt} addressEditor={addressEditor} onCloseEditor={closeEditor} invitation={pcRemote} savedGrant={currentGrant} native={isNativeMobile} experience={experience}
       onGrant={onRemoteGrant} onBack={closeRemote}
       onEditAddress={isNativeMobile && currentGrant ? () => setEditingPCGrant(currentGrant) : undefined} />
   } else if (addressEditor) {

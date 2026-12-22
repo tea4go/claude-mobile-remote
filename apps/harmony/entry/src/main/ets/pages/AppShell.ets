@@ -216,6 +216,7 @@ export struct AppShell {
   @State private speechFinishing: boolean = false
   @State private selecting: boolean = false
   @State private pcComputers: PCInvitation[] = []
+  @State private noticeAt: number = 0
   @State private pcPair: PCInvitation | null = null
   @State private scanning: boolean = false
   @State private clearingCache: boolean = false
@@ -325,7 +326,7 @@ export struct AppShell {
       }
       this.projectTarget = null; this.createdSource = ''; this.pendingPairing = null
       this.sessions = upsertSessionRecord(this.sessions, verifiedPairing)
-      void this.push?.syncSessions(this.sessions).catch(() => { this.pushStatus = '后台推送登记失败，稍后重试' })
+      void this.push?.syncSessions(this.sessions, this.pcComputers).catch(() => { this.pushStatus = '后台推送登记失败，稍后重试' })
       if (!this.selectedPCConfigured) this.reconcileSelectedPC()
       if (this.selectedPC !== 'all') {
         const record = this.sessions.find((item: SessionRecord) => item.sessionId === pairing.sessionId)
@@ -443,7 +444,7 @@ export struct AppShell {
           }
           this.pushStatus = status
         }
-        await this.push.syncSessions(this.sessions)
+        await this.push.syncSessions(this.sessions, this.pcComputers)
       } catch (_) { this.pushStatus = '后台推送初始化失败，稍后重试' }
       for (const record of this.sessions) {
         const cached = await this.storage.readCache(record.sessionId)
@@ -503,7 +504,7 @@ export struct AppShell {
         }
       }
     }
-    if (foreground) void this.push?.refresh().catch(() => { this.pushStatus = '后台推送登记失败，稍后重试' })
+    if (foreground) void this.push?.syncSessions(this.sessions, this.pcComputers).catch(() => { this.pushStatus = '后台推送登记失败，稍后重试' })
     if (foreground) this.stores.forEach((store: HarmonySessionStore) => store.checkConnection())
     if (foreground && nativeLifecycle.pendingTopic.length > 0) {
       const topic = nativeLifecycle.pendingTopic; nativeLifecycle.pendingTopic = ''
@@ -514,6 +515,8 @@ export struct AppShell {
     const id = nativeLifecycle.pendingSessionId
     if (foreground && id.length > 0) {
       nativeLifecycle.pendingSessionId = ''
+      const computer = this.pcComputers.find((pc: PCInvitation) => pc.deviceId && 'pc:' + pc.deviceId === id)
+      if (computer) { this.onRequireAccount(() => this.openComputer(computer, true)); return }
       if (this.sessions.some((record: SessionRecord) => record.sessionId === id)) {
         this.demoGeneration += 1; this.demoOpening = false; this.demoOpen = false
         this.pendingPairing = null; this.entryStore.disconnect()
@@ -958,6 +961,7 @@ export struct AppShell {
       const result = await pairPC(invitation, manual ? undefined : saved)
       if (!this.storage) throw new Error('本机存储不可用，无法保存电脑授权')
       this.pcComputers = await this.storage.saveComputer(result.grant)
+          void this.push?.syncSessions(this.sessions, this.pcComputers).catch(() => { this.pushStatus = '后台推送登记失败，稍后重试' })
       const authority = result.grant.wsUrl.split('/')[2] ?? ''
       if (authority && this.pcProfiles.some((item: PCProfile) => item.key === result.grant.pcId)) {
         this.pcProfiles = this.pcProfiles.map((item: PCProfile): PCProfile =>
@@ -971,7 +975,7 @@ export struct AppShell {
       const initialCatalog = JSON.stringify({ projects: result.directories, created: [] })
       restorePCSummary(result.grant.pcId, initialCatalog)
       void this.storage.writeCatalog(result.grant.pcId, initialCatalog).catch(() => {})
-      if (this.alive && nativeLifecycle.foreground) { this.pairingInput = ''; this.pcPair = result.grant }
+      if (this.alive && nativeLifecycle.foreground) { this.pairingInput = ''; this.noticeAt = 0; this.pcPair = result.grant }
     } catch (cause) {
       this.nativeError = networkToast((cause as Error).message || '配对失败，请检查网络、VPN 或验证码')
       if (this.alive) promptAction.showToast({ message: this.nativeError })
@@ -1025,7 +1029,7 @@ export struct AppShell {
       this.managementPendingSessions.delete(sessionId)
     }
     this.sessions = removeSessionRecord(this.sessions, sessionId)
-    void this.push?.syncSessions(this.sessions).catch(() => { this.pushStatus = '后台推送登记失败，稍后重试' })
+    void this.push?.syncSessions(this.sessions, this.pcComputers).catch(() => { this.pushStatus = '后台推送登记失败，稍后重试' })
     this.reconcileSelectedPC()
     this.saveRecords()
     if (this.sessions.length === 0) {
@@ -1266,13 +1270,13 @@ export struct AppShell {
     }
     return groups
   }
-  private async openComputer(pc: PCInvitation): Promise<void> {
-    if (!nativeLifecycle.foreground) { this.onRequireAccount(() => { void this.openComputer(pc) }); return }
+  private async openComputer(pc: PCInvitation, fromNotice: boolean = false): Promise<void> {
+    if (!nativeLifecycle.foreground) { this.onRequireAccount(() => { void this.openComputer(pc, fromNotice) }); return }
     const profile = this.pcProfiles.find((item: PCProfile) => item.key === pc.pcId)
     const target: PCInvitation = { version: 1, scope: 'pc', code: '', expiresAt: '', pcId: pc.pcId,
       deviceId: pc.deviceId, token: pc.token, pcName: profile?.name || pc.pcName, pcOS: pc.pcOS,
       wsUrl: pc.wsUrl }
-    if (this.alive && nativeLifecycle.foreground) this.getUIContext().animateTo({ duration: 220 }, () => { this.pcPair = target })
+    if (this.alive && nativeLifecycle.foreground) this.getUIContext().animateTo({ duration: 220 }, () => { this.noticeAt = fromNotice ? Date.now() : 0; this.pcPair = target })
   }
   @Builder
   private buildPairingView(): void {
@@ -1305,6 +1309,7 @@ export struct AppShell {
               token: pc.token, wsUrl, pcName: pc.pcName, pcOS: pc.pcOS, code: '', expiresAt: '' }
             if (!this.storage) throw new Error('安全存储不可用')
             this.pcComputers = await this.storage.saveComputer(updated)
+          void this.push?.syncSessions(this.sessions, this.pcComputers).catch(() => { this.pushStatus = '后台推送登记失败，稍后重试' })
             this.pcProbes = this.pcProbes.filter((probe: PCProbeResult) => probe.key !== pc.pcId)
           }
         }
@@ -1317,7 +1322,7 @@ export struct AppShell {
       },
       onRemoveComputer: (key: string) => {
         if (this.pcComputers.some((pc: PCInvitation) => pc.pcId === key)) {
-          void this.storage?.removeComputer(key).then((pcs: PCInvitation[]) => { forgetPC(key, this.pcComputers.find(pc => pc.pcId === key)?.deviceId, this.storage); this.pcComputers = pcs })
+          void this.storage?.removeComputer(key).then((pcs: PCInvitation[]) => { forgetPC(key, this.pcComputers.find(pc => pc.pcId === key)?.deviceId, this.storage); this.pcComputers = pcs; void this.push?.syncSessions(this.sessions, pcs).catch(() => { this.pushStatus = '后台推送登记失败，稍后重试' }) })
             .catch(() => promptAction.showToast({ message: '移除电脑失败' }))
         }
         this.sessions.filter((record: SessionRecord) => sessionPCKey(record) === key)
@@ -1439,14 +1444,17 @@ export struct AppShell {
       if (!this.nativeReady) { LoadingProgress().width(32).height(32) }
       Stack() {
       if (this.pcPair !== null) {
-        PCCatalogPage({ invitation: this.pcPair, onRequireAccount: this.onRequireAccount, savedComputers: this.pcComputers, debugEnabled: this.debugEnabled, onDebugOpen: () => { this.debugOpen = true }, storage: this.storage, onEdit: (key: string) => {
+        ForEach([this.pcPair], (computer: PCInvitation) => {
+        PCCatalogPage({ invitation: computer, pendingNotice: this.noticeAt > 0, onRequireAccount: this.onRequireAccount, savedComputers: this.pcComputers, debugEnabled: this.debugEnabled, onDebugOpen: () => { this.debugOpen = true }, storage: this.storage, onEdit: (key: string) => {
           this.editFromList = key
           this.pcPair = null
           this.view = 'pairing'
         }, saveGrant: async (grant: PCInvitation) => {
           if (!this.storage) throw new Error('存储不可用')
           this.pcComputers = await this.storage.saveComputer(grant)
+          void this.push?.syncSessions(this.sessions, this.pcComputers).catch(() => { this.pushStatus = '后台推送登记失败，稍后重试' })
         }, onExit: () => { this.getUIContext().animateTo({ duration: 220 }, () => { this.pcPair = null }) } }).transition(pageSlide())
+        }, (computer: PCInvitation) => computer.pcId + ':' + this.noticeAt.toString())
       } else if (this.demoOpening) {
         Column({ space: 12 }) {
           LoadingProgress().width(32).height(32)

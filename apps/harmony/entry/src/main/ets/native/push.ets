@@ -1,3 +1,4 @@
+import type { PCInvitation } from '../protocol/pcInvitation'
 import { NETWORK_TIMEOUT_MS, withinNetworkTimeout } from '../protocol/networkTimeout'
 import { common } from '@kit.AbilityKit'
 import { notificationManager } from '@kit.NotificationKit'
@@ -75,7 +76,7 @@ export class SessionPush {
     }
     this.save()
   }
-  async syncSessions(records: SessionRecord[]): Promise<void> {
+  async syncSessions(records: SessionRecord[], computers: PCInvitation[] = []): Promise<void> {
     const revision = ++this.revision
     const next: PushRoute[] = []
     for (const record of records) {
@@ -85,6 +86,16 @@ export class SessionPush {
       const hash = await md.digest()
       const topic = 'cmr_' + Array.from(hash.data.slice(0, 16)).map((value: number) => value.toString(16).padStart(2, '0')).join('')
       next.push({ topic, session: record.sessionId, expires: record.expiresAt })
+    }
+    const expires = new Date((Math.floor(Date.now() / 86400000) + 29) * 86400000).toISOString()
+    for (const pc of computers) {
+      if (!pc.deviceId || !pc.token) continue
+      const session = 'pc:' + pc.deviceId
+      const md = cryptoFramework.createMd('SHA256')
+      await md.update({ data: new util.TextEncoder().encodeInto('cmr-push-v1\0' + session + '\0' + pc.token) })
+      const hash = await md.digest()
+      const topic = 'cmr_' + Array.from(hash.data.slice(0, 16)).map((value: number) => value.toString(16).padStart(2, '0')).join('')
+      next.push({ topic, session, expires })
     }
     if (revision !== this.revision || this.disposed) return
     this.routes = next; this.retries = 0; this.prune(); await this.refresh()

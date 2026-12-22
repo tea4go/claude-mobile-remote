@@ -54,7 +54,8 @@ interface Target {
   draft?: boolean
 }
 
-export function PCRemotePage({ foregroundEvents, invitation, savedGrant, native, experience, onGrant, onBack, onEditAddress, addressEditor, onCloseEditor, androidBack }: {
+export function PCRemotePage({ fromNotice, foregroundEvents, invitation, savedGrant, native, experience, onGrant, onBack, onEditAddress, addressEditor, onCloseEditor, androidBack }: {
+  fromNotice?: boolean
   foregroundEvents?: EventTarget
   androidBack?: React.Ref<() => void>
   invitation: PCInvitation | PCGrant
@@ -171,6 +172,7 @@ export function PCRemotePage({ foregroundEvents, invitation, savedGrant, native,
   }, [refreshing])
   useEffect(() => () => { finishPull.current?.() }, [])
 
+  const pendingNotice = useRef(fromNotice)
   const currentTarget = useRef<Target | undefined>(undefined)
   useEffect(() => {
     let disposed = false
@@ -422,6 +424,14 @@ export function PCRemotePage({ foregroundEvents, invitation, savedGrant, native,
             return
           }
           const session = currentTarget.current
+          if (!session && pendingNotice.current) {
+            pendingNotice.current = false
+            const waiting = (result.directories ?? []).flatMap(dir => (dir.sessions ?? [])
+              .filter(item => item.status === 'needCheck')
+              .map(item => ({ directory: dir.path, sessionId: item.sessionId, title: item.title })))
+            if (waiting.length === 1) await openSession(connection, waiting[0]!, deadline)
+            if (disposed || disconnected) return
+          }
           if (session && session === restoreTarget) {
             phase = 'subscribe'
             try {

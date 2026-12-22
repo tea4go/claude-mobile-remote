@@ -3,6 +3,13 @@
 更新于 2026-12-21。新会话阅读规则见 [AGENTS.md](AGENTS.md)。本页严格控制在 60 行以内，旧记录已归档。
 
 ## 当前执行
+- **已完成：鸿蒙真机安装**。当前 2.0.0（1000090）Debug 签名包构建、保留数据覆盖安装及启动成功，设备版本已核对；等待回答和通知点击已通过用户真机验收。
+- **鸿蒙真机验收通过：PC 通知与 AskUserQuestion**。用户确认通知点击及手动进入详情后的问答修复通过；D164 唯一待处理会话直达，多条显示列表。WhaleTerm TestPCLateQuestion、鸿蒙通知专项 2 项、共享端通知测试与 tsc、两仓 diff --check 通过；iOS / Android 真机未验收。
+- **已完成：鸿蒙 2.0.0（1000090）真机安装**：当前代码 Debug 签名构建、保留数据覆盖安装及启动成功，版本已核对。PC 推送需重新运行含修复的 WhaleTerm 并真机验收。
+- **PC 推送代码已接入，待真机**。D163，WhaleTerm 本地 go.mod replace 引用本仓库，发布前需同步依赖。CLI 和 WhaleTerm 异步发送，三端按授权登记，点击打开电脑会话列表。Go pcremote/push race、CLI PC 定向、WhaleTerm pcremote 编译、移动端通知 6 项和 tsc、鸿蒙推送专项和逻辑检查、两仓 diff --check 通过。鸿蒙 native 整文件重连顺序、拉取超时两项失败，进程未退出已停止。需重编两端，连接并开启通知后验证后台审批及完成送达，未发包或改 edo。
+- **已完成：HarmonyOS 2.0.0 演示包**：用户指定未来正式版同用 2.0.0（1000090），当前代码 Debug 签名包构建成功、保留数据覆盖安装并启动，设备版本已核对；截图和体验待用户验收。正式 Release 打包时须使用同一版本号和构建号。产物：`.local-tools/harmony-pc-parity/ccPocket-2.0.0-1000090-debug.hap`。
+- **待真机验收：12-21 三端同步 + Harmony 列表 1（1–6）+ iOS 列表 3（1–3）已完成本仓库修改（[12-21 问题清单](docs/testing/2026-12-21-mobile-test-result.md)）**。1）Android 共享 `apps/mobile/src/` 已全覆盖；HarmonyOS 同步了列表 1–2（分层超时 2.5s/3.0s/8.0s、首页静默刷新 300ms 重试、左滑探测自动收起、`ping` 轻探活与 25s 前台心跳、`readHistory`/`tool_detail_get` 8s 预算、详情重连防闪烁、AI 标识间距、`PendingSummary` 兜底、Markdown 表格圆角外框）；2）Harmony 列表 1（1–6）：`SessionPage.ets` 补回第二行连接状态图标+圆点并按 `selection_*` 对齐「等待审批或回答」，`PCRenameDialog.ets` 补副标题与输入框描边，`attach_photo.svg` 移除被 `fillColor` 染黑的占位 `<rect>`，`SessionListPage.ets` 调试日志开关补 `.selectedColor(PRIMARY)` 且 `demo_introduce.svg`/`clear_cache.svg` 改为黑白双主题，`PCCatalogPage.ets` 放大新建会话 `+`；3）iOS 列表 3（1–3）：三端宽按钮边框加粗至 `1.5px`、Light 文字改 `#18181B`（Dark 保持白/浅灰），`DebugPanel.tsx` 支持单指右滑关闭且阻止透传，`pcHistoryTimeline.ts`/`pcHistory.ets` 修复重复文案进入详情出现两条相同 PC 用户消息；**AskUserQuestion 抽屉不弹出需同步修改 WhaleTerm `backend/remote/claudeadapter/session_host.go` 第 1043 行并重启 WhaleTerm**。验证：共享端 `tsc -b --noEmit` + 定向 Vitest 16/16、HarmonyOS `check-logic.cjs` 30 文件 + JSON/SVG 校验、`git diff --check` 通过（按用户要求不再跑耗时 HarmonyOS 单测）。
+- **已完成：三端 1.2.8 测试发包**：当前工作区快照；iOS 34 已上传并获 Apple 接收，HarmonyOS 1000082、Android 20 已签名归档；详见 [发包记录](docs/testing/2026-12-21-mobile-1.2.8-test-release.md)。按要求未额外测试或复核，脚本自身执行部分签名检查及 Android Gradle lintVital；后台分发和真机验收待处理。
 - **2026-12-21 提交前检查**：HarmonyOS 当前改动已安装 1.2.7（1000081），待真机验收。parity 119/122 通过，失败项为心跳超时断言、宽按钮检查及设置选中样式检查，需后续核对实现与测试预期；git diff --check 通过。
 - **已完成：HarmonyOS 最新代码真机安装**：1.2.7（1000081）Debug 签名构建成功，USB 覆盖安装并启动；未追加测试，待用户真机验收。
 - **已完成：HarmonyOS 真机安装**：当前代码 1.2.7（1000080）Debug 签名构建成功并覆盖安装、启动；修复 `PCCatalogPage.ets` 抛出异常 ArkTS 类型编译错误。定向 parity 测试有心跳超时断言失败（旧 1500ms 预期待核对）；界面待真机验收。

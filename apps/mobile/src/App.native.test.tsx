@@ -475,3 +475,17 @@ test('iOS 扫码失败保持同一个首页，只反馈一次', async () => {
     expect(toast.mock.calls.filter(([value]) => typeof value === 'string')).toEqual([['配对失败，请检查网络、VPN 或验证码']])
   } finally { Toast.clear(); vi.restoreAllMocks() }
 })
+
+test.each(['ios', 'android'])('%s 仅有 PC 授权也登记推送', async platform => {
+  vi.spyOn(Capacitor, 'getPlatform').mockReturnValue(platform)
+  const grant = { pcId: 'example', wsUrl: 'ws://192.0.2.1/pc', deviceId: 'fixture', token: crypto.randomUUID() }
+  vi.spyOn(pcGrants, 'list').mockResolvedValue([grant])
+  const syncPushSessions = vi.fn(async () => undefined)
+  const experience = { syncPushSessions, addListener: async () => ({ remove: vi.fn() }), notify: vi.fn(), clearNotifications: vi.fn() } as unknown as ExperiencePort
+  try {
+    render(<App native={bindings().native} cache={null} experience={experience} />)
+    await waitFor(() => expect(syncPushSessions).toHaveBeenCalledWith({
+      sessions: [{ sessionId: 'pc:fixture', pairToken: grant.token, expiresAt: expect.any(String) }], viewedSession: '',
+    }))
+  } finally { vi.restoreAllMocks() }
+})

@@ -154,6 +154,7 @@ export struct PCCatalogPage {
   private useInvitationCode: boolean = false
   storage: NativeStorage | null = null
   onEdit: (id: string) => void = () => {}
+  pendingNotice: boolean = false
   invitation: PCInvitation = { version: 1, scope: 'pc', pcId: '', wsUrl: '', code: '', expiresAt: '' }
   saveGrant: (grant: PCInvitation) => Promise<void> = async () => {}
   onExit: () => void = () => {}
@@ -664,6 +665,23 @@ export struct PCCatalogPage {
     this.manualRefreshPending = false
     this.refreshing = false
     this.connectionReported = false
+    if (this.pendingNotice && !this.selected) {
+      this.pendingNotice = false
+      let count = 0
+      let path = ''
+      let id = ''
+      let title = ''
+      for (const project of this.projects) {
+        for (const item of project.sessions ?? []) {
+          if (item.status !== 'needCheck') continue
+          count++
+          path = project.path
+          id = item.sessionId
+          title = item.title
+        }
+      }
+      if (count === 1) { this.connectionDeadline = 0; this.open(path, id, title); return }
+    }
     if (this.selected && !this.choosingDirectory) this.loadDetail()
     this.connectionDeadline = 0
   }
