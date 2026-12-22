@@ -44,3 +44,6 @@
 .pending-option .option-number.is-selected { background: var(--primary-bg); color: var(--primary-fg); }
 
 .pending-collapsed .composer-running { color: inherit; padding: 0; text-align: left; }
+
+.answer-echo-value { display: flex; align-items: baseline; gap: 6px; }
+.answer-echo-value > span:first-child { flex: none; }

@@ -130,6 +130,11 @@
 .adm-button-primary.adm-button-fill-none {
   --text-color: var(--detail-text);
 }
+/* Ant Design Mobile draws the pressed background with a pseudo-element.
+   Match the actual button radius, including custom rounded wide buttons. */
+button.adm-button::before {
+  border-radius: inherit;
+}
 .adm-checkbox-checked .adm-checkbox-icon,
 .adm-radio-checked .adm-radio-icon {
   color: var(--primary-fg);

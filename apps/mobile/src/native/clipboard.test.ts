@@ -25,3 +25,15 @@ test('系统剪贴板不可用时报告失败', async () => {
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })
   await expect(copyText('内容')).rejects.toThrow('clipboard unavailable')
 })
+
+test('连续复制时后一次写入等待前一次结束', async () => {
+  let finishFirst!: () => void
+  port.copyText.mockImplementationOnce(() => new Promise<void>(resolve => { finishFirst = resolve }))
+  port.copyText.mockResolvedValueOnce(undefined)
+  const first = copyText('用户消息')
+  const second = copyText('Claude 回复')
+  expect(port.copyText).toHaveBeenCalledTimes(1)
+  finishFirst()
+  await Promise.all([first, second])
+  expect(port.copyText).toHaveBeenNthCalledWith(2, { text: 'Claude 回复' })
+})

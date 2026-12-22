@@ -490,12 +490,12 @@ export default function MessageFeed({ liveProcessWindow, messages, historyIds, s
           // 问题与所选取值，不含任何工具结果。
           return (
             <div key={`answer-${index}`} data-testid="answer-echo" className="answer-echo">
-              <div className="answer-echo-title"><strong><span aria-hidden="true">✓ &nbsp;</span>你的回答</strong><span>{message.answers.reduce((total, answer) => total + answer.values.length, 0)} 项已选</span></div>
+              <div className="answer-echo-title"><strong>你的回答</strong><span>{message.answers.reduce((total, answer) => total + answer.values.length, 0)} 项已选</span></div>
               {message.answers.map((answer) => (
                 <div key={answer.questionId} className="answer-echo-question">
                   {answer.header !== '' && <div className="answer-echo-header">{answer.header}</div>}
                   <div className="answer-echo-text">{answer.question}</div>
-                  <div className="answer-echo-values">{answer.values.map((value) => <div key={value}>{value}</div>)}</div>
+                  <div className="answer-echo-values">{answer.values.map((value) => <div key={value} className="answer-echo-value"><span aria-hidden="true">✅</span><span>{value}</span></div>)}</div>
                 </div>
               ))}
             </div>
