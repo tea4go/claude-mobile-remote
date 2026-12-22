@@ -46,11 +46,11 @@
     },
     {
       "name": "wide_secondary_border",
-      "value": "#2EFFFFFF"
+      "value": "#3DFFFFFF"
     },
     {
       "name": "wide_secondary_text",
-      "value": "#B4BAC6"
+      "value": "#E5E7EB"
     },
     {
       "name": "wide_secondary_pressed",

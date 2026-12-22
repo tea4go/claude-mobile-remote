@@ -129,7 +129,10 @@ function reconcileCurrentTurn(history: PCHistoryMessage[], live: FeedMessage[], 
   const sameReply = uniqueInput && (!stored?.messageAt || !input.messageAt || sameTime) &&
     recorded.some(item => item.kind === 'claude' && !!item.text && observed.some(other => other.kind === 'claude' && other.text.startsWith(item.text)))
   // 首屏可能只读到当前轮次的开头，宿主随后补发完成态回复，此时也必须合并。
-  const initialTurn = stored && baseline.has(stored.id) && uniqueInput && nextInput < 0 &&
+  // 当历史末尾的同类用户输入尚未产生文本回复（例如仅执行了工具/等待问答），
+  // 即使更早历史曾发过相同文案，也应与当前轮次合并，避免出现重复用户气泡。
+  const pendingWithoutReply = !recorded.some(item => item.kind === 'claude' && !!item.text)
+  const initialTurn = stored && baseline.has(stored.id) && (uniqueInput || pendingWithoutReply) && nextInput < 0 &&
     observed.some(message => message.kind === 'claude') &&
     (!stored.messageAt || !input.messageAt || Math.abs(Date.parse(stored.messageAt) - Date.parse(input.messageAt)) <= 5000)
   if (!sameTime && !sharedTool && !sameReply && !initialTurn) return

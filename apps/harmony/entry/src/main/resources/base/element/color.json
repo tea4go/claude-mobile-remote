@@ -38,7 +38,7 @@
     },
     {
       "name": "wide_text",
-      "value": "#525B64"
+      "value": "#18181B"
     },
     {
       "name": "wide_shadow",
@@ -46,11 +46,11 @@
     },
     {
       "name": "wide_secondary_border",
-      "value": "#D8D7DC"
+      "value": "#C5C6CC"
     },
     {
       "name": "wide_secondary_text",
-      "value": "#575B66"
+      "value": "#18181B"
     },
     {
       "name": "wide_secondary_pressed",

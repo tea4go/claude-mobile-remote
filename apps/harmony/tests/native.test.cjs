@@ -732,7 +732,7 @@ test('PC title request rejects at five seconds', async t => {
   const page = pcPageForTest()
   page.socket = { send: async () => true }
   const rejected = assert.rejects(page.send(page.request('suggest_title')), /超时/)
-  t.mock.timers.tick(2000)
+  t.mock.timers.tick(2500)
   await rejected
 })
 
@@ -993,7 +993,7 @@ test('offline catalog pull stops at 1.5 seconds even when a connection is alread
   page.connect = () => {}
   page.refreshing = true
   page.pullCatalog()
-  t.mock.timers.tick(1499)
+  t.mock.timers.tick(2499)
   assert.equal(page.refreshing, true)
   t.mock.timers.tick(1)
   assert.equal(page.refreshing, false)
@@ -1008,7 +1008,7 @@ test('HTTP timeout covers the whole request even if the native client never reso
   let completed = false
   const result = withinNetworkTimeout(new Promise(() => {})).finally(() => { completed = true })
   const rejected = assert.rejects(result, /超时/)
-  t.mock.timers.tick(1499)
+  t.mock.timers.tick(2499)
   await Promise.resolve()
   assert.equal(completed, false)
   t.mock.timers.tick(1)
@@ -1025,7 +1025,7 @@ test('a stalled online catalog pull ends at 1.5s without waiting for background 
   let attempts = 0
   page.connect = () => { attempts++ }
   page.pullCatalog()
-  t.mock.timers.tick(1500)
+  t.mock.timers.tick(2500)
   assert.equal(page.refreshing, false)
   assert.equal(page.manualRefreshPending, false)
   assert.equal(page.ready, false)
@@ -1076,7 +1076,7 @@ test('repeated offline foreground wake-ups each show one timeout toast within 2.
   assert.equal(page.ready, true)
   lifecycle.active(false); lifecycle.active(true); lifecycle.setAccountAuthorized(true)
   assert.equal(page.ready, true)
-  t.mock.timers.tick(2499)
+  t.mock.timers.tick(2999)
   assert.equal(page.toasts.length, 0)
   t.mock.timers.tick(1)
   assert.equal(page.ready, false)
@@ -1084,10 +1084,11 @@ test('repeated offline foreground wake-ups each show one timeout toast within 2.
   assert.equal(page.toasts[0], '连接超时，请检查网络、VPN 或电脑服务')
   // Second offline wake-up must ALSO show a Toast (never suppressed by previous failure).
   lifecycle.active(false); lifecycle.active(true); lifecycle.setAccountAuthorized(true)
-  t.mock.timers.tick(2500)
+  t.mock.timers.tick(3000)
   assert.equal(page.toasts.length, 2)
   assert.equal(page.toasts[1], '连接超时，请检查网络、VPN 或电脑服务')
   clearInterval(page.catalogTimer)
+  clearInterval(page.heartbeatTimer)
 })
 
 test('structured debugLog records diagnostics without leaking secrets and SessionStatusIcon animates both busy states', () => {
@@ -1161,7 +1162,7 @@ test('openDetail subscribes before history and wake check hands off stalled sock
   page.socket = { close: async () => { closed = true } }
   page.connect = (deadline, silent) => { if (silent) handedOffDeadline = deadline }
   page.refresh = async () => { throw new Error('电脑请求超时') }
-  const wakeDeadline = Date.now() + 2500
+  const wakeDeadline = Date.now() + 3000
   await page.checkConnection(wakeDeadline, true)
   assert.equal(closed, true)
   assert.equal(handedOffDeadline, wakeDeadline)

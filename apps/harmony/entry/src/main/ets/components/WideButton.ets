@@ -11,12 +11,12 @@ class WideButtonStyle implements AttributeModifier<ButtonAttribute> {
     if (this.primary) {
       button.fontWeight(600).fontColor($r('app.color.wide_text'))
         .backgroundColor($r('app.color.wide_fill'))
-        .borderWidth(1).borderColor($r('app.color.wide_border'))
+        .borderWidth(1.5).borderColor($r('app.color.wide_border'))
         .shadow({ radius: 8, offsetY: 2, color: $r('app.color.wide_shadow') })
     } else {
       button.fontWeight(FontWeight.Medium).fontColor($r('app.color.wide_secondary_text'))
         .backgroundColor(Color.Transparent)
-        .borderWidth(1).borderColor($r('app.color.wide_secondary_border'))
+        .borderWidth(1.5).borderColor($r('app.color.wide_secondary_border'))
     }
   }
 
