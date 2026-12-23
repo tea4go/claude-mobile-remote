@@ -516,3 +516,50 @@ func TestPCPingAndKeepalive(t *testing.T) {
 		t.Fatal("expected server WebSocket Ping frame")
 	}
 }
+
+func TestApplicationHeartbeatExpiresDespiteTransportPong(t *testing.T) {
+	svc, err := NewService("pc-lease", filepath.Join(t.TempDir(), "key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.pingInterval = 20 * time.Millisecond
+	svc.pongWait = 150 * time.Millisecond
+	code, _, err := svc.IssuePairCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(svc)
+	defer srv.Close()
+	c, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http")+"/pc", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if err := c.WriteJSON(map[string]any{"version": 1, "requestId": "pair", "type": "pair", "pcId": "pc-lease", "code": code, "applicationHeartbeat": true}); err != nil {
+		t.Fatal(err)
+	}
+	var reply map[string]any
+	if err := c.ReadJSON(&reply); err != nil || reply["error"] != nil {
+		t.Fatalf("pair: %v %v", reply, err)
+	}
+	if len(svc.OnlineConnections()) != 1 {
+		t.Fatal("expected online device")
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			if _, _, err := c.ReadMessage(); err != nil {
+				return
+			}
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("application heartbeat did not expire")
+	}
+	if len(svc.OnlineConnections()) != 0 {
+		t.Fatal("stale device remains online")
+	}
+}

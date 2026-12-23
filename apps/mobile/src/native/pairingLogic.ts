@@ -37,6 +37,8 @@ export interface NativeScanPort {
 export interface NativeAppStatePort {
   // 注册前台事件并返回取消监听函数。
   onForeground(listener: () => void): () => void
+  // 注册退后台事件并返回取消监听函数。
+  onBackground?(listener: () => void): () => void
 }
 
 export interface RestoredNativePairings {

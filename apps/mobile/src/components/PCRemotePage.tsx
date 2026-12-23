@@ -94,6 +94,13 @@ export function PCRemotePage({ fromNotice, foregroundEvents, invitation, savedGr
   const cacheLoaded = useRef(false)
   const [onlineDirectories, setOnlineDirectories] = useState<string[]>([])
   const autoRetryUsed = useRef(false)
+  const reconnectAttempt = useRef(0)
+  const backoffTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const clearBackoff = useCallback(() => {
+    clearTimeout(backoffTimer.current)
+    backoffTimer.current = undefined
+  }, [])
+  useEffect(() => clearBackoff, [clearBackoff])
   const [attempt, setAttempt] = useState<{ silent: boolean; deadline?: number }>({ silent: false })
   const lastAttemptStarted = useRef(0)
   const suppressedDisconnect = useRef<PCRemoteConnection | null>(null)
@@ -195,13 +202,24 @@ export function PCRemotePage({ fromNotice, foregroundEvents, invitation, savedGr
     const budget = deadline === undefined ? undefined : Math.max(0, deadline - Date.now())
     const started = Date.now()
     let phase = 'connect'
-    function failAttempt(message: string) {
+    function failAttempt(message: string, retryable = true) {
       watch.current = null
       setConnection(undefined)
       setOnlineDirectories([])
       setRefreshing(false)
       dispatch(connectionFailed({ kind: 'disconnected' }))
       reportError(message)
+      if (retryable && isMobilePlatform() && document.visibilityState === 'visible' && !isNetworkOffline() && !initialPair && 'deviceId' in credential.current) {
+        clearBackoff()
+        const delay = Math.min(30000, 1000 * 2 ** Math.min(reconnectAttempt.current++, 5))
+        backoffTimer.current = setTimeout(() => {
+          backoffTimer.current = undefined
+          if (document.visibilityState !== 'visible' || isNetworkOffline() || !('deviceId' in credential.current)) return
+          lastAttemptStarted.current = Date.now()
+          setRefreshing(true)
+          setAttempt({ silent: true, deadline: wakeDeadline() })
+        }, delay)
+      }
     }
     const offline = () => {
       if (disposed) return
@@ -219,7 +237,7 @@ export function PCRemotePage({ fromNotice, foregroundEvents, invitation, savedGr
         dispatch(connectionFailed({ kind: 'disconnected' }))
         return
       }
-      failAttempt('手机网络已断开，电脑连接中断')
+      failAttempt('手机网络已断开，电脑连接中断', false)
       recordConnection('手机网络已断开，电脑连接中断', invitation.wsUrl, Date.now() - started, {
         code: 'network_offline', stage: phase, online: false, reason: '系统通知网络离线（offline）',
       })
@@ -294,18 +312,17 @@ export function PCRemotePage({ fromNotice, foregroundEvents, invitation, savedGr
         const candidate = 'code' in original && existing
           ? { ...existing, wsUrl: original.wsUrl }
           : original
-        const deadlineArg: [] | [number] = deadline === undefined ? [] : [deadline]
         const onAuth = () => { phase = 'auth'; if (!disposed && !attempt.silent) setAuthenticating(true) }
         phase = 'connect'
         const connectWithRetry = async (targetCredential: PCInvitation | PCGrant) => {
           try {
-            return await PCRemoteConnection.connect(targetCredential, onEvent, undefined, onCatalogChanged, onAuth, ...deadlineArg)
+            return await PCRemoteConnection.connect(targetCredential, onEvent, undefined, onCatalogChanged, onAuth, deadline, true)
           } catch (cause) {
             const transportFail = cause instanceof Error && cause.message === '电脑连接失败'
             if (!disposed && isMobilePlatform() && transportFail && !isNetworkOffline() && deadline !== undefined && deadline - Date.now() > 900) {
               await new Promise(resolve => setTimeout(resolve, 300))
               if (!disposed && !isNetworkOffline() && deadline - Date.now() > 300) {
-                return PCRemoteConnection.connect(targetCredential, onEvent, undefined, onCatalogChanged, onAuth, deadline)
+                return PCRemoteConnection.connect(targetCredential, onEvent, undefined, onCatalogChanged, onAuth, deadline, true)
               }
             }
             throw cause
@@ -332,6 +349,8 @@ export function PCRemotePage({ fromNotice, foregroundEvents, invitation, savedGr
             check.handedOff = true
             activeCheck.current = null
             autoRetryUsed.current = false
+        reconnectAttempt.current = 0
+        clearBackoff()
             check.onHandoff?.()
             lastAttemptStarted.current = Date.now()
             setRefreshing(true)
@@ -362,6 +381,8 @@ export function PCRemotePage({ fromNotice, foregroundEvents, invitation, savedGr
           }
         })
         autoRetryUsed.current = false
+        reconnectAttempt.current = 0
+        clearBackoff()
         const finalGrant: PCGrant = existing?.displayName && !grant.displayName
           ? { ...grant, displayName: existing.displayName }
           : grant
@@ -471,13 +492,14 @@ export function PCRemotePage({ fromNotice, foregroundEvents, invitation, savedGr
         disposed = true
         if (open) suppressedDisconnect.current = open
         open?.close()
-        const message = cause instanceof PCRemoteRequestError && cause.code === 'authorization_failed'
+        const authFailed = cause instanceof PCRemoteRequestError && cause.code === 'authorization_failed'
+        const message = authFailed
           ? '电脑授权失败，请检查验证码或重新配对'
           : isMobilePlatform() ? '连接电脑失败：' + networkReason(cause) : '无法连接电脑或读取目录'
         recordConnection(message, invitation.wsUrl, Date.now() - started, {
           code: 'load_error', stage: phase, ...(budget !== undefined ? { timeoutMs: budget } : {}), online: !isNetworkOffline(), reason: describeNetworkError(cause),
         })
-        failAttempt(message)
+        failAttempt(message, !authFailed)
       } finally {
         clearTimeout(timer)
         if (!disposed) setRefreshing(false)
@@ -538,6 +560,8 @@ export function PCRemotePage({ fromNotice, foregroundEvents, invitation, savedGr
         entry.handedOff = true
         activeCheck.current = null
         autoRetryUsed.current = false
+        reconnectAttempt.current = 0
+        clearBackoff()
         suppressedDisconnect.current = socket
         entry.onHandoff?.()
         lastAttemptStarted.current = Date.now()
@@ -574,6 +598,8 @@ export function PCRemotePage({ fromNotice, foregroundEvents, invitation, savedGr
   const resume = useEffectEvent(() => {
     if ((!foregroundEvents && document.visibilityState !== 'visible') || !('deviceId' in credential.current)) return
     if (addressEditor || pairing || operationInFlight.current) return
+    clearBackoff()
+    reconnectAttempt.current = 0
     if (refreshing && (finishPull.current || Date.now() - lastAttemptStarted.current < 300)) return
     if (connection && isMobilePlatform() && !refreshing) void checkConnection(connection)
     else if (isMobilePlatform()) {
@@ -583,14 +609,32 @@ export function PCRemotePage({ fromNotice, foregroundEvents, invitation, savedGr
       setAttempt({ silent: true, deadline: wakeDeadline() })
     } else reconnect()
   })
+  const pause = useEffectEvent(() => {
+    clearBackoff()
+    if (!isMobilePlatform()) return
+    const current = connection
+    if (!current) return
+    suppressedDisconnect.current = current
+    current.close()
+    setConnection(undefined)
+  })
   useEffect(() => {
     window.addEventListener('online', resume)
     if (foregroundEvents) {
       foregroundEvents.addEventListener('resume', resume)
-      return () => { window.removeEventListener('online', resume); foregroundEvents.removeEventListener('resume', resume) }
+      foregroundEvents.addEventListener('pause', pause)
+      return () => {
+        window.removeEventListener('online', resume)
+        foregroundEvents.removeEventListener('resume', resume)
+        foregroundEvents.removeEventListener('pause', pause)
+      }
     }
-    document.addEventListener('visibilitychange', resume)
-    return () => { window.removeEventListener('online', resume); document.removeEventListener('visibilitychange', resume) }
+    const visibility = () => {
+      if (document.visibilityState === 'visible') resume()
+      else pause()
+    }
+    document.addEventListener('visibilitychange', visibility)
+    return () => { window.removeEventListener('online', resume); document.removeEventListener('visibilitychange', visibility) }
   }, [foregroundEvents])
 
   useEffect(() => {
@@ -605,6 +649,8 @@ export function PCRemotePage({ fromNotice, foregroundEvents, invitation, savedGr
         if (!active || activeCheck.current || isNetworkOffline()) return
         if (isMobilePlatform()) {
           autoRetryUsed.current = false
+        reconnectAttempt.current = 0
+        clearBackoff()
           suppressedDisconnect.current = socket
           lastAttemptStarted.current = Date.now()
           socket.close()

@@ -449,6 +449,7 @@ body {
 .mobile-entry-page__build { flex-shrink: 0; padding: 0 16px calc(12px + env(safe-area-inset-bottom, 0px)); }
 .mobile-entry-page__build > .mobile-build-footer { margin-top: 0; }
 .mobile-entry-page:has(> .mobile-entry-page__build) .quick-pair-ios__actions { padding-bottom: 12px; }
+.mobile-entry-page:has(input:focus) > .mobile-entry-page__build { display: none; }
 
 
 .pairing-pc-list--compact .pairing-pc-list__header { padding-top: 4px; margin-bottom: -6px; border-top: 1px solid #e2e8f2; }

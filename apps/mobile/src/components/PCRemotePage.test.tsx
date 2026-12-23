@@ -322,7 +322,7 @@ it('reuses the existing device authorization when scanning the same PC at a new 
     const onGrant = vi.fn()
     render(<PCRemotePage invitation={invitation} savedGrant={savedGrant} native={false} onGrant={onGrant} onBack={vi.fn()} />)
     await waitFor(() => expect(onGrant).toHaveBeenCalledWith(grant))
-    expect(connect).toHaveBeenCalledExactlyOnceWith(grant, expect.any(Function), undefined, expect.any(Function), expect.any(Function))
+    expect(connect).toHaveBeenCalledExactlyOnceWith(grant, expect.any(Function), undefined, expect.any(Function), expect.any(Function), undefined, true)
   } finally {
     connect.mockRestore()
   }
@@ -350,7 +350,7 @@ it('automatically reauthenticates and reloads the directory after a socket disco
     await waitFor(() => expect(screen.getByRole('button', { name: '新建会话' })).toBeEnabled(), { timeout: 3000 })
     expect(await screen.findByRole('img', { name: '等待处理' })).toBeInTheDocument()
     expect(connect).toHaveBeenCalledTimes(2)
-    expect(connect).toHaveBeenLastCalledWith(grant, expect.any(Function), undefined, expect.any(Function), expect.any(Function))
+    expect(connect).toHaveBeenLastCalledWith(grant, expect.any(Function), undefined, expect.any(Function), expect.any(Function), undefined, true)
     expect(request.mock.calls.filter(([message]) => message.type === 'catalog')).toHaveLength(2)
     expect(screen.queryByRole('button', { name: '重连' })).toBeNull()
   } finally {
@@ -373,7 +373,7 @@ it('reads the saved authorization when the home list has not loaded before a sca
     render(<PCRemotePage invitation={invitation} native onGrant={onGrant} onBack={vi.fn()} />)
     await waitFor(() => expect(onGrant).toHaveBeenCalledWith(grant))
     expect(get).toHaveBeenCalledWith(saved.pcId)
-    expect(connect).toHaveBeenCalledExactlyOnceWith(grant, expect.any(Function), undefined, expect.any(Function), expect.any(Function))
+    expect(connect).toHaveBeenCalledExactlyOnceWith(grant, expect.any(Function), undefined, expect.any(Function), expect.any(Function), undefined, true)
     expect(save).toHaveBeenCalledWith(grant)
   } finally {
     get.mockRestore()

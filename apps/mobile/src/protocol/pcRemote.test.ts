@@ -78,8 +78,8 @@ describe('PC remote protocol', () => {
       socket.open()
       const pairing = credential === invitation
       expect(JSON.parse(socket.send.mock.calls[0][0])).toEqual({
-        version: 1, pcId: 'pc', watchCatalog: true, requestId: pairing ? 'pair' : 'auth', type: pairing ? 'pair' : 'auth',
-        ...(pairing ? { code: invitation.code, deviceName: '浏览器' } : { deviceId: grant.deviceId, token: grant.token }),
+        version: 1, pcId: 'pc', watchCatalog: true, deviceName: '浏览器', devicePlatform: 'web', requestId: pairing ? 'pair' : 'auth', type: pairing ? 'pair' : 'auth',
+        ...(pairing ? { code: invitation.code } : { deviceId: grant.deviceId, token: grant.token }),
       })
       socket.reply({ requestId: pairing ? 'pair' : 'auth', data: pairing ? { ...grant, pcName: "Test Mac" } : { pcName: "Renamed Mac" } })
       const { connection, grant: received } = await connecting
@@ -138,6 +138,27 @@ it.each(['ios', 'android'])('%s shares a 2.5-second deadline across connect, aut
     platform.mockRestore()
     vi.useRealTimers()
   }
+})
+
+it('transfers event handlers without replacing the authenticated socket', async () => {
+  const socket = new FakeSocket()
+  const homeEvent = vi.fn()
+  const pageEvent = vi.fn()
+  const homeCatalog = vi.fn()
+  const pageCatalog = vi.fn()
+  const connecting = PCRemoteConnection.connect(grant, homeEvent, () => socket as unknown as WebSocket, homeCatalog)
+  socket.open()
+  socket.reply({ requestId: 'auth', data: null })
+  const { connection } = await connecting
+  connection.setHandlers(pageEvent, pageCatalog)
+  socket.reply({ type: 'event', sessionId: 'sid', data: { seq: 1 } })
+  socket.reply({ type: 'catalog_changed' })
+  expect(homeEvent).not.toHaveBeenCalled()
+  expect(homeCatalog).not.toHaveBeenCalled()
+  expect(pageEvent).toHaveBeenCalledWith('sid', { seq: 1 })
+  expect(pageCatalog).toHaveBeenCalledOnce()
+  expect(connection.connected).toBe(true)
+  connection.close()
 })
 
 it('ping treats both pong reply and legacy unknown_request as live', async () => {

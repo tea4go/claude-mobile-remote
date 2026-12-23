@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -29,34 +30,38 @@ import (
 var denied = errors.New("unauthorized")
 
 const (
-	defaultWSPingInterval = 25 * time.Second
-	defaultWSPongWait     = 70 * time.Second
+	defaultWSPingInterval = 5 * time.Second
+	defaultWSPongWait     = 12 * time.Second
 )
 
 // Service is an HTTP handler. Mount it on the PC service's dedicated listener.
 // Paired phones are verified with a stateless token derived from one per-PC
 // pairing secret; the service keeps no device list.
 type Service struct {
-	notices         *pcNotices
-	creator         SessionCreator
-	creations       map[createKey]createResult
-	mu              sync.Mutex
-	pcID            string
-	key             []byte
-	pcName          string
-	code            string
-	expires         time.Time
-	attempts        int
-	manualCode      string
-	manualExpires   time.Time
-	manualAttempts  int
-	showManualCode  func(string, time.Time)
-	pairCount       uint64
-	connectionCount uint64
-	connections     map[*websocket.Conn]string
-	closed          bool
-	pingInterval    time.Duration
-	pongWait        time.Duration
+	notices              *pcNotices
+	creator              SessionCreator
+	creations            map[createKey]createResult
+	mu                   sync.Mutex
+	pcID                 string
+	key                  []byte
+	pcName               string
+	code                 string
+	expires              time.Time
+	attempts             int
+	manualCode           string
+	manualExpires        time.Time
+	manualAttempts       int
+	showManualCode       func(string, time.Time)
+	onManualCodePaired   func()
+	pairCount            uint64
+	connectionCount      uint64
+	connections          map[*websocket.Conn]string
+	connectionInfo       map[*websocket.Conn]ConnectionInfo
+	lastSeen             map[*websocket.Conn]time.Time
+	applicationHeartbeat map[*websocket.Conn]bool
+	closed               bool
+	pingInterval         time.Duration
+	pongWait             time.Duration
 }
 
 func NewService(pcID, keyPath string) (*Service, error) {
@@ -74,7 +79,7 @@ func NewServiceWithCreator(pcID, keyPath string, creator SessionCreator) (*Servi
 	}
 	removeLegacyDeviceStore(keyPath)
 	hostname, _ := os.Hostname()
-	return &Service{pcName: strings.TrimSpace(hostname), creator: creator, creations: make(map[createKey]createResult), pcID: pcID, key: key, connections: make(map[*websocket.Conn]string)}, nil
+	return &Service{pcName: strings.TrimSpace(hostname), creator: creator, creations: make(map[createKey]createResult), pcID: pcID, key: key, connections: make(map[*websocket.Conn]string), connectionInfo: make(map[*websocket.Conn]ConnectionInfo), lastSeen: make(map[*websocket.Conn]time.Time), applicationHeartbeat: make(map[*websocket.Conn]bool)}, nil
 }
 
 // SetManualCodePresenter enables desktop prompts for IP pairing.
@@ -82,6 +87,13 @@ func (s *Service) SetManualCodePresenter(show func(string, time.Time)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.showManualCode = show
+}
+
+// SetManualCodePaired notifies the desktop host when a 6-digit manual code pairing succeeds.
+func (s *Service) SetManualCodePaired(onPaired func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onManualCodePaired = onPaired
 }
 
 func (s *Service) requestManualCode() error {
@@ -147,12 +159,75 @@ func (s *Service) ActiveConnections() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	count := 0
-	for _, device := range s.connections {
-		if device != "" {
+	for c, device := range s.connections {
+		if device != "" && s.connectionLive(c) {
 			count++
 		}
 	}
 	return count
+}
+
+// ConnectionInfo contains display-only metadata supplied by an authenticated client.
+type ConnectionInfo struct {
+	Name     string `json:"name"`
+	Platform string `json:"platform"`
+}
+
+// OnlineConnections returns a snapshot of authenticated WebSocket connections.
+func (s *Service) OnlineConnections() []ConnectionInfo {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	result := make([]ConnectionInfo, 0, len(s.connectionInfo))
+	for c, info := range s.connectionInfo {
+		if s.connections[c] != "" && s.connectionLive(c) {
+			result = append(result, info)
+		}
+	}
+	sort.Slice(result, func(i, j int) bool {
+		if result[i].Name != result[j].Name {
+			return result[i].Name < result[j].Name
+		}
+		return result[i].Platform < result[j].Platform
+	})
+	return result
+}
+
+// connectionLive is called with s.mu held. A stale socket is closed even if its handler is busy.
+func (s *Service) connectionLive(c *websocket.Conn) bool {
+	wait := s.pongWait
+	if wait == 0 {
+		wait = defaultWSPongWait
+	}
+	if wait > 0 && time.Since(s.lastSeen[c]) >= wait {
+		_ = c.Close()
+		return false
+	}
+	return true
+}
+
+func (s *Service) touchConnection(c *websocket.Conn, application bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.connections[c] != "" && (application || !s.applicationHeartbeat[c]) {
+		s.lastSeen[c] = time.Now()
+	}
+}
+
+func displayConnection(r request) ConnectionInfo {
+	name := strings.Map(func(c rune) rune {
+		if c < 32 || c == 127 {
+			return -1
+		}
+		return c
+	}, strings.TrimSpace(r.DeviceName))
+	if runes := []rune(name); len(runes) > 128 {
+		name = string(runes[:128])
+	}
+	platform := strings.ToLower(strings.TrimSpace(r.DevicePlatform))
+	if platform != "ios" && platform != "android" && platform != "harmony" {
+		platform = ""
+	}
+	return ConnectionInfo{Name: name, Platform: platform}
 }
 
 func (s *Service) Close() {
@@ -183,6 +258,9 @@ type ModelServiceHost interface {
 }
 
 type request struct {
+	DeviceName                                                                 string                    `json:"deviceName,omitempty"`
+	ApplicationHeartbeat                                                       bool                      `json:"applicationHeartbeat,omitempty"`
+	DevicePlatform                                                             string                    `json:"devicePlatform,omitempty"`
 	ServiceID                                                                  string                    `json:"serviceId"`
 	WatchCatalog                                                               bool                      `json:"watchCatalog,omitempty"`
 	ToolUseID                                                                  string                    `json:"toolUseId,omitempty"`
@@ -239,10 +317,16 @@ func (s *Service) authenticate(c *websocket.Conn, r request) (map[string]string,
 		*attempts = 0
 		if len(r.Code) == 6 {
 			s.manualExpires = time.Time{}
+			if onPaired := s.onManualCodePaired; onPaired != nil {
+				go onPaired()
+			}
 		}
 		s.pairCount++
 		s.connectionCount++
 		s.connections[c] = id
+		s.connectionInfo[c] = displayConnection(r)
+		s.lastSeen[c] = time.Now()
+		s.applicationHeartbeat[c] = r.ApplicationHeartbeat
 		s.rememberTopic(id)
 		reply["deviceId"], reply["token"] = id, s.tokenFor(id)
 		return reply, nil
@@ -251,6 +335,9 @@ func (s *Service) authenticate(c *websocket.Conn, r request) (map[string]string,
 			return nil, denied
 		}
 		s.connections[c] = r.DeviceID
+		s.connectionInfo[c] = displayConnection(r)
+		s.lastSeen[c] = time.Now()
+		s.applicationHeartbeat[c] = r.ApplicationHeartbeat
 		s.rememberTopic(r.DeviceID)
 		s.connectionCount++
 		return reply, nil
@@ -317,7 +404,14 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	s.connections[c] = ""
 	s.mu.Unlock()
-	defer func() { s.mu.Lock(); delete(s.connections, c); s.mu.Unlock() }()
+	defer func() {
+		s.mu.Lock()
+		delete(s.connections, c)
+		delete(s.connectionInfo, c)
+		delete(s.lastSeen, c)
+		delete(s.applicationHeartbeat, c)
+		s.mu.Unlock()
+	}()
 	c.SetReadLimit(128 << 10)
 	c.SetReadDeadline(time.Now().Add(15 * time.Second))
 	var writes sync.Mutex
@@ -369,6 +463,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if authenticated && pongWait > 0 {
+			s.touchConnection(c, true)
 			_ = c.SetReadDeadline(time.Now().Add(pongWait))
 		}
 		response := map[string]any{"version": 1, "requestId": req.RequestID}
@@ -430,6 +525,10 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				if pongWait > 0 {
 					_ = c.SetReadDeadline(time.Now().Add(pongWait))
 					c.SetPongHandler(func(string) error {
+						if req.ApplicationHeartbeat {
+							return nil
+						}
+						s.touchConnection(c, false)
 						return c.SetReadDeadline(time.Now().Add(pongWait))
 					})
 				} else {
@@ -444,6 +543,12 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 							case <-connDone:
 								return
 							case <-ticker.C:
+								s.mu.Lock()
+								alive := s.connectionLive(c)
+								s.mu.Unlock()
+								if !alive {
+									return
+								}
 								writes.Lock()
 								_ = c.SetWriteDeadline(time.Now().Add(15 * time.Second))
 								err := c.WriteMessage(websocket.PingMessage, nil)

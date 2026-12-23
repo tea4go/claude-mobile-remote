@@ -2,6 +2,7 @@ import { widePrimary, wideSecondary } from '../components/WideButton'
 import { promptAction } from '@kit.ArkUI'
 import { describeNetworkError, isNetworkOffline, LIST_REFRESH_MS, NETWORK_TIMEOUT_MS, networkToast, OFFLINE_MESSAGE, remainingTimeout, TIMEOUT_MESSAGE, withinNetworkTimeout } from '../protocol/networkTimeout'
 import { findPairingPC, lookupPC, PCAddress } from '../native/pcLookup'
+import { PCConnection } from '../native/pcConnection'
 import { pcInvitation, PCInvitation } from '../protocol/pcInvitation'
 import { HomeButton } from '../components/HomeButton'
 import { DirectoryTags } from '../components/DirectoryTags'
@@ -20,7 +21,6 @@ import { decodePairingPayload } from '../protocol/pairing'
 import { BASE_FONT_SIZE_KEY, DEFAULT_BASE_FONT_SIZE, fontBase, fontCaption, fontH1, fontH2, iconSize } from '../ui/typography'
 
 const ACTION_BUTTON_RADIUS = 14
-const HOME_POLL_INTERVAL_MS = 5000
 
 export function validPairAddress(value: string): boolean {
   const match = /^(\[[0-9a-f:]+\]|(?:\d{1,3}\.){3}\d{1,3})(?::([0-9]{1,5}))?$/i.exec(value)
@@ -92,7 +92,12 @@ export struct QuickPairForm {
   @Prop profiles: Array<PCProfile> = []
   onSaveComputer: (profile: PCProfile) => Promise<void> = async () => {}
   onRemoveComputer: (key: string) => void = () => {}
+  onPCProbeSuccess: (key: string, host: string) => void = () => {}
+  onPCProbeFailure: (key: string) => void = () => {}
+  @Prop savedComputers: Array<PCInvitation> = []
+  onOpenPairedPC: (grant: PCInvitation) => void = () => {}
   @Link editTesting: boolean
+  @Link inputFocused: boolean
   @State private editResult: string = ''
   @State private editResultOK: boolean = false
   @State private editedHost: string = ''
@@ -155,7 +160,6 @@ export struct QuickPairForm {
   private probePending: string[] = []
   private probeFailures: string[] = []
   private probeTotal: number = 0
-  private pollTimer: number = -1
   private refreshComputers(manual: boolean = true, quiet: boolean = false): void {
     this.manualProbe = manual
     this.notifyProbeFailure = !quiet
@@ -220,6 +224,7 @@ export struct QuickPairForm {
   private dismissAddressInput(): void {
     this.getUIContext().getFocusController().clearFocus()
     this.historyOpen = false
+    this.inputFocused = false
   }
   private probe: http.HttpRequest | null = null
   private probeTimeout: number = -1
@@ -260,6 +265,8 @@ export struct QuickPairForm {
       }
       const probe: PCProbeResult = { key: computer.key, host, reachable }
       this.pcProbes = this.pcProbes.filter((item: PCProbeResult) => item.key !== computer.key).concat([probe])
+      if (reachable) this.onPCProbeSuccess(computer.key, host)
+      else this.onPCProbeFailure(computer.key)
       if (silent) { this.finishPCRefresh(computer.key, reachable ? '' : result); return }
       if (!reachable) promptAction.showToast({ message: networkToast(result) })
       this.testedHost = host
@@ -277,7 +284,7 @@ export struct QuickPairForm {
             const elapsed = Date.now() - started
             const left = deadline - Date.now()
             const msg = cause.message
-            const retryable = silent && !retried && !isNetworkOffline() && elapsed < 1000 && left >= 700 &&
+            const retryable = !this.manualProbe && silent && !retried && !isNetworkOffline() && elapsed < 1000 && left >= 700 &&
               !msg.includes('超时') && !/^HTTP [0-9]{3}$/.test(msg) && msg !== '电脑身份无效'
             if (retryable) {
               setTimeout(() => {
@@ -356,13 +363,8 @@ export struct QuickPairForm {
         this.stopRefresh(); this.stop()
       } else this.refreshOnEntry()
     })
-    this.pollTimer = setInterval(() => {
-      if (!nativeLifecycle.foreground || this.disabled || this.editOpen || isNetworkOffline()) return
-      if (this.computers.length === 0 || this.probe !== null || this.probePending.length > 0 || this.refreshing) return
-      this.refreshComputers(false, true)
-    }, HOME_POLL_INTERVAL_MS)
   }
-  aboutToDisappear(): void { clearInterval(this.pollTimer); this.pollTimer = -1; if (nativeLifecycle.detailBack === this.editorBack) nativeLifecycle.detailBack = null; this.unsubscribe?.(); this.unsubscribe = null; clearTimeout(this.historyTimer); clearTimeout(this.blurTimer); this.stopRefresh(); this.stop() }
+  aboutToDisappear(): void { this.inputFocused = false; if (nativeLifecycle.detailBack === this.editorBack) nativeLifecycle.detailBack = null; this.unsubscribe?.(); this.unsubscribe = null; clearTimeout(this.historyTimer); clearTimeout(this.blurTimer); this.stopRefresh(); this.stop() }
   private readonly editorBack: () => boolean = () => {
     if (!this.editOpen) return false
     this.closeEditor()
@@ -427,6 +429,45 @@ export struct QuickPairForm {
     const attempt = this.discovery
     this.phase = 'connecting'
     this.loadingDialog.open()
+    if (this.savedComputers.length > 0) {
+      try {
+        const found = await lookupPC(this.ip.trim(), false, deadline, false)
+        if (attempt !== this.discovery) return
+        const saved = this.savedComputers.find((item: PCInvitation) => item.pcId === found.pcId && !!item.deviceId && !!item.token)
+        if (saved) {
+          const candidate: PCInvitation = {
+            version: saved.version, scope: saved.scope, pcId: saved.pcId, code: '', expiresAt: '',
+            deviceId: saved.deviceId, token: saved.token, pcName: saved.pcName, pcOS: saved.pcOS, wsUrl: found.wsUrl
+          }
+          const conn = new PCConnection(candidate)
+          try {
+            const verified = await conn.connect(deadline)
+            conn.close()
+            if (attempt !== this.discovery) return
+            this.loadingDialog.close()
+            this.phase = 'idle'
+            this.onOpenPairedPC(verified)
+            return
+          } catch (authCause) {
+            conn.close()
+            if (attempt !== this.discovery) return
+            const authMsg = (authCause as Error).message
+            if (authMsg !== 'authorization_failed') {
+              this.fail(authMsg === OFFLINE_MESSAGE ? OFFLINE_MESSAGE : authMsg.includes('超时') ? TIMEOUT_MESSAGE : '无法连接电脑，请检查 VPN 或电脑服务')
+              return
+            }
+            // Saved authorization was revoked or rotated; fall through to 6-digit pairing.
+          }
+        }
+      } catch (lookupCause) {
+        if (attempt !== this.discovery) return
+        const lookupMsg = (lookupCause as Error).message
+        if (lookupMsg === OFFLINE_MESSAGE || lookupMsg === TIMEOUT_MESSAGE || remainingTimeout(deadline) <= 0) {
+          this.fail(lookupMsg === OFFLINE_MESSAGE ? OFFLINE_MESSAGE : TIMEOUT_MESSAGE)
+          return
+        }
+      }
+    }
     try {
       const pc = await findPairingPC(this.ip.trim(), deadline)
       if (attempt !== this.discovery) return
@@ -709,9 +750,10 @@ export struct QuickPairForm {
           TextInput({ text: this.ip, placeholder: '请输入IP' }).layoutWeight(1).height(44).backgroundColor($r('app.color.surface'))
             .fontSize(fontBase(this.baseFont)).placeholderFont({ size: fontBase(this.baseFont) })
             .enabled(this.phase === 'idle' && !this.disabled).onChange((value: string) => this.updateAddress(value))
-            .onFocus(() => { clearTimeout(this.blurTimer); this.historyOpen = true })
+            .onFocus(() => { clearTimeout(this.blurTimer); this.historyOpen = true; this.inputFocused = true })
             .onBlur(() => {
               this.rememberAddress()
+              this.inputFocused = false
               this.blurTimer = setTimeout(() => { this.historyOpen = false }, 250)
             })
             .onPaste((value: string, event: PasteEvent) => { event.preventDefault?.(); this.acceptInput(value) })

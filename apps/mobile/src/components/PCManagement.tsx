@@ -102,9 +102,7 @@ interface ProbeTarget {
   ping?(signal: AbortSignal): Promise<PCConnectionResult[]>
 }
 
-const HOME_PROBE_INTERVAL_MS = 5000
-
-export function PCList({ foregroundEvents, catalogComputers = [], claimInitialRefresh, allowInitialRefresh = true, revisedHome, pairingHome, pressOnly = false, selectedPC, sessions, disabled, refreshOnEntry, onSelect, onEdit, onRemove, onTest, onFeedback, probeResults, onProbeResultsChange }: { foregroundEvents?: EventTarget; catalogComputers?: CatalogComputer[]; claimInitialRefresh?: () => boolean; allowInitialRefresh?: boolean; revisedHome?: boolean; pairingHome?: boolean; pressOnly?: boolean; selectedPC?: string | null; sessions: SessionListItem[]; disabled?: boolean; refreshOnEntry?: boolean; onSelect: (key: string | null) => void; onEdit: (key: string) => void; onRemove: (pc: PCGroup<SessionListItem>) => Promise<void>; onTest: TestPC; onFeedback?: (feedback: PCFeedback | null) => void; probeResults?: PCProbeResults; onProbeResultsChange?: React.Dispatch<React.SetStateAction<PCProbeResults>> }) {
+export function PCList({ foregroundEvents, catalogComputers = [], claimInitialRefresh, allowInitialRefresh = true, revisedHome, pairingHome, pressOnly = false, selectedPC, sessions, disabled, refreshOnEntry, onSelect, onEdit, onRemove, onTest, onFeedback, onProbeSuccess, onProbeFailure, probeResults, onProbeResultsChange }: { foregroundEvents?: EventTarget; catalogComputers?: CatalogComputer[]; claimInitialRefresh?: () => boolean; allowInitialRefresh?: boolean; revisedHome?: boolean; pairingHome?: boolean; pressOnly?: boolean; selectedPC?: string | null; sessions: SessionListItem[]; disabled?: boolean; refreshOnEntry?: boolean; onSelect: (key: string | null) => void; onEdit: (key: string) => void; onRemove: (pc: PCGroup<SessionListItem>) => Promise<void>; onTest: TestPC; onFeedback?: (feedback: PCFeedback | null) => void; onProbeSuccess?: (key: string) => void; onProbeFailure?: (key: string) => void; probeResults?: PCProbeResults; onProbeResultsChange?: React.Dispatch<React.SetStateAction<PCProbeResults>> }) {
   const [collapsed, setCollapsed] = useState(false)
   const [testing, setTesting] = useState<string | null>(null)
   const [swipeReset, setSwipeReset] = useState<Record<string, number>>({})
@@ -116,12 +114,14 @@ export function PCList({ foregroundEvents, catalogComputers = [], claimInitialRe
   const controller = useRef<AbortController | null>(null)
   const list = useRef<HTMLDivElement>(null)
   const refreshedOnEntry = useRef(false)
+  const feedbackRef = useRef(onFeedback)
+  feedbackRef.current = onFeedback
   useEffect(() => () => {
     controller.current?.abort()
     controller.current = null
     refreshedOnEntry.current = false
-    onFeedback?.(null)
-  }, [onFeedback])
+    feedbackRef.current?.(null)
+  }, [])
   useEffect(() => { if (disabled) { controller.current?.abort(); setTesting(null); setRefreshing(false); setFeedback(null); onFeedback?.(null) } }, [disabled, onFeedback])
   const pcs = groupPCs(sessions)
   const legacyProbes = pcs.map(pc => ({
@@ -134,6 +134,10 @@ export function PCList({ foregroundEvents, catalogComputers = [], claimInitialRe
   const probesRef = useRef(probes)
   probesRef.current = probes
 
+  const probeSuccessRef = useRef(onProbeSuccess)
+  probeSuccessRef.current = onProbeSuccess
+  const probeFailureRef = useRef(onProbeFailure)
+  probeFailureRef.current = onProbeFailure
   const recordProbe = useCallback((target: ProbeTarget, results: PCConnectionResult[]) => {
     setProbeResults(previous => ({ ...previous, [target.key]: { ip: target.ip, ok: results.length > 0 && results.every(result => result.ok) } }))
   }, [setProbeResults])
@@ -143,6 +147,11 @@ export function PCList({ foregroundEvents, catalogComputers = [], claimInitialRe
     controller.current?.abort()
     controller.current = current
     if (!silent) setRefreshing(true)
+    const notifyTarget = (target: ProbeTarget, ok: boolean) => {
+      if (!lightweight) return
+      if (ok) probeSuccessRef.current?.(target.key)
+      else probeFailureRef.current?.(target.key)
+    }
     try {
       const failures = await Promise.all(targets.map(async target => {
         const started = Date.now()
@@ -152,7 +161,7 @@ export function PCList({ foregroundEvents, catalogComputers = [], claimInitialRe
           return isMobilePlatform() ? bounded(task, limit) : task
         }
         const shouldRetry = (results?: PCConnectionResult[], cause?: unknown) => {
-          if (!lightweight || !isMobilePlatform() || current.signal.aborted || isNetworkOffline()) return false
+          if (!silent || !lightweight || !isMobilePlatform() || current.signal.aborted || isNetworkOffline()) return false
           if (Date.now() - started >= 1000 || networkTimeoutMs - (Date.now() - started) < 700) return false
           if (cause) {
             if (cause instanceof Error && ('code' in cause && cause.code === 'authorization_failed')) return false
@@ -169,7 +178,10 @@ export function PCList({ foregroundEvents, catalogComputers = [], claimInitialRe
               results = await runProbe(left)
             }
           }
-          if (!current.signal.aborted) recordProbe(target, results)
+          if (!current.signal.aborted) {
+            recordProbe(target, results)
+            notifyTarget(target, results.length > 0 && results.every(item => item.ok))
+          }
           return results.length ? results.find(item => !item.ok)?.message : '电脑未响应'
         } catch (cause) {
           if (shouldRetry(undefined, cause)) {
@@ -178,15 +190,24 @@ export function PCList({ foregroundEvents, catalogComputers = [], claimInitialRe
               try {
                 const left = Math.max(300, networkTimeoutMs - (Date.now() - started))
                 const results = await runProbe(left)
-                if (!current.signal.aborted) recordProbe(target, results)
+                if (!current.signal.aborted) {
+                  recordProbe(target, results)
+                  notifyTarget(target, results.length > 0 && results.every(item => item.ok))
+                }
                 return results.length ? results.find(item => !item.ok)?.message : '电脑未响应'
               } catch (retryCause) {
-                if (!current.signal.aborted) recordProbe(target, [])
+                if (!current.signal.aborted) {
+                  recordProbe(target, [])
+                  notifyTarget(target, false)
+                }
                 return networkReason(retryCause)
               }
             }
           }
-          if (!current.signal.aborted) recordProbe(target, [])
+          if (!current.signal.aborted) {
+            recordProbe(target, [])
+            notifyTarget(target, false)
+          }
           return networkReason(cause)
         }
       }))
@@ -259,14 +280,14 @@ export function PCList({ foregroundEvents, catalogComputers = [], claimInitialRe
   }, [refreshOnEntry, disabled, probes, refresh, claimInitialRefresh, allowInitialRefresh])
   useEffect(() => {
     const resume = () => {
-      if (refreshOnEntry && !disabled && !testing && !refreshing && probes.length && !list.current?.closest('[inert]')) void refresh(probes, true, true, true)
+      if (refreshOnEntry && !disabled && !testing && !refreshing && probesRef.current.length && !list.current?.closest('[inert]')) void refresh(probesRef.current, true, true, true)
     }
     const offline = () => {
-      if (!refreshOnEntry || !probes.length || list.current?.closest('[inert]')) return
+      if (!refreshOnEntry || !probesRef.current.length || list.current?.closest('[inert]')) return
       controller.current?.abort()
       setTesting(null)
       setRefreshing(false)
-      for (const probe of probes) recordProbe(probe, [])
+      for (const probe of probesRef.current) recordProbe(probe, [])
       Toast.show('网络已断开')
     }
     window.addEventListener('offline', offline)
@@ -282,21 +303,11 @@ export function PCList({ foregroundEvents, catalogComputers = [], claimInitialRe
     const visibility = () => { if (document.visibilityState === 'visible') resume() }
     document.addEventListener('visibilitychange', visibility)
     return () => { cleanup(); document.removeEventListener('visibilitychange', visibility) }
-  }, [foregroundEvents, refreshOnEntry, disabled, testing, refreshing, probes, refresh, recordProbe])
-  useEffect(() => {
-    if (!refreshOnEntry || disabled || testing !== null || refreshing) return
-    const timer = setInterval(() => {
-      if (document.visibilityState !== 'visible' || isNetworkOffline()) return
-      if (list.current?.closest('[inert]') || !probesRef.current.length) return
-      if (controller.current && !controller.current.signal.aborted) return
-      void refresh(probesRef.current, true, false, true)
-    }, HOME_PROBE_INTERVAL_MS)
-    return () => clearInterval(timer)
-  }, [refreshOnEntry, disabled, testing, refreshing, refresh])
+  }, [foregroundEvents, refreshOnEntry, disabled, testing, refreshing, refresh, recordProbe])
   const pairingRefresh = useContext(PairingRefresh)
   const canRefresh = !!revisedHome && probes.length > 0 && !disabled && !refreshing && testing === null
   useImperativeHandle(pairingRefresh?.action, () => async () => {
-    if (canRefresh) await refresh(probes)
+    if (canRefresh) await refresh(probes, false, true, true)
   })
   useLayoutEffect(() => {
     pairingRefresh?.setEnabled(canRefresh)
@@ -308,7 +319,7 @@ export function PCList({ foregroundEvents, catalogComputers = [], claimInitialRe
   return <div ref={list} className={`pairing-pc-list${refreshOnEntry ? ' pairing-pc-list--compact' : ''}${pairingHome ? ' pairing-pc-list--home' : ''}`} aria-label="已配对电脑">
     {(pcs.length > 0 || catalogComputers.length > 0) && <div className="pairing-pc-list__header">
       {pairingHome ? <button type="button" className="pairing-pc-list__all" aria-expanded={!collapsed} onClick={() => setCollapsed(value => !value)}><span>全部电脑</span>{revisedHome ? (collapsed && <span aria-hidden="true" className="pairing-pc-list__chevron"><DownOutline /></span>) : <span aria-hidden="true"> {collapsed ? '▸' : '▾'}</span>}</button> : <button className="pairing-pc-list__all" disabled={disabled} onClick={() => onSelect(null)}>全部电脑</button>}
-      {probes.length > 0 && (!revisedHome || !collapsed) && <button className="pairing-pc-list__refresh" type="button" aria-label="刷新电脑状态" disabled={disabled || testing !== null || refreshing} onClick={() => void refresh(probes)}>
+      {probes.length > 0 && (!revisedHome || !collapsed) && <button className="pairing-pc-list__refresh" type="button" aria-label="刷新电脑状态" disabled={disabled || testing !== null || refreshing} onClick={() => void refresh(probes, false, true, true)}>
         {refreshing ? <span className="pc-testing"/> : refreshOnEntry ? '刷新' : <RedoOutline aria-hidden="true"/>}
       </button>}
     </div>}

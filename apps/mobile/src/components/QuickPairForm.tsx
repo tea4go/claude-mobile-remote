@@ -5,8 +5,8 @@ import { Button, Input, PullToRefresh, SpinLoading, Toast } from 'antd-mobile'
 import { parsePairingInput, parsePairingJson } from '../protocol/pairing'
 import { nativeExperience } from '../native/experience'
 import SessionIcon from './SessionIcon'
-import { findPairingPC } from '../native/pcManualPairing'
-import type { PCAddress, PCInvitation } from '../protocol/pcRemote'
+import { findPCAddress, findPairingPC } from '../native/pcManualPairing'
+import { PCRemoteConnection, PCRemoteRequestError, type PCAddress, type PCGrant, type PCInvitation } from '../protocol/pcRemote'
 import { PairingCodeDialog, PairingLoading, PairingInputDialog } from './PairingFeedback'
 import { clearRecentPairingAddresses, readRecentPairingAddresses, rememberPairingAddress, validPairingAddress } from '../native/recentPairingAddresses'
 
@@ -18,7 +18,7 @@ export function quickPairUrl(input: string): URL {
   url.pathname = '/quick-pair/v1'
   return url
 }
-export default function QuickPairForm({ heading, onPCPair, onPair, disabled = false, iosDesign = false, revisedHome = false, onDismissPCFeedback, onScan, feedback, pcFeedback, onDismissFeedback, pcList, externalFeedbackKey }: { heading?: ReactNode; onPCPair?: (invitation: PCInvitation) => void; revisedHome?: boolean; onDismissPCFeedback?: () => void; externalFeedbackKey?: string | null; pcList?: ReactNode; pcFeedback?: ReactNode; onDismissFeedback?: () => void; feedback?: ReactNode; onPair: (text: string) => void; disabled?: boolean; iosDesign?: boolean; onScan?: () => void }) {
+export default function QuickPairForm({ heading, onPCPair, pairedComputers, onPair, disabled = false, iosDesign = false, revisedHome = false, onDismissPCFeedback, onScan, feedback, pcFeedback, onDismissFeedback, pcList, externalFeedbackKey }: { heading?: ReactNode; onPCPair?: (invitation: PCInvitation | PCGrant) => void; pairedComputers?: PCGrant[]; revisedHome?: boolean; onDismissPCFeedback?: () => void; externalFeedbackKey?: string | null; pcList?: ReactNode; pcFeedback?: ReactNode; onDismissFeedback?: () => void; feedback?: ReactNode; onPair: (text: string) => void; disabled?: boolean; iosDesign?: boolean; onScan?: () => void }) {
   const [ip,setIP]=useState(''), [code,setCode]=useState(''), [phase,setPhase]=useState('idle'), [error,setError]=useState('')
   const [toast, setToast] = useState('')
   const [latest, setLatest] = useState<'local' | 'pc' | 'external'>('external')
@@ -85,6 +85,40 @@ export default function QuickPairForm({ heading, onPCPair, onPair, disabled = fa
     if (onPCPair) {
       const attempt = discovery.current
       setPhase('connecting')
+      if (pairedComputers && pairedComputers.length > 0) {
+        try {
+          const pc = await findPCAddress(ip, 'ws:', deadline)
+          if (discovery.current !== attempt) return
+          const saved = pairedComputers.find(item => item.pcId === pc.pcId)
+          if (saved) {
+            const candidate: PCGrant = { ...saved, wsUrl: pc.wsUrl }
+            try {
+              const { connection, grant: verified } = await PCRemoteConnection.connect(candidate, undefined, undefined, undefined, undefined, deadline)
+              connection.close()
+              if (discovery.current !== attempt) return
+              rememberAddress(ip)
+              setPhase('idle')
+              onPCPair(verified)
+              return
+            } catch (authCause) {
+              if (discovery.current !== attempt) return
+              if (!(authCause instanceof PCRemoteRequestError) || authCause.code !== 'authorization_failed') {
+                setPhase('idle')
+                setError(authCause instanceof Error && authCause.message.includes('超时') ? '连接超时，请检查网络' : '无法连接电脑，请检查 VPN 或电脑服务')
+                return
+              }
+              // Saved authorization was revoked or rotated; fall through to 6-digit pairing.
+            }
+          }
+        } catch {
+          if (discovery.current !== attempt) return
+          if (deadline !== undefined && Date.now() >= deadline) {
+            setPhase('idle')
+            setError('连接超时，请检查网络')
+            return
+          }
+        }
+      }
       try {
         const address = await findPairingPC(ip, deadline)
         if (discovery.current !== attempt) return

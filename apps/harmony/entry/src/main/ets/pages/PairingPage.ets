@@ -2,6 +2,7 @@ import { BuildFooter } from '../components/BuildFooter'
 import { SettingsButton } from '../components/SettingsButton'
 import { nativeLifecycle } from '../native/lifecycle'
 import type { PCGroup, PCProfile, PCProbeResult } from '../session/projectGroups'
+import type { PCInvitation } from '../protocol/pcInvitation'
 import { QuickPairForm } from './QuickPairForm'
 import type { ErrorInfo } from '../protocol/types'
 import { ConnectionStage } from '../session/model'
@@ -34,6 +35,7 @@ export struct PairingPage {
   @Prop initialEditKey: string = ''
   onInitialEditClose: () => void = () => {}
   @State private editingTest: boolean = false
+  @State private inputFocused: boolean = false
   private beganAtEdge: boolean = false
   @State manual: boolean = false
   @Prop addressHistory: Array<string> = []
@@ -41,6 +43,10 @@ export struct PairingPage {
   @Prop profiles: Array<PCProfile> = []
   onSaveComputer: (profile: PCProfile) => Promise<void> = async () => {}
   onRemoveComputer: (key: string) => void = () => {}
+  onPCProbeSuccess: (key: string, host: string) => void = () => {}
+  onPCProbeFailure: (key: string) => void = () => {}
+  @Prop savedComputers: Array<PCInvitation> = []
+  onOpenPairedPC: (grant: PCInvitation) => void = () => {}
   @Link pcProbes: PCProbeResult[]
   @Link pendingPCs: string[]
   @Prop computers: Array<PCGroup> = []
@@ -86,11 +92,11 @@ export struct PairingPage {
       }.width('100%').height(56).padding({ left: 16, right: 16 }).alignItems(VerticalAlign.Center)
       }
         Column({ space: 8 }) {
-          QuickPairForm({ initialEditKey: this.initialEditKey, onInitialEditClose: this.onInitialEditClose, accountAuthorized: this.accountAuthorized, onRequireAccount: this.onRequireAccount, pcProbes: $pcProbes, pendingPCs: $pendingPCs, editOpen: $editOpen, editTesting: $editingTest, pairingError: this.lastError === null ? '' : buildPairingHint(this.connection, this.lastError), addressHistory: this.addressHistory, onHistoryChange: this.onHistoryChange, profiles: this.profiles, onSaveComputer: this.onSaveComputer, onRemoveComputer: this.onRemoveComputer, computers: this.computers, selectedPC: this.selectedPC, onSelectPC: this.onSelectPC, projectCwd: this.projectCwd, projectPC: this.projectPC, onHome: this.onHome, disabled: !this.nativeReady || this.scanning || this.connecting() || this.saving,
+          QuickPairForm({ initialEditKey: this.initialEditKey, onInitialEditClose: this.onInitialEditClose, accountAuthorized: this.accountAuthorized, onRequireAccount: this.onRequireAccount, pcProbes: $pcProbes, pendingPCs: $pendingPCs, editOpen: $editOpen, editTesting: $editingTest, inputFocused: $inputFocused, pairingError: this.lastError === null ? '' : buildPairingHint(this.connection, this.lastError), addressHistory: this.addressHistory, onHistoryChange: this.onHistoryChange, profiles: this.profiles, onSaveComputer: this.onSaveComputer, onRemoveComputer: this.onRemoveComputer, onPCProbeSuccess: this.onPCProbeSuccess, onPCProbeFailure: this.onPCProbeFailure, savedComputers: this.savedComputers, onOpenPairedPC: this.onOpenPairedPC, computers: this.computers, selectedPC: this.selectedPC, onSelectPC: this.onSelectPC, projectCwd: this.projectCwd, projectPC: this.projectPC, onHome: this.onHome, disabled: !this.nativeReady || this.scanning || this.connecting() || this.saving,
             onPair: (text: string, manual?: boolean) => { this.onPairingInputChange(text); this.onConnect(manual) }, onScan: () => this.onScan(), onDebugActionsTop: this.onDebugActionsTop })
         }.padding({ left: this.editOpen ? 0 : 16, right: this.editOpen ? 0 : 16,
           top: 0, bottom: this.editOpen ? 0 : 1 }).width('100%').layoutWeight(1).alignItems(HorizontalAlign.Start)
-      if (!this.editOpen) { BuildFooter() }
+      if (!this.editOpen && !this.inputFocused) { BuildFooter() }
     }.width('100%').height('100%').backgroundColor(PAGE_BACKGROUND)
     if (this.editingTest) {
       Stack({ alignContent: Alignment.Center }) {

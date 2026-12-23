@@ -66,6 +66,8 @@ interface Request {
   token?: string
   deviceId?: string
   deviceName?: string
+  devicePlatform?: string
+  applicationHeartbeat?: boolean
   pcId?: string
   code?: string
   sessionId?: string
@@ -357,6 +359,20 @@ export struct PCCatalogPage {
   }
   private heartbeatTimer: number = -1
   private backoffTimer: number = -1
+  private reconnectAttempt: number = 0
+  private scheduleReconnect(): void {
+    if (!this.mounted || !nativeLifecycle.foreground || isNetworkOffline() || this.socket || this.backoffTimer >= 0) return
+    const target = this.grant ?? this.invitation
+    if (!target.token) return
+    const delay = Math.min(30000, 1000 * Math.pow(2, Math.min(this.reconnectAttempt, 5)))
+    this.reconnectAttempt++
+    this.backoffTimer = setTimeout(() => {
+      this.backoffTimer = -1
+      if (this.mounted && nativeLifecycle.foreground && !isNetworkOffline() && !this.socket) {
+        this.connect(Date.now() + WAKE_TIMEOUT_MS, true)
+      }
+    }, delay)
+  }
   aboutToAppear(): void {
     this.mounted = true
     this.catalogTimer = setInterval(() => {
@@ -377,6 +393,7 @@ export struct PCCatalogPage {
     nativeLifecycle.pcBack = () => { if (this.choosingDirectory) { this.leavePicker(); return true }; if (!this.selected) return false; this.back(); return true }
     this.unsubscribeLifecycle = nativeLifecycle.subscribe(() => {
       if (nativeLifecycle.foreground) {
+        this.reconnectAttempt = 0
         const deadline = Date.now() + WAKE_TIMEOUT_MS
         if (!this.socket) this.connect(deadline, true)
         else if (this.ready) void this.checkConnection(deadline, true)
@@ -522,6 +539,7 @@ export struct PCCatalogPage {
       })
       this.reportConnection(reason)
       this.stop()
+      this.scheduleReconnect()
     }
     this.retry = setTimeout(() => failed(isNetworkOffline() ? OFFLINE_MESSAGE : TIMEOUT_MESSAGE, 'connect_timeout'), limit)
     socket.on('error', (error: BusinessError) => {
@@ -582,7 +600,10 @@ export struct PCCatalogPage {
     const req = this.request(pc.token ? 'auth' : 'pair')
     req.watchCatalog = true
     req.pcId = pc.pcId
-    if (pc.token) { req.token = pc.token; req.deviceId = pc.deviceId } else { req.code = pc.code; req.deviceName = deviceInfo.marketName || deviceInfo.productModel || 'HarmonyOS' }
+    req.deviceName = deviceInfo.marketName || deviceInfo.productModel || 'HarmonyOS'
+    req.devicePlatform = 'harmony'
+    req.applicationHeartbeat = true
+    if (pc.token) { req.token = pc.token; req.deviceId = pc.deviceId } else { req.code = pc.code }
     let data: Payload | undefined
     try {
       data = (JSON.parse(await this.send(req)) as Reply).data
@@ -597,6 +618,7 @@ export struct PCCatalogPage {
       throw new Error((cause as Error).message)
     }
     if (socket !== this.socket) return
+    this.reconnectAttempt = 0
     const pcOS = typeof data?.pcOS === 'string' && data.pcOS.length > 0 ? data.pcOS : (pc.pcOS ?? '')
     if (reuse) {
       const updated: PCInvitation = { version: 1, scope: 'pc', pcId: pc.pcId, deviceId: pc.deviceId, token: pc.token, wsUrl: this.invitation.wsUrl, pcName: data?.pcName || pc.pcName, pcOS, code: '', expiresAt: '' }

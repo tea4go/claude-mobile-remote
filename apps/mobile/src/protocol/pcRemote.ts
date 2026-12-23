@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core'
 import { describeNetworkError, isNetworkOffline, networkLimit, remaining } from './networkBudget'
 import { nativeExperience } from '../native/experience'
 import { recordConnection, registerPCConnection, type ConnectionDetails } from '../debug/log'
@@ -119,8 +120,9 @@ export class PCRemoteConnection {
   private directoryBrowsing = false
 
   get canBrowseDirectories() { return this.directoryBrowsing }
+  get connected() { return this.socket.readyState === 1 }
   private readonly socket: WebSocket
-  private readonly onEvent?: (sessionId: string, data: unknown) => void
+  private onEvent?: (sessionId: string, data: unknown) => void
 
   private readonly target: string
   private readonly connectionId: number
@@ -176,6 +178,7 @@ export class PCRemoteConnection {
     onCatalogChanged?: () => void,
     onAuthenticating?: () => void,
     deadline?: number,
+    applicationHeartbeat = false,
   ): Promise<{ connection: PCRemoteConnection; grant: PCGrant }> {
     const wait = deadline === undefined ? pcProbeLimit() : remaining(deadline, 3000)
     const { pcId, wsUrl } = credential
@@ -226,15 +229,16 @@ export class PCRemoteConnection {
           onAuthenticating?.()
           connection.log('socket_open', 'socket', '已连接电脑，正在验证', started, { readyState: socket.readyState, online: !isNetworkOffline() })
           const auth = async () => {
+            const deviceName = nativeExperience ? (await nativeExperience.deviceName?.().then(value => value.name).catch(() => '') || '移动设备') : '浏览器'
+            const devicePlatform = Capacitor.getPlatform()
             if ('token' in credential) {
-              const reply = object(await connection.send({ type: 'auth', pcId, watchCatalog: onCatalogChanged ? true : undefined, deviceId: credential.deviceId, token: credential.token }, 'auth', deadline === undefined ? pcProbeLimit() : remaining(deadline, 3000)))
+              const reply = object(await connection.send({ type: 'auth', pcId, watchCatalog: onCatalogChanged ? true : undefined, deviceId: credential.deviceId, token: credential.token, deviceName, devicePlatform, ...(applicationHeartbeat ? { applicationHeartbeat: true } : {}) }, 'auth', deadline === undefined ? pcProbeLimit() : remaining(deadline, 3000)))
               connection.modelServices = reply?.modelServices === true
               connection.directoryBrowsing = reply?.directoryBrowsing === true
               const pcName = readPCName(reply?.pcName)
               return { ...credential, ...(pcName ? { pcName } : {}), ...(typeof reply?.pcOS === "string" ? { pcOS: reply.pcOS } : {}) }
             }
-            const deviceName = nativeExperience ? (await nativeExperience.deviceName?.().then(value => value.name).catch(() => '') || '移动设备') : '浏览器'
-            const reply = object(await connection.send({ type: 'pair', pcId, watchCatalog: onCatalogChanged ? true : undefined, code: credential.code, deviceName }, 'pair', deadline === undefined ? pcProbeLimit() : remaining(deadline, 3000)))
+            const reply = object(await connection.send({ type: 'pair', pcId, watchCatalog: onCatalogChanged ? true : undefined, code: credential.code, deviceName, devicePlatform, ...(applicationHeartbeat ? { applicationHeartbeat: true } : {}) }, 'pair', deadline === undefined ? pcProbeLimit() : remaining(deadline, 3000)))
             if (typeof reply?.deviceId !== 'string' || !reply.deviceId ||
                 typeof reply.token !== 'string' || !reply.token) throw new Error('电脑授权响应无效')
             connection.modelServices = reply.modelServices === true
@@ -255,6 +259,11 @@ export class PCRemoteConnection {
     }
   }
 
+  setHandlers(onEvent?: (sessionId: string, data: unknown) => void, onCatalogChanged?: () => void): void {
+    this.onEvent = onEvent
+    this.onCatalogChanged = onCatalogChanged
+  }
+
   request(request: PCRequest, requestId = String(++this.nextRequest), timeoutMs = request.type === 'catalog' ? pcProbeLimit() : request.type === 'suggest_title' ? 50000 : 15000, exactTimeout = false): Promise<unknown> {
     return this.send(request, requestId, exactTimeout ? timeoutMs : networkLimit(timeoutMs))
   }
@@ -270,6 +279,10 @@ export class PCRemoteConnection {
   }
 
   onDisconnect(callback: () => void): void {
+    if (this.socket.readyState >= 2) {
+      queueMicrotask(callback)
+      return
+    }
     this.socket.addEventListener('close', callback, { once: true })
   }
 

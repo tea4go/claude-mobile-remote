@@ -456,16 +456,131 @@ test('PC scan waits for authentication and initial catalog, reuses grants, and r
   assert.equal(reused.grant.deviceId, 'old-device')
   assert.equal(reused.directories.length, 1)
   assert.deepEqual(requests.map(req => req.type), ['auth', 'catalog'])
+  assert.equal(requests[0].deviceName, 'Phone')
+  assert.equal(requests[0].devicePlatform, 'harmony')
   mode = 'fallback'; requests = []
   const paired = await pairPC(invitation, saved)
   assert.equal(paired.grant.deviceId, 'new-device')
   assert.equal(paired.directories.length, 1)
   assert.deepEqual(requests.map(req => req.type), ['auth', 'pair', 'catalog'])
+  assert.equal(requests[1].deviceName, 'Phone')
+  assert.equal(requests[1].devicePlatform, 'harmony')
   mode = 'catalog_error'; requests = []
   await assert.rejects(pairPC(invitation, saved), /无法读取电脑目录/)
   mode = 'offline'
   await assert.rejects(pairPC(invitation), /无法连接电脑/)
   assert.equal(closed, 5)
+})
+
+test('home PC connections authenticate, heartbeat, report disconnect and reconnect within budget', async () => {
+  const sockets = [], requests = [], statuses = []
+  const socketFactory = () => {
+    const listeners = {}
+    const socket = {
+      on(name, callback) { listeners[name] = callback },
+      async connect() { queueMicrotask(() => listeners.open(null, {})); return true },
+      async send(raw) {
+        const request = JSON.parse(raw); requests.push(request)
+        queueMicrotask(() => listeners.message(null, JSON.stringify({ version: 1, requestId: request.requestId,
+          error: request.type === 'ping' ? 'unknown_request' : undefined, data: request.type === 'auth' ? { pcName: 'Desktop', pcOS: 'macOS' } : undefined })))
+        return true
+      },
+      async close() { return true },
+      disconnect() { listeners.close(null, { code: 1006, reason: '' }) },
+    }
+    sockets.push(socket)
+    return socket
+  }
+  const { PCHomeConnectionManager } = loader({
+    '@kit.BasicServicesKit': { deviceInfo: { marketName: 'Phone' } },
+    '@kit.NetworkKit': { webSocket: { createWebSocket: socketFactory } },
+  })('native/pcConnection')
+  const grant = { version: 1, scope: 'pc', pcId: 'pc', wsUrl: 'ws://pc.test/pc', code: '', expiresAt: '', deviceId: 'device', token: 'token' }
+  const manager = new PCHomeConnectionManager((pcId, connected) => statuses.push([pcId, connected]))
+  manager.sync([grant], true)
+  assert.equal(sockets.length, 0)
+  manager.probeSucceeded('pc')
+  await new Promise(resolve => setTimeout(resolve, 10))
+  assert.deepEqual(requests[0], { version: 1, type: 'auth', requestId: requests[0].requestId, pcId: 'pc', deviceId: 'device', token: 'token', deviceName: 'Phone', devicePlatform: 'harmony', applicationHeartbeat: true })
+  assert.deepEqual(statuses.at(-1), ['pc', true])
+  await manager.entries.get('pc').connection.ping()
+  assert.equal(requests.at(-1).type, 'ping')
+  sockets[0].disconnect()
+  assert.deepEqual(statuses.at(-1), ['pc', false])
+  await new Promise(resolve => setTimeout(resolve, 1040))
+  assert.equal(sockets.length, 2)
+  assert.deepEqual(statuses.at(-1), ['pc', true])
+  sockets[1].disconnect()
+  await new Promise(resolve => setTimeout(resolve, 1040))
+  assert.equal(sockets.length, 3)
+  assert.deepEqual(statuses.at(-1), ['pc', true])
+  manager.sync([grant], false)
+  assert.deepEqual(statuses.at(-1), ['pc', false])
+  manager.sync([grant], true)
+  await new Promise(resolve => setTimeout(resolve, 10))
+  assert.equal(sockets.length, 3)
+  manager.probeSucceeded('pc')
+  await new Promise(resolve => setTimeout(resolve, 10))
+  assert.equal(sockets.length, 4)
+  manager.close()
+})
+
+test('home PC connection cancellation prevents retry after removal or catalog handoff', async () => {
+  const sockets = [], statuses = []
+  const socketFactory = () => {
+    const listeners = {}
+    const socket = {
+      on(name, callback) { listeners[name] = callback },
+      async connect() { queueMicrotask(() => listeners.open(null, {})); return true },
+      async send(raw) { const request = JSON.parse(raw); queueMicrotask(() => listeners.message(null, JSON.stringify({ version: 1, requestId: request.requestId, data: {} }))); return true },
+      async close() { return true },
+      disconnect() { listeners.close(null, { code: 1006, reason: '' }) },
+    }
+    sockets.push(socket); return socket
+  }
+  const { PCHomeConnectionManager } = loader({
+    '@kit.BasicServicesKit': { deviceInfo: { productModel: 'Tablet' } },
+    '@kit.NetworkKit': { webSocket: { createWebSocket: socketFactory } },
+  })('native/pcConnection')
+  const grant = { version: 1, scope: 'pc', pcId: 'pc', wsUrl: 'ws://pc.test/pc', code: '', expiresAt: '', deviceId: 'device', token: 'token' }
+  const manager = new PCHomeConnectionManager((pcId, connected) => statuses.push([pcId, connected]))
+  manager.sync([grant], true)
+  assert.equal(sockets.length, 0)
+  manager.suspend('pc')
+  manager.probeSucceeded('pc')
+  await new Promise(resolve => setTimeout(resolve, 10))
+  assert.equal(sockets.length, 0)
+  manager.resume('pc')
+  await new Promise(resolve => setTimeout(resolve, 10))
+  assert.equal(sockets.length, 1)
+  manager.suspend('pc')
+  assert.deepEqual(statuses.at(-1), ['pc', false])
+  sockets[0].disconnect()
+  await new Promise(resolve => setTimeout(resolve, 1040))
+  assert.equal(sockets.length, 1)
+  manager.resume('pc')
+  await new Promise(resolve => setTimeout(resolve, 10))
+  assert.equal(sockets.length, 2)
+  manager.remove('pc')
+  await new Promise(resolve => setTimeout(resolve, 1040))
+  assert.equal(sockets.length, 2)
+  manager.close()
+})
+
+test('AppShell owns probe-gated home PC connections across lifecycle and catalog navigation', () => {
+  const shellSource = fs.readFileSync(path.join(root, 'pages/AppShell.ets'), 'utf8')
+  const pairingSource = fs.readFileSync(path.join(root, 'pages/PairingPage.ets'), 'utf8')
+  assert.match(pairingSource, /onPCProbeSuccess: this\.onPCProbeSuccess/)
+  assert.match(shellSource, /private homeConnections: PCHomeConnectionManager/)
+  assert.match(shellSource, /const homeVisible = this\.view === 'pairing' && !this\.demoOpen && !this\.demoOpening/)
+  assert.match(shellSource, /this\.homeConnections\.sync\(this\.pcComputers, this\.alive && this\.nativeReady && this\.foreground && \(homeVisible \|\| this\.pcPair !== null\)\)/)
+  assert.match(shellSource, /this\.homeConnections\.sync\(this\.pcComputers, false\)/)
+  assert.match(shellSource, /onPCProbeSuccess: \(pcId: string, _host: string\) => \{ if \(this\.pcComputers\.some[\s\S]*?this\.homeConnections\.probeSucceeded\(pcId\)/)
+  assert.match(shellSource, /this\.homeConnections\.suspend\(pc\.pcId\); this\.pcPair = target/)
+  assert.match(shellSource, /if \(pcId\) this\.homeConnections\.resume\(pcId\)/)
+  assert.match(shellSource, /this\.homeConnections\.remove\(key\)/)
+  assert.match(shellSource, /this\.pcComputers = await this\.storage\.saveComputer\(updated\)[\s\S]*?this\.syncHomeConnections\(\)/)
+  assert.match(shellSource, /this\.homeConnections\.close\(\)/)
 })
 
 // Run the production page's event handlers with native services replaced.
@@ -480,6 +595,7 @@ function pcPageForTest() {
   const module = { exports: {} }, load = loader()
   vm.runInThisContext('(function(require,module,exports,Scroller){ const NavPathStack = class { pushPathByName() {} pop() {} clear() {} }; const CustomDialogController = class { open() {} close() {} };' + output.outputText + '\n})', { filename })(id => {
     if (id === '../native/speech') return { SpeechDraft: class {} }
+    if (id === '@kit.BasicServicesKit') return { deviceInfo: { marketName: 'Test phone' } }
     if (id.startsWith('../components/') || id.startsWith('@kit.') || id === './SessionPage') return {}
     return load(id.slice(3))
   }, module, module.exports, class {})
@@ -856,11 +972,13 @@ test('PC foreground and manual reconnect rebuild the socket catalog before histo
   page.send = async req => {
     requests.push(req.type)
     if (req.type === 'catalog') await new Promise(resolve => { release = resolve })
+    if (req.type === 'subscribe') return JSON.stringify({ data: { sessionId: 'session', seq: 1, sessionStatus: 'ready', sessionError: null, queueDepth: 0, queuedRequests: null, turn: { requestId: '', status: 'idle', source: '', message: '', pendingAction: null, error: null } } })
+    if (req.type === 'history') return JSON.stringify({ data: { messages: [], before: '' } })
     return JSON.stringify({ data: { directories: [{ path: '/work', sessions: [{ sessionId: 'session' }] }] } })
   }
   page.connect = () => { page.socket = { async close() {} }; connected = page.authenticate(page.socket) }
   page.aboutToAppear()
-  t.after(() => { clearInterval(page.catalogTimer); page.unsubscribeLifecycle() })
+  t.after(() => { if (release) release(); page.stop(); page.unsubscribeLifecycle() })
   await new Promise(resolve => setImmediate(resolve))
   for (const action of ['initial', 'foreground', 'manual']) {
     if (action === 'foreground') {
@@ -928,6 +1046,7 @@ test('home probes start together, stay silent on success, and report failure on 
   const { TIMEOUT_MESSAGE, OFFLINE_MESSAGE, networkToast } = loader()('protocol/networkTimeout')
   const calls = []
   const messages = []
+  const probeSuccesses = []
   const home = vm.runInNewContext(js + '\nnew Home()', {
     promptAction: { showToast: ({ message }) => messages.push(message) },
     setTimeout, clearTimeout, LIST_REFRESH_MS: 1500, NETWORK_TIMEOUT_MS: 1500, TIMEOUT_MESSAGE, OFFLINE_MESSAGE,
@@ -936,6 +1055,7 @@ test('home probes start together, stay silent on success, and report failure on 
     lookupPC: host => new Promise((resolve, reject) => calls.push({ resolve: () => resolve({ pcId: host }), reject }))
   })
   home.computerHost = pc => pc.key
+  home.onPCProbeSuccess = (key, host) => probeSuccesses.push([key, host])
   home.refreshGeneration = 0
   home.probePending = []
   home.pendingPCs = []
@@ -951,6 +1071,7 @@ test('home probes start together, stay silent on success, and report failure on 
   calls[2].resolve(); await Promise.resolve()
   assert.equal(home.refreshing, false)
   assert.equal(home.pcProbes.length, 2)
+  assert.deepEqual(probeSuccesses, [['b', 'b'], ['a', 'a']])
   assert.equal(messages.length, 0, 'successful refresh must be silent')
   home.refreshComputers()
   calls[4].resolve(); await Promise.resolve()
@@ -1196,7 +1317,7 @@ test('openDetail subscribes before history and wake check hands off stalled sock
   assert.deepEqual(page.toasts, [])
 })
 
-test('Harmony 12-17 parity: single-select auto-advance, right-aligned AI disclaimer in footer, silent model preload, and 5s home polling', () => {
+test('Harmony 12-17 parity: single-select auto-advance, right-aligned AI disclaimer, silent model preload, and event-driven home probes', () => {
   const pendingSource = fs.readFileSync(path.join(root, 'components/PendingSummary.ets'), 'utf8')
   const listSource = fs.readFileSync(path.join(root, 'components/MessageList.ets'), 'utf8')
   const sessionSource = fs.readFileSync(path.join(root, 'pages/SessionPage.ets'), 'utf8')
@@ -1208,8 +1329,11 @@ test('Harmony 12-17 parity: single-select auto-advance, right-aligned AI disclai
   assert.match(listSource, /Text\(this\.replyModelDetails\(message\)\)[\s\S]*?\.flexShrink\(1\)/)
   assert.match(listSource, /this\.messageTime\(message\.messageAt\)[\s\S]*?\.flexShrink\(0\)/)
   assert.match(sessionSource, /if \(this\.modelsOpen\) promptAction\.showToast/)
-  assert.match(pairSource, /const HOME_POLL_INTERVAL_MS = 5000/)
-  assert.match(pairSource, /this\.refreshComputers\(false, true\)/)
+  assert.doesNotMatch(pairSource, /HOME_POLL_INTERVAL_MS|pollTimer|this\.refreshComputers\(false, true\)/)
+  assert.match(pairSource, /\.onAppear\(\(\) => this\.refreshOnEntry\(\)\)/)
+  assert.match(pairSource, /else this\.refreshOnEntry\(\)/)
+  assert.match(pairSource, /onRefreshing\(\(\) =>/)
+  assert.match(pairSource, /if \(reachable\) this\.onPCProbeSuccess\(computer\.key, host\)/)
 })
 
 test('decodePCSnapshot tolerates long sessionTitle, multiline titleSummary, and extra host fields like iOS', () => {

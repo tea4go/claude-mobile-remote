@@ -5,7 +5,7 @@ export const WAKE_PROBE_TIMEOUT_MS: number = 600
 // 已连接后的数据读取（会话历史、向上翻页、工具详情）独立超时，不与短建连预算互相挤压。
 export const HISTORY_TIMEOUT_MS: number = 8000
 // 前台空闲心跳保活周期（与服务端 25s Ping 对齐）。
-export const HEARTBEAT_INTERVAL_MS: number = 25000
+export const HEARTBEAT_INTERVAL_MS: number = 5000
 export const LIST_REFRESH_MS: number = NETWORK_TIMEOUT_MS
 export const TIMEOUT_MESSAGE: string = '连接超时，请检查网络、VPN 或电脑服务'
 export const OFFLINE_MESSAGE: string = '手机网络未连接，请检查 Wi-Fi 或移动网络'

@@ -5,7 +5,7 @@ import { PCInvitation } from '../protocol/pcInvitation'
 import { PCProject } from '../session/pcCatalog'
 import { debugLog, LogCode } from '../debug/log'
 
-interface PairRequest { version: number; type: string; requestId: string; pcId?: string; deviceId?: string; token?: string; code?: string; deviceName?: string; created?: string[] }
+interface PairRequest { version: number; type: string; requestId: string; pcId?: string; deviceId?: string; token?: string; code?: string; deviceName?: string; devicePlatform?: string; created?: string[] }
 interface PairData { deviceId?: string; token?: string; pcName?: string; pcOS?: string; directories?: PCProject[] }
 interface PairReply { version: number; requestId: string; error?: string; data?: PairData }
 export interface PairPCResult { grant: PCInvitation; directories: PCProject[] }
@@ -46,9 +46,9 @@ export async function pairPC(invitation: PCInvitation, saved?: PCInvitation, dea
       const sendAuth = (): void => {
         phase = reuse ? 'auth' : 'pair'
         pending = 'pair-' + Date.now() + '-' + (++sequence)
-        const request: PairRequest = { version: 1, type: reuse ? 'auth' : 'pair', requestId: pending, pcId: invitation.pcId }
+        const request: PairRequest = { version: 1, type: reuse ? 'auth' : 'pair', requestId: pending, pcId: invitation.pcId, deviceName: deviceInfo.marketName || deviceInfo.productModel || 'HarmonyOS', devicePlatform: 'harmony' }
         if (reuse && saved) { request.deviceId = saved.deviceId; request.token = saved.token }
-        else { request.code = invitation.code; request.deviceName = deviceInfo.marketName || deviceInfo.productModel || 'HarmonyOS' }
+        else { request.code = invitation.code }
         socket.send(JSON.stringify(request)).then((sent: boolean) => {
           if (!sent) fail('无法连接电脑，请检查 VPN 或电脑服务', 'socket_error', '发送配对请求返回 false')
         }).catch(() => fail('无法连接电脑，请检查 VPN 或电脑服务', 'socket_error', '发送配对请求异常'))

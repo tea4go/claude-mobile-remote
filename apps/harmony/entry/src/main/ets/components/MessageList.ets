@@ -169,6 +169,8 @@ export struct MessageList {
   private restoringAnchor: boolean = false
   private followTimer: number = -1
 
+  @State private copiedKey: string = ''
+  private copyResetTimer: number = -1
   aboutToAppear(): void {
     this.mounted = true
     this.messagesChanged()
@@ -177,6 +179,8 @@ export struct MessageList {
   aboutToDisappear(): void {
     this.mounted = false
     clearTimeout(this.followTimer)
+    clearTimeout(this.copyResetTimer)
+    this.copyResetTimer = -1
     messageSelection.close()
     if (nativeLifecycle.messageBack === this.backHandler) nativeLifecycle.messageBack = null
   }
@@ -376,10 +380,20 @@ export struct MessageList {
   }
 
   @Builder
-  private copyButton(text: string, align: 'start' | 'end' = 'start') {
-    Image($r('app.media.copy')).width(24).height(28)
+  private copyButton(key: string, text: string, align: 'start' | 'end' = 'start') {
+    Image(this.copiedKey === key ? $r('app.media.copy_check') : $r('app.media.copy')).width(24).height(28)
       .padding(align === 'start' ? { left: 0, right: 6, top: 5, bottom: 5 } : { left: 6, right: 0, top: 5, bottom: 5 })
-      .accessibilityText('复制').onClick(() => { void copyVisibleText(text) })
+      .accessibilityText('复制').onClick(() => {
+        void copyVisibleText(text).then((ok: boolean) => {
+          if (!ok || !this.mounted) return
+          clearTimeout(this.copyResetTimer)
+          this.copiedKey = key
+          this.copyResetTimer = setTimeout(() => {
+            if (this.copiedKey === key) this.copiedKey = ''
+            this.copyResetTimer = -1
+          }, 1800)
+        })
+      })
   }
 
   @Builder
@@ -387,7 +401,7 @@ export struct MessageList {
     Column({ space: 2 }) {
       Text('内容均由AI生成，仅供参考').fontSize(fontCaption(this.baseFont)).fontColor($r('app.color.text_secondary')).maxLines(1).flexShrink(0).opacity(0.72)
       Row({ space: 0 }) {
-        if (message.text) { this.copyButton(message.text, 'start') }
+        if (message.text) { this.copyButton('claude:' + message.requestId + ':' + message.messageAt, message.text, 'start') }
         Row({ space: 0 }) {
           if (this.replyModelDetails(message).length > 0) {
             Text(this.replyModelDetails(message)).fontSize(fontCaption(this.baseFont)).fontColor($r('app.color.text_secondary')).maxLines(1)
@@ -498,7 +512,7 @@ export struct MessageList {
                   .borderRadius({ topLeft: 28, topRight: 28, bottomLeft: 28, bottomRight: 0 }).clip(true)
                 Row({ space: 0 }) {
                   Text(this.messageTime(message.messageAt)).fontSize(fontCaption(this.baseFont)).fontColor($r('app.color.text_secondary'))
-                  if (message.text) { this.copyButton(inputDisplayText(message.text), 'end') }
+                  if (message.text) { this.copyButton('input:' + message.requestId + ':' + message.messageAt, inputDisplayText(message.text), 'end') }
                 }.alignItems(VerticalAlign.Center)
                 if (inputStatusLabel(message, this.connected).length > 0) {
                   Text(inputStatusLabel(message, this.connected)).fontSize(fontCaption(this.baseFont)).fontColor($r('app.color.text_secondary')).width('100%').textAlign(TextAlign.End)
@@ -613,6 +627,8 @@ struct ToolDetailContent {
   private generation: number = 0
   private detailKey: string = ''
 
+  @State private copiedKey: string = ''
+  private copyResetTimer: number = -1
   aboutToAppear(): void { this.syncDetail() }
   aboutToDisappear(): void { this.generation += 1 }
 

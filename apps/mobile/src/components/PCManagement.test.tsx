@@ -407,43 +407,29 @@ test('iOS 首页批量探测只要有任意一台成功就不弹错误 Toast，�
   }
 })
 
-test('停留首页时定时静默轮询走轻量 ping 感知 PC 断开与恢复，不触发重探活、不弹 Toast 且进入下级页面（inert）后停止轮询', async () => {
+test('首页初次和手动刷新使用轻量 HTTP，不再定时轮询，并报告成功目标', async () => {
   vi.useFakeTimers()
   const os = vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('ios')
-  const toast = vi.spyOn(Toast, 'show')
   const fullProbe = vi.fn().mockResolvedValue([{ sessionId: '', ok: true, port: '8766', token: '', message: '电脑连接成功' }])
-  const lightPing = vi.fn()
-    .mockResolvedValueOnce([{ sessionId: '', ok: true, port: '8766', token: '', message: '电脑服务在线' }])
-    .mockResolvedValueOnce([{ sessionId: '', ok: false, port: '8766', token: '', message: '无法连接电脑服务' }])
-    .mockResolvedValueOnce([{ sessionId: '', ok: true, port: '8766', token: '', message: '电脑服务在线' }])
+  const lightPing = vi.fn().mockResolvedValue([{ sessionId: '', ok: true, port: '8766', token: '', message: '电脑服务在线' }])
+  const onProbeSuccess = vi.fn()
   try {
-    const view = render(<div data-testid="home-wrapper"><PCList revisedHome pairingHome refreshOnEntry sessions={[]}
+    render(<PCList revisedHome pairingHome refreshOnEntry sessions={[]}
       catalogComputers={[
         { id: 'home-pc', name: 'Office Mac', address: '192.0.2.1', directories: [], open: vi.fn(), test: fullProbe, ping: lightPing },
       ]}
-      onSelect={vi.fn()} onEdit={vi.fn()} onRemove={vi.fn()} onTest={vi.fn()} /></div>)
+      onProbeSuccess={onProbeSuccess} onSelect={vi.fn()} onEdit={vi.fn()} onRemove={vi.fn()} onTest={vi.fn()} />)
     await act(() => vi.advanceTimersByTimeAsync(0))
     expect(fullProbe).not.toHaveBeenCalled()
     expect(lightPing).toHaveBeenCalledTimes(1)
-    const icon = () => document.querySelector('.pairing-pc-item__select > span') as HTMLElement
-    expect(icon().style.color).toBe('rgb(49, 165, 119)')
-    // PC 断开远程服务后，5 秒轮询走轻量 ping 自动静默更新为未连接且不弹 Toast
-    await act(() => vi.advanceTimersByTimeAsync(5000))
-    expect(fullProbe).not.toHaveBeenCalled()
+    expect(onProbeSuccess).toHaveBeenCalledWith('catalog:home-pc')
+    await act(() => vi.advanceTimersByTimeAsync(15000))
+    expect(lightPing).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: '刷新电脑状态' }))
+    await act(() => vi.advanceTimersByTimeAsync(0))
     expect(lightPing).toHaveBeenCalledTimes(2)
-    expect(icon().style.color).toBe('rgb(215, 53, 62)')
-    expect(toast).not.toHaveBeenCalled()
-    // PC 恢复远程服务后，下一轮 5 秒轻量 ping 自动恢复在线
-    await act(() => vi.advanceTimersByTimeAsync(5000))
-    expect(lightPing).toHaveBeenCalledTimes(3)
-    expect(icon().style.color).toBe('rgb(49, 165, 119)')
-    // 进入下级页面后首页处于 inert 状态，停止轮询
-    view.getByTestId('home-wrapper').setAttribute('inert', '')
-    await act(() => vi.advanceTimersByTimeAsync(10000))
-    expect(lightPing).toHaveBeenCalledTimes(3)
+    expect(fullProbe).not.toHaveBeenCalled()
   } finally {
-    Toast.clear()
-    toast.mockRestore()
     os.mockRestore()
     vi.useRealTimers()
   }

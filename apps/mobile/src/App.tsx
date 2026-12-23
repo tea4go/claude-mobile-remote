@@ -27,6 +27,7 @@ import ProjectSessionList, { type SessionListItem } from './components/ProjectSe
 import { PCList, PCEditor, PCConnectionFeedback, type PCFeedback, type TestPC } from './components/PCManagement'
 import { readPCProfiles, writePCProfiles, replacePCIP, type PCProfiles } from './native/pcProfiles'
 import { pingPCService, testPCConnection } from './session/pcConnectionTest'
+import { PCPresenceCoordinator } from './session/pcPresence'
 import { listRefreshMessage, listRefreshSummary, waitForListRefresh } from './session/listRefresh'
 import { type PCProbeResults, groupPCs, pcIP } from './components/pcGroups'
 import { LeftOutline, RightOutline } from 'antd-mobile-icons'
@@ -190,6 +191,11 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
     }).catch(() => {})
     return () => { active = false }
   }, [isNativeMobile])
+  useEffect(() => {
+    presence.current?.reconcile(pairedComputers)
+  }, [pairedComputers])
+  useEffect(() => () => presence.current?.dispose(), [])
+
   const fullBuildLabel = buildInfo && `版本 ${buildInfo.version} · 构建号 ${buildInfo.build} · 构建时间 ${buildInfo.time}`
   const buildFooter = buildInfo && <small className="mobile-build-footer">
     {pairingHome ? `版本 ${buildInfo.version} · 构建时间 ${buildInfo.time}` : fullBuildLabel}
@@ -198,6 +204,15 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
   const [profilesReady, setProfilesReady] = useState(false)
   const [editingPC, setEditingPC] = useState<string | null>(null)
   const [pcProbeResults, setPCProbeResults] = useState<PCProbeResults>({})
+  const presence = useRef<PCPresenceCoordinator | null>(null)
+  if (!presence.current) presence.current = new PCPresenceCoordinator((pcId, grant, state) => {
+    if (state === 'connecting') return
+    const key = `catalog:${pcId}`
+    const ip = new URL(grant.wsUrl).hostname
+    const ok = state === 'online'
+    setPCProbeResults(previous => previous[key]?.ip === ip && previous[key]?.ok === ok
+      ? previous : { ...previous, [key]: { ip, ok } })
+  })
   const [pcFeedback, setPCFeedback] = useState<PCFeedback | null>(null)
   const profilesRef = useRef(pcProfiles)
   profilesRef.current = pcProfiles
@@ -582,7 +597,10 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
       }
       runtime.refreshConnectionStates()
     })
-    return dispose
+    const disposeBackground = native.appState.onBackground?.(() => {
+      foregroundEvents.dispatchEvent(new Event('pause'))
+    })
+    return () => { dispose(); disposeBackground?.() }
   }, [appStore, runtime, native, now, foregroundEvents])
 
   useEffect(() => {
@@ -722,6 +740,31 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
   const pageKey = view === 'detail' && currentRecord !== undefined && currentSessionId !== null
     ? `detail:${currentSessionId}`
     : editingPC ? 'pc-edit' : restoring ? 'restoring' : settingsPage ?? (adding || sessions.length === 0 ? 'pairing' : 'list')
+  const presenceActive = isNativeMobile && !demoOpen && (pcRemote === undefined && pageKey === 'pairing' && settingsPage === null && editingPCGrant === undefined)
+  useEffect(() => {
+    const update = () => presence.current?.setActive(presenceActive && document.visibilityState === 'visible')
+    const pause = () => presence.current?.setActive(false)
+    const resume = () => presence.current?.setActive(presenceActive)
+    update()
+    const offline = () => presence.current?.networkChanged(false)
+    const online = () => presence.current?.networkChanged(true)
+    document.addEventListener('visibilitychange', update)
+    window.addEventListener('offline', offline)
+    window.addEventListener('online', online)
+    if (native !== null) {
+      foregroundEvents.addEventListener('pause', pause)
+      foregroundEvents.addEventListener('resume', resume)
+    }
+    return () => {
+      document.removeEventListener('visibilitychange', update)
+      window.removeEventListener('offline', offline)
+      window.removeEventListener('online', online)
+      if (native !== null) {
+        foregroundEvents.removeEventListener('pause', pause)
+        foregroundEvents.removeEventListener('resume', resume)
+      }
+    }
+  }, [presenceActive, native, foregroundEvents])
 
   const previousPage = useRef(pageKey)
   const listRefreshController = useRef<AbortController | null>(null)
@@ -886,7 +929,7 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
         </div>
 
         {projectPairingCwd && !['ios', 'android'].includes(Capacitor.getPlatform()) && <p>请扫描目标电脑和目录下新会话的配对码：{projectPairingCwd}</p>}
-        <PairingForm onPCPair={isNativeMobile ? setPCRemote : undefined} revisedHome={isNativeMobile} onDismissPCFeedback={() => setPCFeedback(null)} compactPaths={pairingHome} pcFeedback={<PCConnectionFeedback feedback={pcFeedback} autoOpen={!isNativeMobile}/>} pcList={<PCList foregroundEvents={native ? foregroundEvents : undefined} catalogComputers={pairedComputers.map(grant => ({
+        <PairingForm onPCPair={isNativeMobile ? setPCRemote : undefined} pairedComputers={pairedComputers} revisedHome={isNativeMobile} onDismissPCFeedback={() => setPCFeedback(null)} compactPaths={pairingHome} pcFeedback={<PCConnectionFeedback feedback={pcFeedback} autoOpen={!isNativeMobile}/>} pcList={<PCList foregroundEvents={native ? foregroundEvents : undefined} catalogComputers={pairedComputers.map(grant => ({
           id: grant.pcId,
           name: grant.displayName || grant.pcName,
           address: new URL(grant.wsUrl).hostname,
@@ -902,7 +945,14 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
               await removePCCatalogCache(grant.pcId)
             } catch { showToast('电脑配对清理失败') }
           } : undefined,
-        }))} probeResults={pcProbeResults} onProbeResultsChange={setPCProbeResults} pressOnly={isNativeMobile} selectedPC={selectedPC} revisedHome={isNativeMobile} pairingHome={pairingHome} refreshOnEntry={isNativeMobile} onFeedback={setPCFeedback} sessions={sessions} disabled={!profilesReady || pairingProgress !== null || pairingSaving} onTest={testPC} onEdit={key => { setPairingDirection('back'); setEditingPC(key) }} onSelect={pc => { setListDirection(pairingHome && !pairingFromList ? 'forward' : 'back'); setPairingFromList(false); cancelPairing(); selectedChanged.current = true; setSelectedPC(pc); projectPairing.current = null; setProjectPairingCwd(null); setPairingTarget(null); appStore.getState().setAdding(false); appStore.getState().setPairingError(null) }} onRemove={async pc => {
+        }))} onProbeSuccess={key => {
+          if (!key.startsWith('catalog:')) return
+          const grant = pairedComputers.find(item => item.pcId === key.slice('catalog:'.length))
+          if (grant) presence.current?.activate(grant)
+        }} onProbeFailure={key => {
+          if (!key.startsWith('catalog:')) return
+          presence.current?.deactivate(key.slice('catalog:'.length))
+        }} probeResults={pcProbeResults} onProbeResultsChange={setPCProbeResults} pressOnly={isNativeMobile} selectedPC={selectedPC} revisedHome={isNativeMobile} pairingHome={pairingHome} refreshOnEntry={isNativeMobile} onFeedback={setPCFeedback} sessions={sessions} disabled={!profilesReady || pairingProgress !== null || pairingSaving} onTest={testPC} onEdit={key => { setPairingDirection('back'); setEditingPC(key) }} onSelect={pc => { setListDirection(pairingHome && !pairingFromList ? 'forward' : 'back'); setPairingFromList(false); cancelPairing(); selectedChanged.current = true; setSelectedPC(pc); projectPairing.current = null; setProjectPairingCwd(null); setPairingTarget(null); appStore.getState().setAdding(false); appStore.getState().setPairingError(null) }} onRemove={async pc => {
           for (const record of pc.sessions) { if (!await removePairing(record.sessionId)) return }
           setPCProbeResults(current => {
             const next = { ...current }

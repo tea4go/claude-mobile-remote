@@ -131,6 +131,28 @@ export function createCapacitorPairingPorts(): NativePairingBindings {
         void stateHandle.then((registered) => registered?.remove()).catch(() => undefined)
       }
     },
+    onBackground: (listener) => {
+      let closed = false
+      let delivered = false
+      const notify = () => {
+        if (closed || delivered) return
+        delivered = true
+        listener()
+      }
+      const reset = () => { delivered = false }
+      const pauseHandle = App.addListener('pause', notify).catch(() => null)
+      const resumeHandle = App.addListener('resume', reset).catch(() => null)
+      const stateHandle = App.addListener('appStateChange', ({ isActive }) => {
+        if (isActive) reset()
+        else notify()
+      }).catch(() => null)
+      return () => {
+        closed = true
+        void pauseHandle.then((registered) => registered?.remove()).catch(() => undefined)
+        void resumeHandle.then((registered) => registered?.remove()).catch(() => undefined)
+        void stateHandle.then((registered) => registered?.remove()).catch(() => undefined)
+      }
+    },
   }
   const preferences: NonNullable<NativePairingBindings['preferences']> = {
     read: async () => {
