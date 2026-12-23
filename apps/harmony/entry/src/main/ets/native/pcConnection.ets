@@ -36,7 +36,8 @@ export class PCConnection {
   private disconnectReported: boolean = false
   onDisconnect: (() => void) | null = null
 
-  constructor(private grant: PCInvitation) {}
+  private grant: PCInvitation
+  constructor(grant: PCInvitation) { this.grant = grant }
 
   get connected(): boolean { return this.socket !== null && !this.closed }
   get target(): PCInvitation { return this.grant }
@@ -80,7 +81,7 @@ export class PCConnection {
         void this.send(request, deadline).then((raw: string) => {
           if (socket !== this.socket || settled) return
           const data = (JSON.parse(raw) as PCConnectionReply).data
-          const updated: PCInvitation = { ...this.grant, pcName: data?.pcName || this.grant.pcName, pcOS: data?.pcOS || this.grant.pcOS }
+          const updated: PCInvitation = { version: this.grant.version, scope: this.grant.scope, pcId: this.grant.pcId, wsUrl: this.grant.wsUrl, code: this.grant.code, deviceId: this.grant.deviceId, token: this.grant.token, expiresAt: this.grant.expiresAt, pcName: data?.pcName || this.grant.pcName, pcOS: data?.pcOS || this.grant.pcOS }
           this.grant = updated
           settled = true
           clearTimeout(timer)
@@ -142,7 +143,8 @@ export class PCHomeConnectionManager {
   private active: boolean = false
   private heartbeat: number = -1
 
-  constructor(private onStatus: PCConnectionStatus) {}
+  private onStatus: PCConnectionStatus
+  constructor(onStatus: PCConnectionStatus) { this.onStatus = onStatus }
 
   sync(computers: PCInvitation[], active: boolean): void {
     this.active = active
