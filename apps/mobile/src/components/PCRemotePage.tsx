@@ -121,11 +121,14 @@ export function PCRemotePage({ fromNotice, foregroundEvents, invitation, savedGr
   const operationInFlight = useRef(false)
   const [error, setError] = useState('')
   const toastSequence = useRef(0)
+  const disconnectToastShown = useRef(false)
   const [errorToast, setErrorToast] = useState<{ id: number; message: string } | null>(null)
 
-  const reportError = useCallback((message: string) => {
+  const reportError = useCallback((message: string, forceToast = false) => {
     setError(message)
     if (!message) return
+    if (!forceToast && disconnectToastShown.current) return
+    disconnectToastShown.current = true
     if (isMobilePlatform() || !currentTarget.current) {
       setErrorToast({ id: ++toastSequence.current, message: networkToast(message) })
     } else if (message === '无法连接电脑或读取目录') {
@@ -350,6 +353,7 @@ export function PCRemotePage({ fromNotice, foregroundEvents, invitation, savedGr
             activeCheck.current = null
             autoRetryUsed.current = false
         reconnectAttempt.current = 0
+        disconnectToastShown.current = false
         clearBackoff()
             check.onHandoff?.()
             lastAttemptStarted.current = Date.now()
@@ -382,6 +386,7 @@ export function PCRemotePage({ fromNotice, foregroundEvents, invitation, savedGr
         })
         autoRetryUsed.current = false
         reconnectAttempt.current = 0
+        disconnectToastShown.current = false
         clearBackoff()
         const finalGrant: PCGrant = existing?.displayName && !grant.displayName
           ? { ...grant, displayName: existing.displayName }
@@ -561,6 +566,7 @@ export function PCRemotePage({ fromNotice, foregroundEvents, invitation, savedGr
         activeCheck.current = null
         autoRetryUsed.current = false
         reconnectAttempt.current = 0
+        disconnectToastShown.current = false
         clearBackoff()
         suppressedDisconnect.current = socket
         entry.onHandoff?.()
@@ -650,6 +656,7 @@ export function PCRemotePage({ fromNotice, foregroundEvents, invitation, savedGr
         if (isMobilePlatform()) {
           autoRetryUsed.current = false
         reconnectAttempt.current = 0
+        disconnectToastShown.current = false
         clearBackoff()
           suppressedDisconnect.current = socket
           lastAttemptStarted.current = Date.now()
@@ -942,6 +949,9 @@ export function PCRemotePage({ fromNotice, foregroundEvents, invitation, savedGr
 
   function reconnect() {
     autoRetryUsed.current = false
+    reconnectAttempt.current = 0
+    disconnectToastShown.current = false
+    clearBackoff()
     setRefreshing(true)
     setError('')
     setAttempt({ silent: false })

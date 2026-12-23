@@ -423,6 +423,7 @@ export struct PCCatalogPage {
   private connectionReported: boolean = false
   private reportConnection(reason: string): void {
     if (!this.mounted || !nativeLifecycle.foreground) return
+    if (this.connectionReported && !this.manualRefreshPending) return
     const formatted = networkToast(reason)
     if (formatted === TIMEOUT_MESSAGE || formatted === OFFLINE_MESSAGE) this.toast(formatted)
     else if (this.manualRefreshPending) this.toast('刷新失败：' + formatted)
@@ -619,6 +620,7 @@ export struct PCCatalogPage {
     }
     if (socket !== this.socket) return
     this.reconnectAttempt = 0
+    this.connectionReported = false
     const pcOS = typeof data?.pcOS === 'string' && data.pcOS.length > 0 ? data.pcOS : (pc.pcOS ?? '')
     if (reuse) {
       const updated: PCInvitation = { version: 1, scope: 'pc', pcId: pc.pcId, deviceId: pc.deviceId, token: pc.token, wsUrl: this.invitation.wsUrl, pcName: data?.pcName || pc.pcName, pcOS, code: '', expiresAt: '' }
