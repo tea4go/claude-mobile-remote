@@ -1306,7 +1306,7 @@ export struct PCCatalogPage {
       }.alignItems(HorizontalAlign.Start).layoutWeight(1).onClick(() => {
         this.expanded = this.expanded.includes(path) ? this.expanded.filter(value => value !== path) : this.expanded.concat([path])
       })
-      Button('+', { type: ButtonType.Normal }).width(32).height(36).padding(0).fontSize(26).fontColor($r('app.color.primary')).backgroundColor(Color.Transparent).enabled(!this.creating).onClick(() => { void this.create(path) })
+      Button('+', { type: ButtonType.Normal }).width(32).height(36).padding(0).fontSize(22).fontColor($r('app.color.primary')).backgroundColor(Color.Transparent).enabled(!this.creating).onClick(() => { void this.create(path) })
     }.width('100%').alignItems(VerticalAlign.Center).padding({ left: 8, right: 0, top: 8, bottom: 8 })
   }
   @Builder destination(name: string) {
@@ -1364,7 +1364,7 @@ export struct PCCatalogPage {
           Button({ type: ButtonType.Normal }) { Image($r('app.media.nav_back')).width(iconSize(this.baseFont, 1.15)).height(iconSize(this.baseFont, 1.15)) }.width(36).height(36).padding(0).backgroundColor($r('app.color.surface')).borderRadius(18).onClick(this.onExit)
           Text('会话列表').fontSize(fontH1(this.baseFont)).fontWeight(FontWeight.Medium).layoutWeight(1).textAlign(TextAlign.Center)
           HomeButton({ onOpen: this.onExit })
-        }.alignItems(VerticalAlign.Center)
+        }.width('100%').padding({ left: 4, right: 4 }).alignItems(VerticalAlign.Center)
         Refresh({ refreshing: $$this.refreshing }) {
           List({ scroller: this.catalogScroller }) {
             ListItem() {
@@ -1425,7 +1425,7 @@ export struct PCCatalogPage {
         }
         Button({ type: ButtonType.Normal }) {
           Row({ space: 6 }) {
-            Text('+').fontSize(fontH1(this.baseFont) + 2).fontWeight(FontWeight.Medium).fontColor($r('app.color.wide_text'))
+            Text('+').fontSize(fontH2(this.baseFont) + 10).fontWeight(FontWeight.Medium).fontColor($r('app.color.wide_text'))
             Text('新建会话').fontSize(fontH2(this.baseFont)).fontWeight(FontWeight.Medium).fontColor($r('app.color.wide_text'))
           }.alignItems(VerticalAlign.Center)
         }.height(48).attributeModifier(widePrimary).borderRadius(14).width('100%').accessibilityText('新建会话').enabled(this.ready && !this.creating && !this.pendingCreate).onClick(() => {

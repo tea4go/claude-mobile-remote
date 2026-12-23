@@ -484,7 +484,7 @@ export struct SessionPage {
           if (this.showReconnect()) {
             Text('重连').height(44).padding(4).fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).fontColor($r('app.color.text')).onClick(() => this.onReconnect())
           }
-        }.padding({ left: 20, right: 20, top: 8, bottom: 6 }).width('100%').alignItems(VerticalAlign.Center).backgroundColor(PAGE_BACKGROUND)
+        }.padding({ left: 16, right: 16, top: 8, bottom: 6 }).width('100%').alignItems(VerticalAlign.Center).backgroundColor(PAGE_BACKGROUND)
           .onTouch((event: TouchEvent) => { if (event.type === TouchType.Down) this.getUIContext().getFocusController().clearFocus() })
         if (this.managementFeedback && this.state.connection === ConnectionStage.READY) { Text(this.managementFeedback).fontSize(fontCaption(this.baseFont)).padding(6) }
         MessageList({ pcTurns: this.pcTurns, loadingEarlier: this.loadingEarlier, earlierAvailable: this.earlierAvailable, onFirst: this.onFirst, onEarlier: this.onEarlier, selectedActivity: $selectedActivity, selectedStep: $selectedStep, messages: projectSubagentBlocks(this.state.messages, this.state.subagentTasks ?? []), connected: this.state.connection === ConnectionStage.READY, scroller: this.scroller, debugEnabled: this.debugEnabled, onDebugOpen: this.onDebugOpen,

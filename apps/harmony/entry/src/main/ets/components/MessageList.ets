@@ -508,7 +508,7 @@ export struct MessageList {
           } else if (message.kind === 'answer') {
             Column({ space: 8 }) {
               Row() {
-                Text('✓  你的回答').fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium)
+                Text('你的回答').fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium)
                 Blank()
                 Text(String(message.answers.reduce((sum: number, answer: ResolvedAnswer) => sum + answer.values.length, 0)) + ' 项已选')
                   .fontSize(fontCaption(this.baseFont)).fontColor($r('app.color.text_secondary'))
@@ -517,8 +517,14 @@ export struct MessageList {
                 Column({ space: 4 }) {
                   if (answer.header) { Text(answer.header).fontSize(fontCaption(this.baseFont)).fontColor($r('app.color.text_secondary')) }
                   Text(answer.question).fontSize(fontBase(this.baseFont)).copyOption(CopyOptions.LocalDevice)
-                  Text(answer.values.join('\n')).copyOption(CopyOptions.LocalDevice).lineHeight(`${Math.round(clampBaseFontSize(this.baseFont) * 1.55)}vp`)
-                    .fontSize(fontBase(this.baseFont)).fontColor($r('app.color.text')).width('100%')
+                  ForEach(answer.values, (value: string, valueIndex: number) => {
+                    Row({ space: 6 }) {
+                      Text('✓').fontSize(fontCaption(this.baseFont)).fontWeight(FontWeight.Bold).fontColor(Color.White)
+                        .width(16).height(16).textAlign(TextAlign.Center).backgroundColor($r('app.color.success')).borderRadius(3)
+                      Text(value).copyOption(CopyOptions.LocalDevice).lineHeight(`${Math.round(clampBaseFontSize(this.baseFont) * 1.55)}vp`)
+                        .fontSize(fontBase(this.baseFont)).fontColor($r('app.color.text')).layoutWeight(1)
+                    }.width('100%').alignItems(VerticalAlign.Top)
+                  }, (value: string, valueIndex: number) => String(valueIndex) + value)
                 }.alignItems(HorizontalAlign.Start).width('100%')
               }, (answer: ResolvedAnswer) => answer.questionId)
             }.padding(4).width('100%').alignItems(HorizontalAlign.Start)
@@ -840,7 +846,7 @@ export struct ActivityOverlay {
         Text(this.title(item)).fontSize(fontH1(this.baseFont)).fontWeight(FontWeight.Medium).layoutWeight(1).maxLines(1)
           .wordBreak(WordBreak.BREAK_ALL).textOverflow({ overflow: TextOverflow.Ellipsis })
         this.mark(item)
-      }.width('100%').padding({ left: 20, right: 20, top: 8, bottom: 6 }).constraintSize({ minHeight: 64 }).alignItems(VerticalAlign.Center)
+      }.width('100%').padding({ left: 16, right: 16, top: 8, bottom: 6 }).constraintSize({ minHeight: 64 }).alignItems(VerticalAlign.Center)
       Scroll() {
         Column({ space: 10 }) {
           ToolDetailContent({ item, result: this.result(item), answers: this.answers(item), hideEmpty: this.isAgent(item), load: this.load })

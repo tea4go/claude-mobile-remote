@@ -578,7 +578,7 @@ export struct QuickPairForm {
           .accessibilityText('返回').onClick(() => this.closeEditor())
         Text('编辑连接').fontSize(fontH1(this.baseFont)).fontWeight(FontWeight.Medium).layoutWeight(1).textAlign(TextAlign.Center)
         HomeButton({ onOpen: () => { this.closeEditor(); this.onHome() } })
-      }.width('100%').height(48).padding({ left: 8, right: 8 }).alignItems(VerticalAlign.Center)
+      }.width('100%').height(48).padding({ left: 16, right: 16 }).alignItems(VerticalAlign.Center)
       Column({ space: 8 }) {
         Column() {
           Row({ space: 12 }) {

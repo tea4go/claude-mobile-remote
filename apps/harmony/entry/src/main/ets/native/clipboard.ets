@@ -1,7 +1,15 @@
 import { pasteboard } from '@kit.BasicServicesKit'
 import { promptAction } from '@kit.ArkUI'
 
-export async function copyVisibleText(text: string): Promise<void> {
+let pendingCopy: Promise<void> = Promise.resolve()
+
+export function copyVisibleText(text: string): Promise<void> {
+  const operation = pendingCopy.then(() => writeVisibleText(text))
+  pendingCopy = operation.catch(() => {})
+  return operation
+}
+
+async function writeVisibleText(text: string): Promise<void> {
   try {
     if (text.length === 0) throw new Error('empty text')
     await pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text))

@@ -136,10 +136,14 @@
   border-top: 1px solid var(--divider-color);
 }
 .project-session-list--revised .project-session-list__project-heading {
+  position: relative;
   align-items: center;
-  padding-inline: var(--space-1);
+  padding-inline: var(--space-1) 44px;
 }
 .project-session-list--revised .project-session-list__project-add {
+  position: absolute;
+  right: 0;
+  top: calc((var(--font-size-h2) * 1.35 - 36px) / 2);
   display: grid;
   place-items: center;
   margin-top: 0;

@@ -306,7 +306,7 @@ export default function ProjectSessionList({ expansion, onExpansionChange, sessi
                 }
                 if (!canCreate) { onError?.('当前连接暂不支持新建会话'); return }
                 onCreate(sources[0]!.sessionId)
-              }}><SessionIcon name="add" size="0.9em" /></button>}
+              }}><SessionIcon name="add" size="1em" /></button>}
             </div>
             {members.map((session) => managementFeedback[session.sessionId] && <p role="status" key={`feedback-${session.sessionId}`}>{managementFeedback[session.sessionId]}</p>)}
             {!isCollapsed && <List className="project-session-list__group">
