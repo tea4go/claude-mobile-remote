@@ -31,8 +31,8 @@ const codeBlockStyle: React.CSSProperties = {
 const inlineCodeStyle: React.CSSProperties = {
   padding: '2px 6px',
   marginInline: 2,
-  background: 'var(--code-inline-bg, #eff1f5)',
-  color: 'var(--detail-text, #1f2937)',
+  background: 'var(--code-inline-bg, #e6ebf6)',
+  color: 'var(--code-inline-text, #7b92be)',
   borderRadius: 6,
   fontSize: FONT_SIZE_SUB,
   lineHeight: 1.4,

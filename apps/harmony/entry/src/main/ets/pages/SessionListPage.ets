@@ -61,6 +61,34 @@ struct SessionTurnIcon {
 }
 
 @Component
+struct FlatSwitch {
+  @Prop isOn: boolean = false
+  label: string = ''
+  onChange: (value: boolean) => void = () => {}
+
+  build() {
+    Stack({ alignContent: Alignment.Start }) {
+      Row()
+        .width(34)
+        .height(24)
+        .borderRadius(12)
+        .backgroundColor('#FFFFFF')
+        .translate({ x: this.isOn ? 18 : 0 })
+        .animation({ duration: 200, curve: Curve.EaseInOut })
+    }
+    .width(56)
+    .height(28)
+    .padding(2)
+    .borderRadius(14)
+    .backgroundColor(this.isOn ? $r('app.color.switch_checked_bg') : $r('app.color.switch_unchecked_bg'))
+    .animation({ duration: 200, curve: Curve.EaseInOut })
+    .accessibilityText(this.label)
+    .accessibilityDescription(this.isOn ? '已开启' : '已关闭')
+    .onClick(() => this.onChange(!this.isOn))
+  }
+}
+
+@Component
 export struct SessionListPage {
   @StorageProp(BASE_FONT_SIZE_KEY) baseFont: number = DEFAULT_BASE_FONT_SIZE
   onHome: () => void = () => {}
@@ -323,7 +351,7 @@ export struct SessionListPage {
               Column({ space: 6 }) {
                 Row() {
                   Text('调试日志').fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).layoutWeight(1)
-                  Toggle({ type: ToggleType.Switch, isOn: this.debugEnabled }).selectedColor(PRIMARY).onChange((value: boolean) => this.onDebug(value))
+                  FlatSwitch({ isOn: this.debugEnabled, label: '调试日志开关', onChange: (value: boolean) => this.onDebug(value) })
                 }.width('100%').alignItems(VerticalAlign.Center)
                 Text('开启后显示悬浮按钮。日志始终在本次运行中记录，最多保留 200 条；退出 App 后清除。').fontSize(fontCaption(this.baseFont)).fontColor(SECONDARY).width('100%')
               }.padding({ left: 12, right: 12, top: 12, bottom: 12 }).width('100%').backgroundColor($r('app.color.surface')).borderRadius(16).alignItems(HorizontalAlign.Start)
@@ -349,12 +377,12 @@ export struct SessionListPage {
             Column({ space: 4 }) {
               Row() {
                 Text('在线会话提醒').fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).layoutWeight(1)
-                Toggle({ type: ToggleType.Switch, isOn: this.notificationsEnabled }).selectedColor(PRIMARY).onChange((enabled: boolean) => { if (enabled !== this.notificationsEnabled) this.onNotifications() })
+                FlatSwitch({ isOn: this.notificationsEnabled, label: '在线会话提醒开关', onChange: (enabled: boolean) => { if (enabled !== this.notificationsEnabled) this.onNotifications() } })
               }.width('100%').alignItems(VerticalAlign.Center)
               Text('在后台提醒审批、提问与任务结果，隐藏会话正文。').fontSize(fontCaption(this.baseFont)).fontColor(SECONDARY).width('100%')
               Row() {
                 Text('后台推送').fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).layoutWeight(1)
-                Toggle({ type: ToggleType.Switch, isOn: this.pushConsent }).selectedColor(PRIMARY).onChange((enabled: boolean) => { if (enabled !== this.pushConsent) this.onEnablePush() })
+                FlatSwitch({ isOn: this.pushConsent, label: '后台推送开关', onChange: (enabled: boolean) => { if (enabled !== this.pushConsent) this.onEnablePush() } })
               }.width('100%').alignItems(VerticalAlign.Center)
               Text(this.pushStatus).fontSize(fontCaption(this.baseFont)).fontColor(SECONDARY).width('100%')
             }.padding({ left: 12, right: 12, top: 12, bottom: 12 }).width('100%').backgroundColor($r('app.color.surface')).borderRadius(16).alignItems(HorizontalAlign.Start)

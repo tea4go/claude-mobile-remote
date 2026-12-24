@@ -124,7 +124,8 @@ export struct QuickPairForm {
 
   @Prop @Watch('refreshOnEntry') computers: Array<PCGroup> = []
   @Prop selectedPC: string = 'all'
-  @State private computersCollapsed: boolean = false
+  // 首页 PC 列表标题折叠功能暂时关闭，保留原逻辑以便后续恢复。
+  // @State private computersCollapsed: boolean = false
   onHome: () => void = () => {}
   @Prop projectPC: string = ''
   @Prop @Watch('showProjectNotice') projectCwd: string = ''
@@ -824,6 +825,7 @@ export struct QuickPairForm {
   @Builder
   private computerHeading(): void {
     Row() {
+      /* 首页 PC 列表标题折叠功能暂时关闭：
       Button({ type: ButtonType.Normal }) {
         Text('全部电脑').width('100%').textAlign(TextAlign.Start)
           .fontSize(fontH2(this.baseFont)).fontWeight(FontWeight.Medium).fontColor($r('app.color.text'))
@@ -835,22 +837,31 @@ export struct QuickPairForm {
         .accessibilityDescription(this.computersCollapsed ? '已收起' : '已展开')
         .onClick(() => { this.computersCollapsed = !this.computersCollapsed })
       if (!this.computersCollapsed) {
-        Stack() {
-          if (!this.refreshing) {
-            Button('刷新', { type: ButtonType.Normal }).constraintSize({ minWidth: 48 }).height(44).padding({ left: 8, right: 8 })
-              .fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).fontColor(PRIMARY).borderRadius(12).stateEffect(false)
-              .stateStyles({ normal: { .backgroundColor(Color.Transparent) }, pressed: { .backgroundColor($r('app.color.surface_blue')) } })
-              .accessibilityText('刷新电脑状态').enabled(this.testingPC.length === 0)
-              .onClick(() => this.onRequireAccount(() => this.refreshComputers()))
-          }
-        }.constraintSize({ minWidth: 48 }).height(44)
-      }
+      */
+      Text('全部电脑').layoutWeight(1).height(44).textAlign(TextAlign.Start)
+        .fontSize(fontH2(this.baseFont)).fontWeight(FontWeight.Medium).fontColor($r('app.color.text'))
+      Stack() {
+        if (!this.refreshing) {
+          Button('刷新', { type: ButtonType.Normal }).constraintSize({ minWidth: 48 }).height(44).padding({ left: 8, right: 8 })
+            .fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium).fontColor(PRIMARY).borderRadius(12).stateEffect(false)
+            .stateStyles({ normal: { .backgroundColor(Color.Transparent) }, pressed: { .backgroundColor($r('app.color.surface_blue')) } })
+            .accessibilityText('刷新电脑状态').enabled(this.testingPC.length === 0)
+            .onClick(() => this.onRequireAccount(() => this.refreshComputers()))
+        }
+      }.constraintSize({ minWidth: 48 }).height(44)
+      /* } */
     }.width('100%').alignItems(VerticalAlign.Center)
   }
 
   @Builder
   private pairingFeedback(message: string, result: boolean, warning: boolean): void {
     Row({ space: 8 }) {
+      Text(message).layoutWeight(1).fontSize(fontCaption(this.baseFont)).maxLines(3).textOverflow({ overflow: TextOverflow.Ellipsis })
+        .fontColor(warning ? $r('app.color.warning') : result && this.testResultOK ? $r('app.color.success') : $r('app.color.danger'))
+      if (result) {
+        Button('查看详情', { type: ButtonType.Normal }).padding({ left: 6, right: 6 }).height(44).fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium)
+          .fontColor(PRIMARY).backgroundColor(Color.Transparent).onClick(() => { this.resultOpen = true })
+      }
       Button('×', { type: ButtonType.Normal }).width(44).height(44).padding(0).fontSize(20)
         .fontColor(warning ? $r('app.color.warning') : result && this.testResultOK ? $r('app.color.success') : $r('app.color.danger'))
         .backgroundColor(Color.Transparent).accessibilityText('关闭提示').onClick(() => {
@@ -858,13 +869,7 @@ export struct QuickPairForm {
           else if (warning) this.projectNoticeDismissed = true
           else this.error = ''
         })
-      Text(message).layoutWeight(1).fontSize(fontCaption(this.baseFont)).maxLines(3).textOverflow({ overflow: TextOverflow.Ellipsis })
-        .fontColor(warning ? $r('app.color.warning') : result && this.testResultOK ? $r('app.color.success') : $r('app.color.danger'))
-      if (result) {
-        Button('查看详情', { type: ButtonType.Normal }).padding({ left: 6, right: 6 }).height(44).fontSize(fontBase(this.baseFont)).fontWeight(FontWeight.Medium)
-          .fontColor(PRIMARY).backgroundColor(Color.Transparent).onClick(() => { this.resultOpen = true })
-      }
-    }.width('100%').padding({ right: 10 }).borderRadius(14)
+    }.width('100%').padding({ left: 14, right: 4 }).margin({ bottom: 12 }).alignItems(VerticalAlign.Center).borderRadius(14)
       .backgroundColor(warning ? $r('app.color.surface_warning') : result && this.testResultOK ? $r('app.color.badge_success_surface') : $r('app.color.surface_danger'))
       .border({ width: 1, color: warning ? $r('app.color.border') : result && this.testResultOK ? $r('app.color.border') : $r('app.color.border') })
       .shadow({ radius: 8, color: '#20345326', offsetY: 3 })
@@ -876,7 +881,7 @@ export struct QuickPairForm {
         this.editComputer()
       } else {
         Column() {
-          if (this.computers.length > 0 && !this.computersCollapsed) {
+          if (this.computers.length > 0 /* && !this.computersCollapsed */) {
             Refresh({ refreshing: $$this.refreshing }) {
             List({ scroller: this.pcListScroller }) {
               ListItem() { Text('连接 Claude 会话').fontSize(fontH2(this.baseFont)).fontWeight(FontWeight.Medium).width('100%') }.padding({ top: 16, bottom: 12 })
@@ -936,7 +941,7 @@ export struct QuickPairForm {
         if (this.error.length > 0 && this.phase === 'idle') {
           this.pairingFeedback(this.error, false, false)
         } else if (this.testResult.length > 0) {
-          this.pairingFeedback(this.testResultOK ? this.testedName + '：连接成功' : 'PC 探测失败', true, false)
+          this.pairingFeedback(this.testResultOK ? 'PC 探测成功' : 'PC 探测失败', true, false)
         } else if (this.projectCwd.length > 0 && !this.projectNoticeDismissed) {
           this.pairingFeedback('请扫描目标电脑和目录下新会话的配对码：\n' +
             [this.projectPC, this.projectCwd].filter((value: string) => value.length > 0).join('\n'), false, true)

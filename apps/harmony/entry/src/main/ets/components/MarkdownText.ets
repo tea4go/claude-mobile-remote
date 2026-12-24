@@ -195,8 +195,8 @@ export struct MarkdownText {
           Span(part.text).fontWeight(strong || part.bold ? FontWeight.Bold : FontWeight.Normal)
             .fontStyle(part.italic ? FontStyle.Italic : FontStyle.Normal)
             .fontFamily(part.code ? 'monospace' : 'sans-serif').fontSize(`${size}vp`)
-            .fontColor(this.onAccent ? Color.White : $r('app.color.text'))
-            .textBackgroundStyle({ color: part.code ? (this.onAccent ? '#333333' : $r('app.color.surface_subtle')) : Color.Transparent, radius: 4 })
+            .fontColor(this.onAccent ? Color.White : (part.code ? $r('app.color.code_inline_text') : $r('app.color.text')))
+            .textBackgroundStyle({ color: part.code ? (this.onAccent ? '#333333' : $r('app.color.code_inline_bg')) : Color.Transparent, radius: 6 })
             .decoration({ type: part.strike ? TextDecorationType.LineThrough : TextDecorationType.None })
         }
       }, (part: InlineText, index: number) => `${index}-${JSON.stringify(part)}`)

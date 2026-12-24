@@ -11,7 +11,10 @@ describe('MessageMarkdown：受限语法', () => {
   test('渲染粗体与行内代码', () => {
     const { container } = render(<MessageMarkdown text={'这里**很重要**，用 `go test` 验证'} />)
     expect(container.querySelector('strong')?.textContent).toBe('很重要')
-    expect(container.querySelector('code')?.textContent).toBe('go test')
+    const code = container.querySelector('code')
+    expect(code?.textContent).toBe('go test')
+    expect(code?.style.background).toBe('var(--code-inline-bg, #e6ebf6)')
+    expect(code?.style.color).toBe('var(--code-inline-text, #7b92be)')
   })
 
   test('渲染无序列表', () => {

@@ -131,7 +131,7 @@ test('最新的本地错误替换 PC 检测摘要', async () => {
   fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }))
   fireEvent.click(screen.getByRole('button', { name: '连接' }))
   expect(screen.getByText('请输入有效的 IP 地址或配对信息')).toBeInTheDocument()
-  expect(screen.queryByText('Mac：PC 探测成功')).not.toBeInTheDocument()
+  expect(screen.queryByText('PC 探测成功')).not.toBeInTheDocument()
 })
 
 test('刷新期间显示 loading，完成后只更新电脑状态', async () => {
@@ -207,7 +207,7 @@ test('iOS 目录标签按最近活动排序，最多两个，窄屏只显示完�
   }
 })
 
-test('新版首页按钮先于列表，标题折叠且测试摘要可独立关闭', async () => {
+test('新版首页按钮先于列表，标题不再折叠且测试摘要可独立关闭', async () => {
   function Page() {
     const [feedback, setFeedback] = useState<PCFeedback | null>(null)
     return <PairingForm iosDesign revisedHome initialError={null} onSubmit={vi.fn()} onScan={vi.fn()}
@@ -217,8 +217,8 @@ test('新版首页按钮先于列表，标题折叠且测试摘要可独立关�
         onTest={async () => [{ sessionId: 'a', ok: true, message: '测试通过', port: '8765', token: '' }]} onFeedback={setFeedback} />} />
   }
   render(<Page />)
-  const title = screen.getByRole('button', { name: '全部电脑' })
-  expect(title.textContent).toBe('全部电脑')
+  const title = screen.getByText('全部电脑')
+  expect(screen.queryByRole('button', { name: '全部电脑' })).not.toBeInTheDocument()
   const scan = screen.getByRole('button', { name: '扫描二维码' })
   const pull = title.closest('.adm-pull-to-refresh')
   expect(pull).toContainElement(screen.getByRole('heading', { name: '连接 Claude 会话' }))
@@ -227,18 +227,15 @@ test('新版首页按钮先于列表，标题折叠且测试摘要可独立关�
   expect(pull?.querySelector('[aria-label="刷新连接状态"]')).toBeInTheDocument()
   expect(scan.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: '刷新电脑状态' }))
-  expect(title).toHaveAttribute('aria-expanded', 'true')
   await waitFor(() => expect(screen.getByRole('button', { name: '刷新电脑状态' })).toBeEnabled())
   fireEvent.click(title)
-  expect(title).toHaveAttribute('aria-expanded', 'false')
-  expect(screen.queryByRole('button', { name: '测试连接 Mac' })).not.toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: '刷新电脑状态' })).not.toBeInTheDocument()
-  fireEvent.click(title)
+  expect(screen.getByRole('button', { name: '测试连接 Mac' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '刷新电脑状态' })).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '测试连接 Mac' }))
-  expect(await screen.findByText('Mac：PC 探测成功')).toBeInTheDocument()
+  expect(await screen.findByText('PC 探测成功')).toBeInTheDocument()
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '关闭提示' }))
-  expect(screen.queryByText('Mac：PC 探测成功')).not.toBeInTheDocument()
+  expect(screen.queryByText('PC 探测成功')).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: '测试连接 Mac' })).toBeInTheDocument()
 })
 

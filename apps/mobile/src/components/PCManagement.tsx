@@ -5,7 +5,7 @@ import { useContext, useImperativeHandle, useCallback, useEffect, useLayoutEffec
 import { Button, Dialog, Input, NavBar, SwipeAction, Toast } from 'antd-mobile'
 import BottomDrawer from './BottomDrawer'
 import SessionIcon from './SessionIcon'
-import { CloseOutline, DeleteOutline, DownOutline, MoreOutline, RedoOutline } from 'antd-mobile-icons'
+import { CloseOutline, DeleteOutline, /* DownOutline, */ MoreOutline, RedoOutline } from 'antd-mobile-icons'
 import { copyText } from '../native/clipboard'
 import { groupPCs, pcConnectionStatus, pcIP, type PCGroup, type PCProbeResults } from './pcGroups'
 import type { SessionListItem } from './ProjectSessionList'
@@ -25,7 +25,7 @@ export function PCConnectionFeedback({ feedback, autoOpen = true }: { feedback: 
   useEffect(() => { setDetailsOpen(autoOpen && feedback !== null && !feedback.testing && !container.current?.closest('[inert]')) }, [feedback, autoOpen])
   if (!feedback || feedback.testing) return null
   const failed = feedback.results.filter(result => !result.ok).length
-  const summary = failed ? 'PC 探测失败' : `${feedback.pcName}：PC 探测成功`
+  const summary = failed ? 'PC 探测失败' : 'PC 探测成功'
   return <div ref={container}>
     <div className={`pairing-notice pc-test-summary pairing-notice--${feedback.testing ? 'info' : failed ? 'error' : 'success'}`} role="status">
       {feedback.testing && <span className="pc-testing"/>}<span>{summary}</span>
@@ -103,7 +103,8 @@ interface ProbeTarget {
 }
 
 export function PCList({ foregroundEvents, catalogComputers = [], claimInitialRefresh, allowInitialRefresh = true, revisedHome, pairingHome, pressOnly = false, selectedPC, sessions, disabled, refreshOnEntry, onSelect, onEdit, onRemove, onTest, onFeedback, onProbeSuccess, onProbeFailure, probeResults, onProbeResultsChange }: { foregroundEvents?: EventTarget; catalogComputers?: CatalogComputer[]; claimInitialRefresh?: () => boolean; allowInitialRefresh?: boolean; revisedHome?: boolean; pairingHome?: boolean; pressOnly?: boolean; selectedPC?: string | null; sessions: SessionListItem[]; disabled?: boolean; refreshOnEntry?: boolean; onSelect: (key: string | null) => void; onEdit: (key: string) => void; onRemove: (pc: PCGroup<SessionListItem>) => Promise<void>; onTest: TestPC; onFeedback?: (feedback: PCFeedback | null) => void; onProbeSuccess?: (key: string) => void; onProbeFailure?: (key: string) => void; probeResults?: PCProbeResults; onProbeResultsChange?: React.Dispatch<React.SetStateAction<PCProbeResults>> }) {
-  const [collapsed, setCollapsed] = useState(false)
+  // 首页 PC 列表标题折叠功能暂时关闭，保留原逻辑以便后续恢复。
+  // const [collapsed, setCollapsed] = useState(false)
   const [testing, setTesting] = useState<string | null>(null)
   const [swipeReset, setSwipeReset] = useState<Record<string, number>>({})
   const [refreshing, setRefreshing] = useState(false)
@@ -318,12 +319,16 @@ export function PCList({ foregroundEvents, catalogComputers = [], claimInitialRe
 
   return <div ref={list} className={`pairing-pc-list${refreshOnEntry ? ' pairing-pc-list--compact' : ''}${pairingHome ? ' pairing-pc-list--home' : ''}`} aria-label="已配对电脑">
     {(pcs.length > 0 || catalogComputers.length > 0) && <div className="pairing-pc-list__header">
+      {/* 首页 PC 列表标题折叠功能暂时关闭：
       {pairingHome ? <button type="button" className="pairing-pc-list__all" aria-expanded={!collapsed} onClick={() => setCollapsed(value => !value)}><span>全部电脑</span>{revisedHome ? (collapsed && <span aria-hidden="true" className="pairing-pc-list__chevron"><DownOutline /></span>) : <span aria-hidden="true"> {collapsed ? '▸' : '▾'}</span>}</button> : <button className="pairing-pc-list__all" disabled={disabled} onClick={() => onSelect(null)}>全部电脑</button>}
       {probes.length > 0 && (!revisedHome || !collapsed) && <button className="pairing-pc-list__refresh" type="button" aria-label="刷新电脑状态" disabled={disabled || testing !== null || refreshing} onClick={() => void refresh(probes, false, true, true)}>
+      */}
+      {pairingHome ? <div className="pairing-pc-list__all"><span>全部电脑</span></div> : <button className="pairing-pc-list__all" disabled={disabled} onClick={() => onSelect(null)}>全部电脑</button>}
+      {probes.length > 0 && <button className="pairing-pc-list__refresh" type="button" aria-label="刷新电脑状态" disabled={disabled || testing !== null || refreshing} onClick={() => void refresh(probes, false, true, true)}>
         {refreshing ? <span className="pc-testing"/> : refreshOnEntry ? '刷新' : <RedoOutline aria-hidden="true"/>}
       </button>}
     </div>}
-    {!collapsed && (catalogComputers.length > 0 || pcs.length > 0) && <div className="pairing-pc-list__card">{catalogComputers.map((computer, index) => {
+    {/* !collapsed && */ (catalogComputers.length > 0 || pcs.length > 0) && <div className="pairing-pc-list__card">{catalogComputers.map((computer, index) => {
       const target = catalogProbes[index]
       const probe = (probeResults ?? localProbeResults)[target.key]
       const reachable = probe?.ip === target.ip && probe.ok

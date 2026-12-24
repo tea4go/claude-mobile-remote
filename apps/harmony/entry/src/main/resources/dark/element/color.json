@@ -147,6 +147,22 @@
     {
       "name": "drawer_mask",
       "value": "#ad000000"
+    },
+    {
+      "name": "code_inline_bg",
+      "value": "#383838"
+    },
+    {
+      "name": "code_inline_text",
+      "value": "#eeeeee"
+    },
+    {
+      "name": "switch_checked_bg",
+      "value": "#30D158"
+    },
+    {
+      "name": "switch_unchecked_bg",
+      "value": "#61787880"
     }
   ]
 }
