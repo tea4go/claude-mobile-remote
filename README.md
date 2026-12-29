@@ -4,11 +4,57 @@
 
 通过独立 Standalone CLI 托管本地 Claude Session，让用户离开电脑后可在手机上继续查看和控制，并在同一工作目录新建独立会话。
 
-## PC 级服务（开发中）
+## PC 级远程服务（`remote-cli`）
 
-在仓库根目录运行 `go run ./cmd/claude-mobile-remote pc`。服务监听所有 IPv4 接口的 8766 端口，终端显示扫码图形、手机连接地址和一次性配对码。使用 VPN 时可用 `--advertise-host <本机 VPN IPv4>` 指定手机可达的地址。
+`remote-cli` 是跨平台、无头（Headless）的 **Claude Code PC 级远程服务命令行工具**。它通过 Claude Agent SDK 托管本地 Claude 会话，让 **ccPocket**（iOS / Android / HarmonyOS）通过 LAN / VPN 直连同步 PC 会话目录、阅读历史、**直接续聊已有历史会话**、浏览目录新建会话、改名/删除会话以及审批权限与问答；PC 端采用无状态 HMAC 令牌鉴权，不保存设备清单，完整代码与上下文始终留在本地。详细说明见 [cmd/claude-mobile-remote/README.md](cmd/claude-mobile-remote/README.md)。
 
-在终端输入 `pair` 换码、`status` 查看连接状态或 `quit` 退出。已配对手机可经新版协议读取目录和历史；PC 端不保存设备清单。
+### 安装或直接运行
+
+```bash
+# 方式 A：从本仓库一键构建安装到 ~/.local/bin/remote-cli（macOS / Linux）
+./scripts/install.sh --from-source
+
+# 方式 B：不安装二进制，直接从仓库源码运行
+go run ./cmd/claude-mobile-remote serve
+```
+
+> Windows 可使用 [scripts/install.ps1](scripts/install.ps1)；发布 Release 后也可通过 `curl -fsSL https://raw.githubusercontent.com/tea4go/claude-mobile-remote/main/scripts/install.sh | bash` 直接下载预编译二进制。
+
+### 三种启动方式（按需选择）
+
+```bash
+# 1. 手动后台运行（推荐，不写入开机自启，随开随停）
+remote-cli start
+remote-cli pair        # 终端打印二维码与 8 位配对码
+remote-cli status      # 查看在线设备与活跃会话
+remote-cli stop        # 不用时随时停止
+
+# 2. 前台临时运行（零常驻，关掉终端即退出；兼容旧命令 remote-cli pc）
+remote-cli serve
+# VPN 环境可指定本机可达 IPv4 或自定义端口：
+remote-cli serve --listen 0.0.0.0:8766 --advertise-host <本机 VPN IPv4>
+
+# 3. 可选：注册为系统级开机自启服务（macOS launchd / Linux systemd --user / Windows 计划任务）
+remote-cli service install
+remote-cli service uninstall   # 随时停止并移除开机自启
+```
+
+### 常用子命令
+
+| 命令 | 说明 |
+| --- | --- |
+| `remote-cli serve`（兼容 `pc`） | 前台启动 PC 级服务，交互命令支持 `pair`、`status`、`sessions`、`help`、`quit` |
+| `remote-cli start` / `stop` / `restart` | 临时后台启停服务（不注册开机自启） |
+| `remote-cli service install\|status\|uninstall` | 可选：注册/查看/卸载系统级开机自启服务（异常崩溃自动拉起，主动 `stop` 不复活） |
+| `remote-cli pair [--no-qr] [--json]` | 向运行中的前台或后台服务申请新的配对二维码与 8 位配对码 |
+| `remote-cli status [--json]` | 查看 PID、运行时长、监听地址、在线设备与活跃托管会话 |
+| `remote-cli sessions [--dir <path>] [--json]` | 查看本机 Claude 会话目录并合并实时运行态 |
+| `remote-cli logs [-n 100] [-f]` | 查看或持续跟踪后台服务日志 |
+| `remote-cli doctor` | 一键诊断 `claude` CLI、会话目录、配置文件、VPN/LAN IPv4、端口与密钥权限 |
+| `remote-cli config [show\|path\|init\|set <k> <v>]` | 管理持久化配置（`listen`、`advertiseHost`、`relayUrl`、`permissionMode`、`model`、`maxTurns`） |
+| `remote-cli version` / `help` | 查看版本号或命令帮助 |
+
+> 预留扩展：`--relay` 参数与配置项 `relayUrl` 已预留 `pcTransport` 扩展口子，后续可直接接入公网/自建 Relay 转发，当前版本仅启用 LAN/VPN 直连。
 
 ## 环境准备
 

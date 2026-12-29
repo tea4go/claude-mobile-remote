@@ -1,0 +1,74 @@
+name: Release remote-cli
+
+on:
+  push:
+    tags:
+      - "cli-v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version tag (e.g. cli-v0.1.0)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.3"
+
+      - name: Prepare go.mod from go.mod.base
+        run: |
+          if [ ! -f go.mod ] && [ -f go.mod.base ]; then
+            cp go.mod.base go.mod
+            go mod tidy
+          fi
+
+      - name: Test CLI and pcremote
+        run: |
+          GOFLAGS=-buildvcs=false go test -race ./cmd/claude-mobile-remote ./pcremote
+
+      - name: Build cross-platform archives
+        env:
+          TAG: ${{ github.event.inputs.version || github.ref_name }}
+        run: |
+          mkdir -p dist
+          VERSION="${TAG#cli-}"
+          LDFLAGS="-s -w -X github.com/tea4go/claude-mobile-remote/internal/version.Version=${VERSION}"
+          for target in darwin/amd64 darwin/arm64 linux/amd64 linux/arm64 windows/amd64; do
+            GOOS="${target%/*}"
+            GOARCH="${target#*/}"
+            STAGE="$(mktemp -d)"
+            BIN="remote-cli"
+            if [ "$GOOS" = "windows" ]; then
+              BIN="remote-cli.exe"
+            fi
+            CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" GOFLAGS=-buildvcs=false \
+              go build -ldflags "$LDFLAGS" -o "${STAGE}/${BIN}" ./cmd/claude-mobile-remote
+            cp LICENSE cmd/claude-mobile-remote/README.md "$STAGE/" 2>/dev/null || true
+            if [ "$GOOS" = "windows" ]; then
+              (cd "$STAGE" && zip -q "${GITHUB_WORKSPACE}/dist/remote-cli_${GOOS}_${GOARCH}.zip" .)
+            else
+              tar -C "$STAGE" -czf "dist/remote-cli_${GOOS}_${GOARCH}.tar.gz" .
+            fi
+            rm -rf "$STAGE"
+          done
+          (cd dist && sha256sum remote-cli_* > checksums.txt)
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.version || github.ref_name }}
+          generate_release_notes: true
+          files: |
+            dist/remote-cli_*.tar.gz
+            dist/remote-cli_*.zip
+            dist/checksums.txt

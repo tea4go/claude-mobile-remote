@@ -18,8 +18,37 @@ type managedEvent struct {
 }
 
 func runManagedMain(ctx context.Context, arguments []string, input io.Reader, output, errorOutput io.Writer) int {
-	if len(arguments) > 0 && arguments[0] == "pc" {
-		return runPC(ctx, arguments[1:], input, output, errorOutput)
+	if len(arguments) > 0 {
+		switch arguments[0] {
+		case "pc", "serve":
+			return runPC(ctx, arguments[1:], input, output, errorOutput)
+		case "start":
+			return runStart(ctx, arguments[1:], output, errorOutput)
+		case "stop":
+			return runStop(ctx, arguments[1:], output, errorOutput)
+		case "restart":
+			return runRestart(ctx, arguments[1:], output, errorOutput)
+		case "service":
+			return runService(ctx, arguments[1:], output, errorOutput)
+		case "status":
+			return runStatus(ctx, arguments[1:], output, errorOutput)
+		case "pair":
+			return runPair(ctx, arguments[1:], output, errorOutput)
+		case "sessions":
+			return runSessions(ctx, arguments[1:], output, errorOutput)
+		case "logs":
+			return runLogs(ctx, arguments[1:], output, errorOutput)
+		case "doctor":
+			return runDoctor(ctx, arguments[1:], output, errorOutput)
+		case "config":
+			return runConfig(arguments[1:], output, errorOutput)
+		case "version":
+			fmt.Fprintln(output, version.Version)
+			return 0
+		case "help", "-h", "--help":
+			printCLIHelp(output)
+			return 0
+		}
 	}
 	config, err := parseConfig(arguments)
 	if err != nil {
