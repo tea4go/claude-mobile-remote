@@ -489,3 +489,31 @@ test.each(['ios', 'android'])('%s 仅有 PC 授权也登记推送', async platfo
     }))
   } finally { vi.restoreAllMocks() }
 })
+
+test.each(['ios', 'android'])('%s 点击 PC 通知后授权刷新不应中断进入待处理会话', async platform => {
+  vi.spyOn(Capacitor, 'getPlatform').mockReturnValue(platform)
+  const grant = { pcId: 'notice-pc', wsUrl: 'ws://192.0.2.1/pc', deviceId: 'notice-device', token: 'fixture' }
+  vi.spyOn(pcGrants, 'list').mockResolvedValue([grant])
+  vi.spyOn(pcGrants, 'save').mockResolvedValue(undefined)
+  let opened: ((value: { sessionId: string }) => void) | undefined
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const request = vi.fn(async ({ type }: { type: string }) => {
+    if (type === 'catalog') return { directories: [{ path: '/project', sessions: [{ sessionId: 'target', title: '待处理会话', lastModified: 1, status: 'needCheck' }] }] }
+    if (type === 'subscribe') { await gate; return { sessionId: 'target', seq: 0, sessionStatus: 'ready', turn: { status: 'idle', pendingAction: null }, queueDepth: 0, queuedRequests: [] } }
+    if (type === 'history') return { messages: [], before: '' }
+  })
+  const close = vi.fn()
+  const connect = vi.spyOn(PCRemoteConnection, 'connect').mockResolvedValue({ grant, connection: { request, close, onDisconnect: vi.fn() } as unknown as PCRemoteConnection })
+  const experience = { syncPushSessions: vi.fn(async () => undefined), addListener: async (_event: string, callback: typeof opened) => { opened = callback; return { remove: vi.fn() } }, notify: vi.fn(async () => undefined), clearNotifications: vi.fn(async () => undefined) } as unknown as ExperiencePort
+  try {
+    render(<App native={bindings().native} cache={null} experience={experience} />)
+    await waitFor(() => expect(opened).toBeDefined())
+    act(() => opened?.({ sessionId: 'pc:notice-device' }))
+    await waitFor(() => expect(request.mock.calls.some(([value]) => value.type === 'subscribe')).toBe(true))
+    await act(async () => release())
+    await waitFor(() => expect(screen.getByTestId('detail-scroll')).toBeInTheDocument())
+    expect(connect).toHaveBeenCalledTimes(1)
+    expect(close).not.toHaveBeenCalled()
+  } finally { release?.(); vi.restoreAllMocks() }
+})

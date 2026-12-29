@@ -1090,7 +1090,7 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
         delete next[key]
         return next
       })
-      setPCRemote(current => current?.pcId === grant.pcId ? grant : current)
+      setPCRemote(current => current?.pcId === grant.pcId ? { ...grant, noticeAt: current.noticeAt } : current)
       closeEditor()
     }} />
 
@@ -1101,7 +1101,7 @@ function App({ cache = nativeSessionCache, now = defaultNow, socketFactory = def
     rememberComputer(grant)
     setPCProbeResults(previous => ({ ...previous, [`catalog:${grant.pcId}`]: { ip: new URL(grant.wsUrl).hostname, ok: true } }))
     setPairingComplete(true)
-    setPCRemote(current => current?.pcId === grant.pcId ? grant : current)
+    setPCRemote(current => current?.pcId === grant.pcId ? { ...grant, noticeAt: current.noticeAt } : current)
   }, [rememberComputer])
   let remotePage
   if (pcRemote) {
